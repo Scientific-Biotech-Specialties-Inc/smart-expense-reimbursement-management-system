@@ -30,6 +30,7 @@ class PrsActivityReimbursementService
         $normalized = $this->normalizeAndValidate($request);
         $activityId = (int) $normalized['activity_id'];
         $files = $normalized['receipts'];
+        $reportFile = $normalized['report_attachment'] ?? null;
 
         // Fast-path idempotency check before uploading files to Supabase.
         $existing = $this->findLatestByActivityId($activityId);
@@ -47,7 +48,7 @@ class PrsActivityReimbursementService
         $ipAddress = $request->ip();
 
         try {
-            $txResult = DB::transaction(function () use ($normalized, $activityId, $files, $ipAddress, &$uploadedPaths, &$createdReceipts) {
+            $txResult = DB::transaction(function () use ($normalized, $activityId, $files, $reportFile, $ipAddress, &$uploadedPaths, &$createdReceipts) {
                 $lockedExisting = $this->findLatestByActivityId($activityId, true);
                 if ($lockedExisting && $this->isActiveStatus((string) $lockedExisting->status)) {
                     return [
@@ -98,6 +99,15 @@ class PrsActivityReimbursementService
                     $description = "PRS Activity #{$activityId}";
                 }
 
+                $reportPath = null;
+                if ($reportFile) {
+                    $storedReportPath = $reportFile->store('reports', 'supabase');
+                    if (is_string($storedReportPath) && $storedReportPath !== '') {
+                        $reportPath = $storedReportPath;
+                        $uploadedPaths[] = $reportPath;
+                    }
+                }
+
                 $reimbursement = Reimbursement::create([
                     'user_id'              => $user->id,
                     'receipt_id'           => $receiptIds[0] ?? null,
@@ -107,7 +117,7 @@ class PrsActivityReimbursementService
                     'event_type'           => $normalized['activity_type'] ?: null,
                     'amount'               => $normalized['amount'],
                     'date'                 => $normalized['activity_date'],
-                    'report_file_path'     => null,
+                    'report_file_path'     => $reportPath,
                     'status'               => 'pending',
                     'submitted_by_name'    => $user->name,
                     'source_system'        => 'prs',
@@ -242,6 +252,13 @@ class PrsActivityReimbursementService
             ? []
             : (is_array($uploadedFiles) ? array_values($uploadedFiles) : [$uploadedFiles]);
 
+        $reportFile = $request->file('attachment')
+            ?? $request->file('report_attachment')
+            ?? $request->file('report_file');
+        if (is_array($reportFile)) {
+            $reportFile = reset($reportFile) ?: null;
+        }
+
         $data = [
             'activity_id'         => $raw['activity_id'] ?? ($raw['activity_submission_id'] ?? null),
             'employee_email'      => $raw['employee_email'] ?? ($employee['email'] ?? null),
@@ -256,6 +273,7 @@ class PrsActivityReimbursementService
             'expense_category_id' => $raw['expense_category_id'] ?? null,
             'expense_category'    => $raw['expense_category'] ?? null,
             'receipts'            => $files,
+            'report_attachment'   => $reportFile,
         ];
 
         if (trim((string) ($data['department'] ?? '')) === '') {
@@ -283,6 +301,7 @@ class PrsActivityReimbursementService
             'expense_category'    => ['nullable', 'max:100'],
             'receipts'            => ['required', 'array', 'min:1', 'max:6'],
             'receipts.*'          => ['required', 'file', 'mimes:jpeg,jpg,png,webp,gif,bmp,pdf', 'max:5120'],
+            'report_attachment'   => ['nullable', 'file', 'mimes:pdf,jpeg,jpg,png,doc,docx', 'max:5120'],
         ]);
 
         if ($validator->fails()) {

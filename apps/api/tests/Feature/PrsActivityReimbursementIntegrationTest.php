@@ -277,4 +277,52 @@ class PrsActivityReimbursementIntegrationTest extends TestCase
                 && $job->status === 'rejected';
         });
     }
+
+    public function test_prs_activity_reimbursement_persists_supporting_report_attachment_across_field_aliases(): void
+    {
+        Storage::fake('supabase');
+        Queue::fake();
+
+        $service = app(PrsActivityReimbursementService::class);
+
+        foreach (['attachment' => 601, 'report_attachment' => 602, 'report_file' => 603] as $field => $activityId) {
+            $request = Request::create('/api/internal/prs/reimbursements', 'POST', [
+                'activity_id'    => $activityId,
+                'employee_email' => 'rep@sbsi.com',
+                'employee_name'  => 'Field Rep',
+            ], [], [
+                'receipts' => [UploadedFile::fake()->image("r-{$activityId}.jpg", 200 + ($activityId - 600), 200)],
+                $field     => UploadedFile::fake()->create("visit-ack-{$activityId}.pdf", 120, 'application/pdf'),
+            ]);
+
+            $result = $service->importFromRequest($request);
+            $reimbursement = $result['reimbursement'];
+
+            $this->assertTrue($result['created']);
+            $this->assertNotNull($reimbursement->report_file_path, "Expected report_file_path to be stored for field '{$field}'");
+            $this->assertStringStartsWith('reports/', $reimbursement->report_file_path);
+            Storage::disk('supabase')->assertExists($reimbursement->report_file_path);
+            $this->assertNotEmpty($reimbursement->report_url);
+        }
+    }
+
+    public function test_prs_activity_reimbursement_rejects_disallowed_report_attachment_mime_type(): void
+    {
+        Storage::fake('supabase');
+        Queue::fake();
+
+        $service = app(PrsActivityReimbursementService::class);
+
+        $request = Request::create('/api/internal/prs/reimbursements', 'POST', [
+            'activity_id'    => 604,
+            'employee_email' => 'rep@sbsi.com',
+            'employee_name'  => 'Field Rep',
+        ], [], [
+            'receipts'   => [UploadedFile::fake()->image('r-604.jpg', 200, 200)],
+            'attachment' => UploadedFile::fake()->create('malicious.exe', 50, 'application/x-msdownload'),
+        ]);
+
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $service->importFromRequest($request);
+    }
 }
