@@ -29,7 +29,15 @@ const searchedRows = computed(() => {
   if (!searchQuery.value.trim()) return filteredRows.value;
   const q = searchQuery.value.trim().toLowerCase();
   return filteredRows.value.filter((row) =>
-    [row.purpose, row.status, row.user, row.requested, row.dueDate].some(
+    [
+      row.purpose,
+      row.status,
+      row.user,
+      row.requested,
+      row.dueDate,
+      row.itinerary_id,
+      row.source_system,
+    ].some(
       (value) =>
         String(value || "")
           .toLowerCase()
@@ -142,16 +150,6 @@ const kpis = computed(() => {
     accent: "bg-red-500",
   });
 
-  // cards.push({
-  //   label: admin ? "Total Outstanding Balance" : "Outstanding Balance",
-  //   value: formatPeso(m.outstanding || 0),
-  //   sub: admin ? "Total" : "To be settled",
-  //   icon: Wallet,
-  //   iconBg: "bg-blue-900/10",
-  //   iconColor: "text-blue-900",
-  //   accent: "bg-blue-900",
-  // });
-
   return cards;
 });
 
@@ -241,6 +239,7 @@ async function confirmDelete(password) {
     <CashAdvanceTable
       :rows="searchedRows"
       :isAdmin="auth.isAdmin"
+      :currentUserId="auth.user?.id ?? null"
       :isLoading="store.isLoading"
       @view="openDetails"
       @edit="handleEdit"

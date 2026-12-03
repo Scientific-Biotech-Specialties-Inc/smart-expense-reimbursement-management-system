@@ -2,12 +2,14 @@
 
 namespace App\Modules\CashAdvances\Services;
 
+use App\Modules\CashAdvances\Jobs\UpdatePrsCashAdvanceStatusJob;
 use App\Modules\CashAdvances\Models\CashAdvance;
 use App\Modules\CashAdvances\Models\CashAdvanceDocument;
 use App\Modules\CashAdvances\Models\CashAdvanceApprovalAction;
 use App\Modules\CashAdvances\Models\CashAdvanceDisbursement;
 use App\Modules\CashAdvances\Models\CashAdvanceStatusHistory;
 use App\Modules\Notifications\Services\NotificationService;
+use App\Modules\Penalties\Services\PenaltyStrikeService;
 use App\Modules\Users\Models\User;
 use App\Modules\Shared\Services\PasswordVerificationService;
 use Illuminate\Http\Request;
@@ -21,14 +23,19 @@ class CashAdvanceService
 {
     public function createAdvance(User $user, array $data, array $files = [])
     {
+        app(PenaltyStrikeService::class)->assertUserNotPenalized((int) $user->id);
+
         return DB::transaction(function () use ($user, $data, $files) {
             $advance = CashAdvance::create([
                 'user_id' => $user->id,
                 'purpose' => $data['purpose'],
+                'contract_id' => $data['contract_id'] ?? null,
+                'client_name' => $data['client_name'] ?? null,
                 'amount' => $data['amount'],
                 'expected_disbursement_date' => $data['expected_disbursement_date'],
                 'expected_liquidation_date' => $data['expected_liquidation_date'],
                 'status' => 'pending',
+                'report_template_data' => $data['report_template_data'] ?? null,
             ]);
 
             CashAdvanceStatusHistory::create([
@@ -132,6 +139,8 @@ class CashAdvanceService
                 afterState: ['status' => 'approved', 'comment' => $comment]
             );
 
+            $this->dispatchPrsStatusUpdate($advance);
+
             return $advance;
         });
     }
@@ -139,7 +148,8 @@ class CashAdvanceService
     public function rejectAdvance(CashAdvance $advance, User $user, string $comment, string $action = 'revise', string $password = '', Request $requestContext = null)
     {
         return DB::transaction(function () use ($advance, $user, $comment, $action, $password, $requestContext) {
-            if ($requestContext === null || $password === '' || !PasswordVerificationService::verify($requestContext, $password)) {
+            $hasEnvelope = $requestContext !== null && $requestContext->has(['encryptedKey', 'iv', 'ciphertext']);
+            if ($requestContext === null || ($password === '' && !$hasEnvelope) || !PasswordVerificationService::verify($requestContext, $password)) {
                 throw ValidationException::withMessages([
                     'password' => ['Invalid password. Please try again.'],
                 ]);
@@ -240,13 +250,10 @@ class CashAdvanceService
                 afterState: ['status' => $newStatus, 'comment' => $comment, 'revision_count' => $newCount]
             );
 
+            $this->dispatchPrsStatusUpdate($advance, $comment);
+
             return $advance;
         });
-    }
-
-    public function reviseAdvance(CashAdvance $advance, User $user, string $comment, string $password, Request $requestContext)
-    {
-        return $this->rejectAdvance($advance, $user, $comment, 'revise', $password, $requestContext);
     }
 
     public function disburseAdvance(CashAdvance $advance, User $user, array $data, string $password, Request $requestContext)
@@ -258,6 +265,13 @@ class CashAdvanceService
                 ]);
             }
 
+            $payoutMethod = $data['payout_method'] ?? $data['channel'] ?? 'Cash';
+            $payoutMethodOther = $data['payout_method_other'] ?? null;
+            $channel = $data['channel'] ?? ($payoutMethod === 'Other' && $payoutMethodOther ? $payoutMethodOther : $payoutMethod);
+            $reference = !empty($data['reference']) ? $data['reference'] : ('CA-' . $advance->id . '-' . now()->format('YmdHis'));
+            $grantedBy = !empty($data['granted_by']) ? $data['granted_by'] : $user->name;
+            $granterSignature = $data['granter_signature'] ?? null;
+
             $advance->update([
                 'status'              => 'disbursed',
                 'outstanding_balance' => $advance->amount, // Debt begins at full amount
@@ -266,9 +280,13 @@ class CashAdvanceService
             CashAdvanceDisbursement::create([
                 'cash_advance_id' => $advance->id,
                 'disbursed_by_id' => $user->id,
+                'granted_by' => $grantedBy,
                 'disbursement_date' => now()->toDateString(),
-                'channel' => $data['channel'],
-                'reference_number' => $data['reference'],
+                'channel' => $channel,
+                'payout_method' => $payoutMethod,
+                'payout_method_other' => $payoutMethodOther,
+                'reference_number' => $reference,
+                'granter_signature' => $granterSignature,
             ]);
 
             CashAdvanceStatusHistory::create([
@@ -278,12 +296,16 @@ class CashAdvanceService
                 'changed_by' => $user->id,
             ]);
 
+            $displayChannel = ($payoutMethod === 'Other' && $payoutMethodOther)
+                ? "{$payoutMethod} ({$payoutMethodOther})"
+                : $channel;
+
             NotificationService::notifyUser(
                 userId: $advance->user_id,
                 type: 'cash_advance_disbursed',
                 module: 'Cash Advance',
                 title: 'Cash Advance Disbursed',
-                message: "Your cash advance of " . NotificationService::formatPeso($advance->amount) . " was disbursed via {$data['channel']} (Ref: {$data['reference']}).",
+                message: "Your cash advance of " . NotificationService::formatPeso($advance->amount) . " was disbursed via {$displayChannel} (Ref: {$reference}).",
                 recordLink: "/cash-advances?view={$advance->id}",
                 recordType: 'cash_advance',
                 recordId: $advance->id
@@ -296,8 +318,17 @@ class CashAdvanceService
                 entityType: 'cash_advance',
                 entityId: $advance->id,
                 beforeState: ['status' => 'approved'],
-                afterState: ['status' => 'disbursed', 'channel' => $data['channel'], 'reference' => $data['reference']]
+                afterState: [
+                    'status' => 'disbursed',
+                    'channel' => $channel,
+                    'reference' => $reference,
+                    'payout_method' => $payoutMethod,
+                    'payout_method_other' => $payoutMethodOther,
+                    'granted_by' => $grantedBy,
+                ]
             );
+
+            $this->dispatchPrsStatusUpdate($advance);
 
             return $advance;
         });
@@ -344,6 +375,8 @@ class CashAdvanceService
                 afterState: ['status' => 'signed']
             );
 
+            $this->dispatchPrsStatusUpdate($advance);
+
             return $advance;
         });
     }
@@ -364,6 +397,18 @@ class CashAdvanceService
                 'expected_disbursement_date' => $data['expected_disbursement_date'] ?? null,
                 'expected_liquidation_date' => $data['expected_liquidation_date'] ?? null,
             ], fn($v) => $v !== null);
+
+            if (array_key_exists('contract_id', $data)) {
+                $updatePayload['contract_id'] = $data['contract_id'];
+            }
+
+            if (array_key_exists('client_name', $data)) {
+                $updatePayload['client_name'] = $data['client_name'];
+            }
+
+            if (array_key_exists('report_template_data', $data)) {
+                $updatePayload['report_template_data'] = $data['report_template_data'];
+            }
 
             if ($advance->status === 'rejected') {
                 throw new \Illuminate\Auth\Access\AuthorizationException('Rejected cash advances (exceeded revision limit) cannot be edited.');
@@ -429,6 +474,8 @@ class CashAdvanceService
                 excludeUserId: $user->id
             );
 
+            $this->dispatchPrsStatusUpdate($advance);
+
             return $advance;
         });
     }
@@ -461,6 +508,26 @@ class CashAdvanceService
             $advance->delete();
 
             return true;
+        });
+    }
+
+    private function dispatchPrsStatusUpdate(CashAdvance $advance, ?string $rejectionComment = null): void
+    {
+        if ($advance->source_system !== 'prs' && empty($advance->itinerary_id)) {
+            return;
+        }
+
+        $advanceId = (int) $advance->id;
+        $itineraryId = $advance->itinerary_id ? (int) $advance->itinerary_id : null;
+        $status = (string) $advance->status;
+
+        DB::afterCommit(function () use ($advanceId, $itineraryId, $status, $rejectionComment) {
+            UpdatePrsCashAdvanceStatusJob::dispatch(
+                cashAdvanceId: $advanceId,
+                itineraryId: $itineraryId,
+                status: $status,
+                rejectionComment: $rejectionComment
+            );
         });
     }
 }

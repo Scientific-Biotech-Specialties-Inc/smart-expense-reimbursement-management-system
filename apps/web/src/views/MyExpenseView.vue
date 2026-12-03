@@ -13,7 +13,6 @@ import {
 } from "@/utils/reimbursementForwarding";
 import { useNotificationDeepLink } from "@/composables/useNotificationDeepLink";
 
-import StatusBadge from "@/components/base/StatusBadge.vue";
 import BaseKpiGrid from "@/components/base/BaseKpiGrid.vue";
 import BasePagination from "@/components/base/BasePagination.vue";
 import BaseUtilityToolbar from "@/components/base/BaseUtilityToolbar.vue";
@@ -30,7 +29,6 @@ import {
   Receipt,
   Wallet,
   CheckSquare,
-  ShieldCheck,
   ChevronDown,
   Layers,
 } from "lucide-vue-next";
@@ -524,11 +522,12 @@ const kpis = computed(() => [
               {{ automaticRejectedReceipts.length }} receipt{{
                 automaticRejectedReceipts.length === 1 ? "" : "s"
               }}
-              need correction
+              automatically rejected
             </p>
             <p class="mt-1 text-sm text-slate-600">
-              System validation automatically rejected these receipts. Edit and
-              resubmit them for admin re-review.
+              System validation automatically rejected these receipts. Rejected
+              receipts cannot be edited — please delete them and upload clearer
+              copies.
             </p>
           </div>
         </div>

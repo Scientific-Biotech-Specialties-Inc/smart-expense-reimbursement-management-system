@@ -1,11 +1,13 @@
 <script setup>
-import { ref, computed, watch, nextTick, onBeforeUnmount, onMounted, onUnmounted } from "vue";
-import { useRouter } from "vue-router";
+import { ref, computed, watch, nextTick, onBeforeUnmount, onMounted } from "vue";
+import * as vueRouter from "vue-router";
 import { usePolicyStore } from "@/stores/policy";
 import { useReceiptStore } from "@/stores/receipts";
 import { useReimbursementStore } from "@/stores/reimbursement";
+import { useAuthStore } from "@/stores/auth";
 import { useToast } from "@/composables/useToast";
-import { Save, Send } from "lucide-vue-next";
+import { createDefaultTemplateData, validateTemplateData } from "@/utils/sbsiReportTemplateUtils";
+import { Layers, Save, Send, Ticket, UploadCloud } from "lucide-vue-next";
 
 // Components
 import ReceiptsManagementHeader from "@/components/reimbursements/ReceiptsManagementHeader.vue";
@@ -15,12 +17,26 @@ import ReimbursementSummaryPanel from "@/components/reimbursements/Reimbursement
 import ReimbursementFormHeader from "@/components/reimbursements/ReimbursementFormHeader.vue";
 import ReceiptQualityRejectionModal from "@/components/reimbursements/ReceiptQualityRejectionModal.vue";
 import SegmentedReceiptUpload from "@/components/reimbursements/SegmentedReceiptUpload.vue";
+import BaseButton from "@/components/base/BaseButton.vue";
 import ConfirmModal from "@/components/base/ConfirmModal.vue";
 
 // Composables
 import { useReceiptUploads } from "@/composables/reimbursements/useReceiptUploads";
 import { useReimbursementSubmit } from "@/composables/reimbursements/useReimbursementSubmit";
 import { useUnsavedChanges } from "@/composables/useUnsavedChanges";
+import {
+  useCurrencyRates,
+  useReceiptCurrencyWatcher,
+  extractReceiptFxSnapshot,
+} from "@/composables/useCurrencyRates";
+import {
+  useRevisionGuard,
+  isManualReportTemplate,
+  isRevisionStatus,
+  serializeFileAttachment,
+  serializeReceiptList,
+  serializeTemplateData,
+} from "@/composables/useRevisionGuard";
 import { isOcrOfflineFailure } from "@/utils/ocrErrors";
 
 import {
@@ -49,22 +65,43 @@ const emit = defineEmits(["submitted", "close"]);
 const policyStore = usePolicyStore();
 const receiptsStore = useReceiptStore();
 const reimbursementStore = useReimbursementStore();
+let auth = null;
+try {
+  auth = useAuthStore();
+} catch {
+  auth = null;
+}
 const { addToast } = useToast();
-const router = useRouter();
+const router = typeof vueRouter.useRouter === "function" ? vueRouter.useRouter() : null;
+let route = null;
+try {
+  route = typeof vueRouter.useRoute === "function" ? vueRouter.useRoute() : null;
+} catch {
+  route = null;
+}
 
 // State
 const reportFile = ref(null);
+const reportTemplateData = ref(
+  props.id ? null : createDefaultTemplateData("reimbursement", { user: auth?.user }),
+);
+const isManualMode = ref(false);
 const userComment = ref("");
+const contractId = ref(null);
+const clientName = ref("");
+const ticketId = ref(null);
+const ticketNumber = ref("");
 const fetching = ref(false);
 const existingStatus = ref("");
 const adminNotes = ref("");
 const revisionCount = ref(0);
-const isReviseMode = computed(() => existingStatus.value === "revise");
+const isReviseMode = computed(() => isRevisionStatus(existingStatus.value));
 const storedForwardedReceipts = ref([]);
 const forwardedSource = ref("My Expense");
 const FORWARDED_RECEIPTS_KEY = "serms_forwarded_reimbursement_receipts";
 const LEGACY_LIQUIDATION_RECEIPTS_KEY = "serms_forwarded_liquidation_receipts";
 const summaryCurrency = ref("PHP");
+const { fetchRates, sumReceiptsPhpAmount } = useCurrencyRates();
 
 // Form uploads and file management
 const {
@@ -80,8 +117,6 @@ const {
   qualityRejection,
   clearQualityRejection,
   showSegmentedUpload,
-  continueAnyway,
-  submitWithForce,
   submitSegments,
 } = useReceiptUploads();
 
@@ -109,6 +144,13 @@ function handleRetake() {
   }, 100);
 }
 
+function handleCloseQualityRejection() {
+  clearQualityRejection();
+  if (!isEditMode.value && receipts.value.length === 0 && !ticketId.value) {
+    router?.push("/reimbursements");
+  }
+}
+
 function triggerUpload(mode = 'single') {
   uploadMode.value = mode;
   if (receiptInput.value) receiptInput.value.value = "";
@@ -116,24 +158,28 @@ function triggerUpload(mode = 'single') {
 }
 
 function onReceiptInputCancel() {
+  uploadMode.value = "single";
   // User dismissed the native file chooser without picking a file (e.g. after
   // DuplicateReceiptModal "Upload New One"). Reset so the same file can be
   // re-picked next time. When no receipts remain in create mode, return to the
   // Reimbursements list instead of stranding the user on an empty
   // /reimbursements/new page.
   if (receiptInput.value) receiptInput.value.value = "";
-  if (!isEditMode.value && receipts.value.length === 0) {
-    router.push("/reimbursements");
+  if (!isEditMode.value && receipts.value.length === 0 && !ticketId.value) {
+    router?.push("/reimbursements");
   }
 }
 
 function onReceiptSelect(e) {
-  if (uploadMode.value === 'multi') {
+  if (uploadMode.value === "multi") {
     const files = Array.from(e.target.files || []);
-    if (files.length > 0) {
-      submitSegments(files);
+    if (files.length >= 2) {
+      submitSegments(files.slice(0, 6));
+    } else if (files.length === 1) {
+      addReceiptFiles(files);
     }
-    if (e.target) e.target.value = '';
+    uploadMode.value = "single";
+    if (e.target) e.target.value = "";
   } else {
     handleReceiptSelect(e);
   }
@@ -144,32 +190,35 @@ const receipts = computed(() => [
   ...localReceipts.value,
 ]);
 
-// Auto-sync summary currency if any receipt has a detected/selected currency
-watch(
-  receipts,
-  (newReceipts) => {
-    const foundCurrency = (newReceipts || []).find((r) => r && r.currency)?.currency;
-    if (foundCurrency) {
-      summaryCurrency.value = foundCurrency;
-    }
-  },
-  { immediate: true, deep: true },
-);
+useReceiptCurrencyWatcher(receipts);
 
-// Financials
-const totalAmount = computed(() => {
-  const sum = receipts.value.reduce((acc, r) => acc + (Number(r.amount) || 0), 0);
-  return Number(truncateDecimal(sum.toFixed(6), 2));
-});
+// Financials (reimbursement totals are always consolidated in PHP)
+const totalAmount = computed(() => sumReceiptsPhpAmount(receipts.value));
 const totalVat = computed(() =>
   receipts.value.reduce((sum, r) => sum + (Number(r.tax) || 0), 0),
 );
-const totalSubtotal = computed(() => totalAmount.value - totalVat.value);
+
+const effectiveManualMode = computed(
+  () =>
+    isManualMode.value ||
+    isManualReportTemplate(reportTemplateData.value) ||
+    (Boolean(reportFile.value) && !reportTemplateData.value),
+);
+
+const hasValidReport = computed(() => {
+  if (effectiveManualMode.value) {
+    return Boolean(reportFile.value);
+  }
+  if (reportTemplateData.value) {
+    return validateTemplateData(reportTemplateData.value).valid || Boolean(reportFile.value);
+  }
+  return Boolean(reportFile.value);
+});
 
 const canProceed = computed(
   () =>
     receipts.value.length >= 1 &&
-    (isEditMode.value || reportFile.value) &&
+    hasValidReport.value &&
     receipts.value.every(
       (r) =>
         !r.isUploading &&
@@ -182,8 +231,27 @@ const canProceed = computed(
     ),
 );
 
+const {
+  isRevisionUnchanged,
+  captureBaseline: captureRevisionBaseline,
+} = useRevisionGuard({
+  isRevise: isReviseMode,
+  getSnapshot: () => ({
+    receipts: serializeReceiptList(receipts.value),
+    reportFile: serializeFileAttachment(reportFile.value),
+    reportTemplateData: serializeTemplateData(reportTemplateData.value),
+    userComment: userComment.value,
+    isManualMode: effectiveManualMode.value,
+    contractId: contractId.value,
+    clientName: clientName.value,
+    ticketId: ticketId.value,
+    ticketNumber: ticketNumber.value,
+  }),
+});
+
 const isDirty = computed(() => {
-  return receipts.value.length > 0 || reportFile.value !== null || userComment.value !== "";
+  const hasTemplatePurpose = Boolean(reportTemplateData.value?.purpose?.trim());
+  return receipts.value.length > 0 || reportFile.value !== null || userComment.value !== "" || hasTemplatePurpose;
 });
 
 const isSubmitted = ref(false);
@@ -218,10 +286,15 @@ const { submitting, submitReimbursement, updateReimbursement } = useReimbursemen
 const showSubmitConfirmModal = ref(false);
 
 function promptSubmit() {
+  if (!canProceed.value || submitting.value || isRevisionUnchanged.value) return;
   showSubmitConfirmModal.value = true;
 }
 
 function handleConfirmSubmit() {
+  if (!canProceed.value || submitting.value || isRevisionUnchanged.value) {
+    showSubmitConfirmModal.value = false;
+    return;
+  }
   showSubmitConfirmModal.value = false;
   handleSubmit();
 }
@@ -238,15 +311,25 @@ async function handleSubmit() {
       success = await updateReimbursement(props.id, {
         receipts: receipts.value,
         reportFile: reportFile.value,
+        reportTemplateData: reportTemplateData.value,
         totalAmount: totalAmount.value,
         userComment: userComment.value,
+        contractId: contractId.value,
+        clientName: clientName.value,
+        ticketId: ticketId.value,
+        ticketNumber: ticketNumber.value,
       });
     } else {
       success = await submitReimbursement({
         receipts: receipts.value,
         reportFile: reportFile.value,
+        reportTemplateData: reportTemplateData.value,
         totalAmount: totalAmount.value,
         userComment: userComment.value,
+        contractId: contractId.value,
+        clientName: clientName.value,
+        ticketId: ticketId.value,
+        ticketNumber: ticketNumber.value,
       });
     }
     if (!success) {
@@ -269,6 +352,7 @@ const handleOpenReceiptUpload = () => {
 onMounted(async () => {
   policyStore.fetchAll();
   receiptsStore.fetchCategories();
+  fetchRates();
   
   window.addEventListener('open-receipt-upload', handleOpenReceiptUpload);
 
@@ -294,12 +378,60 @@ onMounted(async () => {
     }
   }
 
+  if (!isEditMode.value) {
+    const rawTicketId = route?.query?.ticket_id;
+    const rawTicketNumber = route?.query?.ticket_number;
+    const resolvedTicketId = Array.isArray(rawTicketId) ? rawTicketId[0] : rawTicketId;
+    const resolvedTicketNumber = Array.isArray(rawTicketNumber)
+      ? rawTicketNumber[0]
+      : rawTicketNumber;
+    if (
+      resolvedTicketId !== undefined &&
+      resolvedTicketId !== null &&
+      String(resolvedTicketId).trim() !== ""
+    ) {
+      const parsedTicketId = Number(resolvedTicketId);
+      ticketId.value =
+        Number.isFinite(parsedTicketId) && parsedTicketId > 0
+          ? parsedTicketId
+          : String(resolvedTicketId).trim();
+    }
+    if (
+      resolvedTicketNumber !== undefined &&
+      resolvedTicketNumber !== null &&
+      String(resolvedTicketNumber).trim() !== ""
+    ) {
+      ticketNumber.value = String(resolvedTicketNumber).trim();
+    }
+  }
+
   if (isEditMode.value) {
     fetching.value = true;
+    let hydrated = false;
     try {
       const data = await reimbursementStore.fetchOne(props.id);
-      reportFile.value = data.report_file_path;
+      if (
+        data.report_template_data &&
+        !isManualReportTemplate(data.report_template_data)
+      ) {
+        reportTemplateData.value = {
+          ...data.report_template_data,
+          mode: data.report_template_data.mode || "template",
+        };
+        reportFile.value = null;
+        isManualMode.value = false;
+      } else {
+        reportFile.value = data.report_file_path || null;
+        reportTemplateData.value = null;
+        isManualMode.value = Boolean(
+          data.report_file_path || isManualReportTemplate(data.report_template_data),
+        );
+      }
       userComment.value = data.user_comment || "";
+      contractId.value = data.contract_id ?? null;
+      clientName.value = data.client_name || "";
+      ticketId.value = data.ticket_id ?? null;
+      ticketNumber.value = data.ticket_number || "";
       existingStatus.value = data.status || "";
       adminNotes.value = data.admin_notes || data.rejection_comment || "";
       revisionCount.value = data.revision_count || 1;
@@ -356,6 +488,8 @@ onMounted(async () => {
             subtotal: resolvedSubtotal,
             tax: resolvedTax,
             vatClassification: amounts.vatClassification,
+            currency: r.currency || "",
+            ...extractReceiptFxSnapshot(r, r.currency || ""),
             tin: r.tin,
             invoiceNumber: r.invoice_number,
             location: r.location || "",
@@ -370,6 +504,7 @@ onMounted(async () => {
           };
         });
       }
+      hydrated = true;
     } catch (error) {
       addToast({
         message: "Failed to load reimbursement details.",
@@ -378,6 +513,11 @@ onMounted(async () => {
       router.push("/reimbursements");
     } finally {
       fetching.value = false;
+    }
+    if (hydrated) {
+      await nextTick();
+      await nextTick();
+      captureRevisionBaseline();
     }
   }
 
@@ -394,6 +534,7 @@ onMounted(async () => {
         : "Liquidation";
       localReceipts.value = parsed.map((r) => ({
         ...r,
+        ...extractReceiptFxSnapshot(r, r.currency || ""),
         ...(() => {
           const amounts = receiptFinancials(r, r.vatClassification);
           let sub = "";
@@ -520,6 +661,45 @@ function dismiss() {
         </p>
       </div>
 
+      <section
+        v-if="!isEditMode && receipts.length === 0 && ticketId"
+        class="card p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border border-indigo-200 bg-indigo-50/40"
+      >
+        <div class="flex items-start gap-3">
+          <div class="p-2.5 rounded-xl bg-indigo-100 text-indigo-700 shrink-0">
+            <Ticket class="w-5 h-5" aria-hidden="true" />
+          </div>
+          <div>
+            <p class="text-sm font-bold text-slate-800">
+              Linked to Support Ticket {{ ticketNumber || `#${ticketId}` }}
+            </p>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Attach at least one receipt (JPEG, PNG, or PDF, max 2MB) to continue creating this reimbursement request.
+            </p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <BaseButton
+            variant="primary"
+            size="sm"
+            type="button"
+            @click="triggerUpload('single')"
+          >
+            <UploadCloud class="w-4 h-4" aria-hidden="true" />
+            <span>Attach Single Receipt</span>
+          </BaseButton>
+          <BaseButton
+            variant="outline"
+            size="sm"
+            type="button"
+            @click="triggerUpload('multi')"
+          >
+            <Layers class="w-4 h-4" aria-hidden="true" />
+            <span>Attach Multi Receipt</span>
+          </BaseButton>
+        </div>
+      </section>
+
       <template v-if="receipts.length > 0 || isEditMode">
         <!--  CARD 1: Upload Receipt Management  -->
         <ReceiptsManagementHeader
@@ -552,7 +732,16 @@ function dismiss() {
         <!--  CARD 3: Meta & Attachments  -->
         <MetaAndAttachments
           v-model:report-file="reportFile"
+          v-model:report-template-data="reportTemplateData"
           v-model:user-comment="userComment"
+          v-model:contract-id="contractId"
+          v-model:client-name="clientName"
+          v-model:ticket-id="ticketId"
+          v-model:ticket-number="ticketNumber"
+          :receipts="receipts"
+          :total-amount="totalAmount"
+          :record-id="props.id"
+          @update:is-manual-mode="isManualMode = $event"
         />
 
         <ReimbursementSummaryPanel
@@ -566,7 +755,7 @@ function dismiss() {
         <div class="flex justify-end gap-4 pb-4">
           <button
             class="btn btn-primary btn-cta min-h-[42px] w-full sm:w-fit disabled:cursor-not-allowed disabled:opacity-60"
-            :disabled="!canProceed || submitting"
+            :disabled="!canProceed || submitting || isRevisionUnchanged"
             @click="promptSubmit"
           >
             <span
@@ -615,10 +804,7 @@ function dismiss() {
         showSegmentedUpload = true;
         clearQualityRejection();
       "
-      @continue-anyway="
-        continueAnyway(qualityRejection?.file);
-      "
-      @close="clearQualityRejection"
+      @close="handleCloseQualityRejection"
     />
   </div>
 </template>

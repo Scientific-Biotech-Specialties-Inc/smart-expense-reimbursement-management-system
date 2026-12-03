@@ -5,10 +5,12 @@ import { useReimbursementStore } from "@/stores/reimbursement";
 import { useCashAdvanceStore } from "@/stores/cashAdvance";
 import { useLiquidationStore } from "@/stores/liquidation";
 import { useReceiptStore } from "@/stores/receipts";
+import { usePenaltyStore } from "@/stores/penalty";
 import BaseKpiGrid from "@/components/base/BaseKpiGrid.vue";
 import SkeletonLoader from "@/components/base/SkeletonLoader.vue";
+import PenaltyStatusBanner from "@/components/penalties/PenaltyStatusBanner.vue";
 import { formatPeso } from "@/utils/formatters";
-import { Bar, Doughnut, Line, Pie } from "vue-chartjs";
+import { Bar, Line, Pie } from "vue-chartjs";
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -24,7 +26,6 @@ import {
 } from "chart.js";
 import {
   Wallet,
-  FileText,
   Banknote,
   ReceiptText,
   Clock,
@@ -49,6 +50,7 @@ const rStore = useReimbursementStore();
 const caStore = useCashAdvanceStore();
 const liqStore = useLiquidationStore();
 const receiptsStore = useReceiptStore();
+const penaltyStore = usePenaltyStore();
 
 const currentYear = new Date().getFullYear();
 const MONTH_LABELS = [
@@ -58,16 +60,25 @@ const MONTH_LABELS = [
 
 onMounted(async () => {
   const scope = auth.isAdmin ? "all" : "mine";
-  await Promise.all([
+  const requests = [
     rStore.fetchAll(),
     caStore.fetchAll(),
     liqStore.fetchSettlements(),
     receiptsStore.fetchAll({ scope, perPage: 100 }),
-  ]);
+  ];
+  if (!auth.isAdmin) {
+    requests.push(penaltyStore.fetchMyPenalties().catch(() => {}));
+  }
+  await Promise.all(requests);
 });
 
 const isDashboardLoading = computed(
-  () => rStore.isLoading || caStore.isLoading || liqStore.isLoading || receiptsStore.isLoading,
+  () =>
+    rStore.isLoading ||
+    caStore.isLoading ||
+    liqStore.isLoading ||
+    receiptsStore.isLoading ||
+    (!auth.isAdmin && penaltyStore.isLoading),
 );
 
 // ══════════════════════════════════════════════════
@@ -89,13 +100,13 @@ const employeeKpis = computed(() => [
     accent: "bg-emerald-500",
   },
   {
-    label: "Total Reimbursement Request",
-    value: rStore.items.length,
-    sub: "All filed requests",
-    icon: FileText,
-    iconBg: "bg-accent-100",
-    iconColor: "text-accent-600",
-    accent: "bg-accent",
+    label: "Total Current Penalties",
+    value: penaltyStore.activeStrikesCount ?? 0,
+    sub: "Current cycle strikes",
+    icon: AlertTriangle,
+    iconBg: penaltyStore.isPenalized ? "bg-red-100" : "bg-amber-100",
+    iconColor: penaltyStore.isPenalized ? "text-red-600" : "text-amber-600",
+    accent: penaltyStore.isPenalized ? "bg-red-500" : "bg-amber-500",
   },
   {
     label: "Total Filed Cash Advance",
@@ -703,6 +714,8 @@ const pieOptionsWithCurrency = {
     <!-- EMPLOYEE DASHBOARD -->
     <!-- ══════════════════════════════════════════ -->
     <template v-if="!auth.isAdmin">
+      <PenaltyStatusBanner />
+
       <!-- KPI Cards -->
       <BaseKpiGrid
         :kpis="employeeKpis"

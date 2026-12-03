@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mount } from "@vue/test-utils";
-import { ref, reactive } from "vue";
 import MyExpenseView from "@/views/MyExpenseView.vue";
 
 const mockAddToast = vi.fn();
@@ -151,5 +150,24 @@ describe("MyExpenseView — Receipt Deletion Error Handling (422 linked to reimb
       type: "success",
     });
     expect(wrapper.vm.deleteModalOpen).toBe(false);
+  });
+
+  it("blocks editing rejected and automatic-rejected receipts while allowing deletion", async () => {
+    const wrapper = mountView();
+
+    wrapper.vm.openEditReceipt({ id: "RCPT-2026-002", status: "rejected" });
+    expect(wrapper.vm.uploadModalOpen).toBe(false);
+    expect(mockAddToast).toHaveBeenCalledWith({
+      message: "This receipt's current status does not allow editing.",
+      type: "error",
+    });
+
+    mockAddToast.mockClear();
+    wrapper.vm.openEditReceipt({ id: "RCPT-2026-003", status: "automatic-rejected" });
+    expect(wrapper.vm.uploadModalOpen).toBe(false);
+    expect(mockAddToast).toHaveBeenCalledWith({
+      message: "This receipt's current status does not allow editing.",
+      type: "error",
+    });
   });
 });

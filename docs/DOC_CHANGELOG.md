@@ -3,12 +3,12 @@
 **Project:** Smart Expense & Reimbursement Management System (SERMS)  
 **Client / Partner:** Science Biotech Specialties Inc. (SBSI) — [https://sbsi.com.ph/about-us/](https://sbsi.com.ph/about-us/)  
 **Academic Context:** 3rd & 4th Year Capstone Project (Capstone 1: Ended July 2026 · Capstone 2: September–December 2026)  
-**Date:** Nov 11, 2026  
-**Version:** 1.9.9  
+**Date:** Nov 21, 2026  
+**Version:** 2.1.0  
 **Owner:** SERMS Engineering Team  
 **Status:** Active  
-**Last reconciled:** Nov 11, 2026 (Cash Advance Modal Document Name & Download Fix)  
-**Canonical Spec:** [SERMS.md](SERMS.md) · **Related Docs:** [index.md](index.md) · [PRD.md](PRD.md) · [SAD.md](SAD.md) · [SDD.md](SDD.md) · [DSD.md](DSD.md) · [Build.md](Build.md) · [OPS.md](OPS.md) · [QAD.md](QAD.md) · [AGENTS.md](../AGENTS.md)
+**Last reconciled:** Nov 21, 2026 (Bi-Directional TS ↔ SERMS Integration & Staging Reconciliation)  
+**Canonical Spec:** [SERMS.md](SERMS.md) · **Related Docs:** [index.md](index.md) · [PRD.md](PRD.md) · [SAD.md](SAD.md) · [SDD.md](SDD.md) · [DSD.md](DSD.md) · [Build.md](Build.md) · [OPS.md](OPS.md) · [QAD.md](QAD.md) · [TS_INTEGRATION_HANDOFF.md](TS_INTEGRATION_HANDOFF.md) · [AGENTS.md](../AGENTS.md)
 
 ---
 
@@ -21,6 +21,83 @@ All notable changes, architectural decisions, and documentation updates for the 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 > **Note for AI Subagents & Developers:** Always consult this file when you need chronological historical context, previous architectural pivots, or design rationale before modifying codebase features or documentation guides.
+
+## [Unreleased] - Nov 23, 2026
+
+### Added
+- **Bi-Directional PRS ↔ SERMS Integration (`docs/SERMS.md`, `docs/PRS_INTEGRATION_HANDOFF.md`, `apps/api`, `apps/web`):**
+  - Created `docs/PRS_INTEGRATION_HANDOFF.md` (mirroring `docs/TS_INTEGRATION_HANDOFF.md`) with the complete SERMS ↔ PRS contract for Flow 1 (Activity Reimbursement with GD image normalization & OCR PHP amount auto-update) and Flow 2 (Planned Activity Cash Advance with proceed gating `is_done`/`can_proceed`/`can_remove` & pre-disbursement removal), `X-Internal-Secret` / `INTERNAL_SERVICE_SECRET` auth, local port-forwarding / Cloudflare tunnel & Azure Container Apps configuration, and `curl` verification commands.
+  - Added `### 6.8 PRS ↔ SERMS Bi-Directional Integration Architecture` to `docs/SERMS.md` after `### 6.7`.
+  - Recorded backend (`PrsActivityReimbursementService`, `PrsCashAdvanceService`, `InternalPrsController`, `ReceiptService::normalizeUploadedImageFile()`, `OcrCallbackService`, `UpdatePrsReimbursementStatusJob`, `UpdatePrsCashAdvanceStatusJob`) and frontend (`From PRS`, `Activity #...`, `Planned Activity #...` badges & search filters) integration updates.
+
+## [Unreleased] - Nov 21, 2026
+
+### Added
+- **Bi-Directional Ticketing System (TS) ↔ SERMS Integration (`docs/SERMS.md`, `docs/TS_INTEGRATION_HANDOFF.md`, `apps/api`, `apps/web`, `docker-compose.yml`):**
+  - Updated `docs/SERMS.md` (§2.3, §5, §6.1, §6.6) and `docs/index.md`, and created `docs/TS_INTEGRATION_HANDOFF.md` with the locked SERMS ↔ TS API contracts (`401`/`403`/`404`/`422`), TS-side implementation plan (`ticket-service`, `VerifyInternalToken`, `nginx.gateway.conf.template`, `TicketDetailModal.jsx` / `ProofCompletionModal.jsx`), local port-forwarding vs Azure Container Apps (`ticketing.bicep` / `serms.bicep`) guide with production secret rotation warning, `curl` verification steps, and copy-paste TS agent prompt.
+  - **Backend (`apps/api`, `docker-compose.yml`):** Added `services.ts` config/env (`TS_API_URL`, `TS_REIMBURSEMENT_STATUS_URL`, `TS_INTERNAL_SECRET`, `TS_SERVICE_TIMEOUT=10`), `AuthenticateInternalService` TS secret priority + `EnsureIdempotency` file/null-user support, migration `2026_11_21_000001_add_ticket_fields_to_reimbursements_table.php` (`ticket_id`, `ticket_number`, non-unique `reimbursements_source_submission_idx`), `Reimbursement::$appends` `reference_no` (`RMB-YYYY-00000`), `AuditLogService` `TS_REIMBURSEMENT_RECEIVED` metadata, shared `ReceiptService` helpers, `TsReimbursementImportService`, `InternalTsController`, `TsClientService`, `TsController` (single `whereIn` batch enrichment), `UpdateTsReimbursementStatusJob`, `TsInternalReimbursementTest.php`, and `TsOutboundIntegrationTest.php`.
+  - **Frontend (`apps/web`):** Added `useTsStore`, `<TsTicketSelect>`, and `<TsTicketsPanel>`; extended `StatusBadge.vue` with TS ticket statuses; wired `?ticket_id=&ticket_number=` prefill and ticket selection into `MetaAndAttachments.vue`, `useReimbursementSubmit.js`, and `ReimbursementFormView.vue`; exposed the `Tickets (TS)` tab to all authenticated users in `ReimbursementsView.vue`; and displayed `reference_no`, ticket badges, and `From TS` indicators across `useReimbursementFilters.js`, `ReimbursementsTable.vue`, and `ReimbursementDetailsModal.vue` with full Vitest coverage.
+- **Cash Advance Disbursement via `GrantPayoutModal` & Unified Payout Integration (`docs/SERMS.md`, `apps/api`, `apps/web`):**
+  - Updated `docs/SERMS.md` (§4.2, §6.1, §6.4) to specify Cash Advance disbursement through the shared `GrantPayoutModal` (`granted_by`, `payout_method`, `payout_method_other`, `granter_signature`, password verification, and legacy `{ channel, reference, password }` backwards compatibility), unified `payout` enrichment via `CashAdvanceEnrichmentService`, `CASH_ADVANCE_DISBURSED` audit trail fields, and unified `PayoutView.vue` tracking & employee acknowledgement.
+  - **Backend (`apps/api`):** Added `2026_11_21_000001_add_payout_fields_to_cash_advance_disbursements_table.php`, updated `CashAdvanceDisbursement`, `DisburseCashAdvanceRequest`, `CashAdvanceController`, `CashAdvanceService`, `CashAdvanceEnrichmentService`, and `AuditLogService`, and added `CashAdvancePayoutDisbursementTest.php`.
+  - **Frontend (`apps/web`):** Reused `GrantPayoutModal.vue` in `CashAdvanceDetailsModal.vue` (`stores/cashAdvance.js`) and integrated Cash Advance payouts into `usePayoutFilters.js`, `PayoutView.vue`, `PayoutsTable.vue`, and `PayoutDetailsModal.vue`.
+- **Smart Multi-Receipt Auto-Split & Per-Card Isolation (`docs/SERMS.md`, `apps/web`):**
+  - Documented the Multi-Receipt Auto-Split workflow and `split_receipts` / `segment_indices` cross-service contract in `docs/SERMS.md` (§4.2 and §6.3) and `docs/CHANGELOG.md`.
+  - **Shared Utilities (`receiptUtils.js`):** Extracted `hasSplitReceipts()`, `formatSplitReceiptsToastMessage()`, `resolveSplitSegmentIndices()`, and `isDuplicateOcrResponse()`.
+  - **Reimbursements & My Expense (`useReceiptUploads.js`, `ReimbursementFormView.vue`):** Delegated 1-file `submitSegments()` and `onReceiptSelect()` Multi Receipt selections to `addReceiptFiles()`, capped multi-file batches at 6, expanded `split_receipts` before early rejection/failure returns, isolated per-card rejections/duplicates by card `id`/reference, and guarded blob URL revocation across siblings.
+  - **Liquidations (`FileUpload.vue`):** Partitioned `pages`/`previews` on `split_receipts`, inserted child entries after the placeholder entry, showed the split info toast, and evaluated each entry independently (`hydrateEntry`, `handleRejectedEntry`, or `failed` status).
+  - **Vitest Coverage:** Added `useReceiptUploads.test.js` and `FileUpload.test.js`, and extended `receiptUtils.test.js`, `ReceiptUploadModal.spec.js`, and `ReimbursementFormView.duplicate-cancel.test.js`.
+
+### Changed
+- **Liquidation Minimum Balance Enforcement (`docs/SERMS.md`, `docs/PRD.md`, `apps/api`, `apps/web`):**
+  - Updated `docs/SERMS.md` and `docs/PRD.md` to require `total_expense_amount >= outstanding_balance` (equal to or greater than the current penalty-inclusive balance) on liquidation submissions and updates, blocking under-balance submissions at both UI and API layers.
+  - **Backend (`LiquidationController.php`):** Added `assertExpenseMeetsBalance()` with cent-precision validation in both `store()` (post-penalty sync, pre-receipt mutation) and `update()` (covering `pending` and penalty-synced `revise` edits) returning HTTP `422` on `total_expense_amount`, and removed the prior `variance > 0` `shortfall_explanation` gate.
+  - **Frontend (`liquidationPenalties.js`, `LiquidationSettlementForm.vue`, `LiquidationsView.vue`, `useLiquidationSubmit.js`):** Extracted `resolveAdvanceBalance` and `isExpenseBelowBalance`, disabled `#submit-liquidation-btn` with an accessible inline `role="alert"` message (`data-testid="liquidation-balance-error"`) when expenses are below balance, guarded `promptSubmitLiquidation()` / `submitLiquidation()` in `LiquidationsView.vue`, and removed automatic shortfall note synthesis in `useLiquidationSubmit.js`.
+
+### Fixed
+- **PRS Webhook Dispatch Isolation Guard (`apps/api/app/Modules/Reimbursements/Services/ReimbursementService.php`):**
+  - Guarded `UpdatePrsReimbursementStatusJob::dispatch(...)` in both `approveReimbursement()` and `grantReimbursement()` with `$reimbursement->source_system === 'prs'` so TS-originated (and other non-PRS) reimbursement claims never trigger PRS status webhooks.
+
+## [Unreleased] - Nov 20, 2026
+
+### Fixed
+- **Overdue Penalty Balance Reconciliation & 7-Day Grace Period Enforcement (`apps/api`, `apps/web`, `docs/TECHNICAL_IMPLEMENTATION_DETAILS.md`):**
+  - **Shared Backend Sync (`PenaltySyncService.php`):** Extracted `App\Modules\Shared\Services\PenaltySyncService` (shared by `ComputeDailyPenalties`, `CashAdvanceController`, and `LiquidationController`) to enforce the canonical 7-day grace period after `expected_liquidation_date`, accrue daily `PHP 50.00` `PenaltyRecord` rows into `cash_advances.outstanding_balance` (propagating to `liquidations.outstanding_balance`), pause daily accrual while a liquidation is `pending` / `under-review` (resuming on `revise` / `incomplete`), and write `OVERDUE_PENALTY` audit logs on `entity_type = 'cash_advance'`.
+  - **Deadline Notifications & PDF Reports (`CheckLiquidationDeadlines.php`, `ReportGeneratorService.php`):** Aligned Stage 3 overdue notifications and liquidation PDF penalty fallback with the 7-day grace period.
+  - **Seeder Repair (`OverdueCashAdvanceSeeder.php`):** Updated overdue fixture due dates to `7 + overdueDays` days ago, seeded daily `PHP 50.00` `PenaltyRecord` entries, and persisted penalty-inclusive `outstanding_balance` (`PHP 10,250.00`, `PHP 15,200.00`, `PHP 5,150.00`) across `cash_advances` and `liquidations`.
+  - **Frontend Liquidation UI & Math (`liquidationPenalties.js`, `liquidation.js`, `LiquidationsView.vue`, `LiquidationSettlementForm.vue`, `LiquidationReviewModal.vue`, `UnifiedRoadmapStepper.vue`):** Enforced the 7-day grace period in `calculateAging` and roadmap/overdue helpers, fixed `calculateLiquidationStatus` and `roadmapOverpayment` to evaluate against `outstandingBalance` rather than `cashAdvanceAmount`, and added `Requested Amount` + `Overdue Penalty` = `Total Balance` breakdowns in Settlement Summary and the Admin Review modal.
+
+## [2.1.0] - Nov 14, 2026
+
+### Added
+- **Reimbursement Fast-Track Priority & Secondary Accounting Audit Gate (`apps/api`, `apps/web`, `docs/SERMS.md`):**
+  - Added migration `2026_11_14_000004_add_secondary_audit_fields_to_reimbursements_table.php` (`secondary_audit_confirmed_at`, `secondary_audit_by`, `secondary_audit_note`) and computed accessors (`fast_track_eligible`, `vendor_audit_required`, `unverified_vendors`) on `Reimbursement`.
+  - Updated `ReimbursementService::listReimbursements()` to sort pending `fast_track_eligible` claims first and `ReimbursementService::approveReimbursement()` / `ApproveReimbursementRequest` to require `secondary_audit_confirmed` (recorded in `CLAIM_APPROVED` audit logs) when any attached receipt requires vendor audit.
+  - Updated `ReimbursementsView.vue`, `ReimbursementsTable.vue`, `ReimbursementDetailsModal.vue`, `DecisionConfirmationModal.vue`, `useReimbursementFilters.js`, `useReimbursementDecisions.js`, and `useReimbursementStore` with priority sorting, vendor-review toolbar filters, status pills, and the Secondary Accounting Audit confirmation gate.
+- **CMS ↔ SERMS Bi-Directional Integration (`apps/api`, `apps/web`, `docker-compose.yml`, `docs/SERMS.md`):**
+  - Added CMS configuration (`CMS_CONTRACT_URL`, `CMS_VENDOR_URL`, `INTERNAL_SERVICE_SECRET`, `CMS_SERVICE_TIMEOUT`) across `apps/api/config/services.php`, `.env.example`, `.env`, and `docker-compose.yml`.
+  - Added `AuthenticateInternalService` (`auth.internal` middleware) enforcing constant-time `hash_equals()` validation of `X-Internal-Secret` on `/api/internal/*`.
+  - Implemented `InternalCmsController` and `CmsContractExpenseService` exposing `GET /api/internal/expenses/by-contract` (SQL-aggregated `approved` + `granted` spend breakdown) and `GET /api/internal/reimbursements/by-vendor` (normalized TIN match with case-insensitive `vendor_name` fallback).
+  - Implemented `CmsClientService`, `CmsVendorVerificationService`, `CmsRecurringExpenseService`, and `CmsController` (`/api/cms/contracts/active`, `/api/cms/vendors/suggest`, `/api/cms/recurring-expenses`, `/api/cms/contract-requests`) wired into `OcrCallbackService`, `ReceiptService`, `ReimbursementService`, `CashAdvanceService`, and `AuditLogService` (`CMS_VENDOR_SUGGESTED`, `CMS_CONTRACT_REQUEST_FORWARDED`).
+  - Added database migrations for `reimbursements` & `cash_advances` (`contract_id`, `client_name`), `receipts` (7 `vendor_*` fields), and `cms_contract_requests`.
+  - Added Vue store `useCmsStore`, `<CmsContractSelect>`, `<CmsSuggestVendorAction>`, and `<CmsRecurringExpensesPanel>` integrated into Reimbursements, Cash Advances, and Receipt inspection modals, plus PHPUnit and Vitest test suites.
+
+## [2.0.1] - Nov 14, 2026
+
+### Removed
+- **Obsolete Liquidation OCR Callback Endpoint (`apps/api` & `docs/SDD.md`):**
+  - Removed unused `LiquidationOcrCallbackController` and `POST /api/liquidations/receipts/{id}/ocr-callback` from `apps/api/app/Modules/Liquidations/routes/api.php`. All receipt OCR callbacks (reimbursement and liquidation) route through the unified `OcrCallbackController` (`POST /api/reimbursements/receipts/{id}/ocr-callback`) as dispatched by `DispatchReceiptToAiService`.
+  - Updated `docs/SDD.md` Module Roster for `Liquidations` to reflect the removal of `LiquidationOcrCallbackController`.
+- **Backend Dead Code, Stray Artifacts & Unused Dependencies (`apps/api` & Root):**
+  - Deleted stray root/backend artifacts (`nginx-proxy.conf`, `.superpowers/sdd/2026-10-22-report-epic/progress.md`, stray mangled-path folder in `apps/api/public/`, `apps/api/database/database.sqlite`, `apps/api/.phpunit.result.cache`), unused `ReceiptDuplicateDetected` event, and default Laravel `ExampleTest` stubs.
+  - Removed unused `postmark`, `resend`, `ses`, and `slack` keys from `apps/api/config/services.php` and removed `laravel/pao` from `apps/api/composer.json` `require-dev`.
+  - Removed unused methods (`reviseAdvance`, `reviseReimbursement`), dead locals, unreachable branch in `ReceiptService::resubmitReceipt`, and unused `use` imports across `apps/api` app/migration/seeder and feature test files.
+
+### Changed
+- **Backend A-09 Deduplication (`apps/api`):**
+  - Extracted `PrsReimbursementImportService` (`Reimbursements`) to share validation rules and atomic receipt/reimbursement creation between `PrsReimbursementRequestController` and `PrsWebhookController`.
+  - Extracted `BaseBearerTokenMiddleware` (`Shared`) for constant-time bearer token validation across `AuthenticateAiServiceApi` and `AuthenticatePrsReimbursementApi`.
+  - Extracted `CashAdvanceEnrichmentService` (`Shared`) to unify Unified Roadmap `CashAdvance` enrichment between `CashAdvanceController` and `LiquidationController`, and extracted `LiquidationController::syncLiquidationReceipts()`.
 
 ## [2.0.0] - Nov 12, 2026
 

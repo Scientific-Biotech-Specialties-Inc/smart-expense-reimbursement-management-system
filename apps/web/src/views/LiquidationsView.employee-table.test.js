@@ -4,7 +4,6 @@ import { mount } from "@vue/test-utils";
 import { ref } from "vue";
 import LiquidationsView from "@/views/LiquidationsView.vue";
 import LiquidationTable from "@/components/liquidations/LiquidationTable.vue";
-import LiquidationAdvancesList from "@/components/liquidations/LiquidationAdvancesList.vue";
 import BasePagination from "@/components/base/BasePagination.vue";
 import BaseButton from "@/components/base/BaseButton.vue";
 import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
@@ -160,7 +159,7 @@ describe("LiquidationsView — Employee table plumbing", () => {
             template: "<div class='settlement-form-stub' />",
           },
           // Deliberately NOT stubbed: LiquidationTable, BasePagination,
-          // LiquidationAdvancesList, BaseButton, StatusBadge, ConfirmModal.
+          // BaseButton, StatusBadge, ConfirmModal.
         },
       },
     });
@@ -265,11 +264,10 @@ describe("LiquidationsView — Employee table plumbing", () => {
       "Action",
     ]);
 
-    expect(wrapper.findComponent(LiquidationAdvancesList).exists()).toBe(false);
     expect(wrapper.find("div.grid.grid-cols-1.gap-6").exists()).toBe(false);
   });
 
-  it("always shows View in the ellipsis menu and opens a read-only modal, while Settle opens the editable modal", async () => {
+  it("removes Settle from the ellipsis menu, keeps View read-only, and shows Edit only for revise rows", async () => {
     const wrapper = mountView();
 
     const firstRow = wrapper.find("tbody tr");
@@ -286,8 +284,8 @@ describe("LiquidationsView — Employee table plumbing", () => {
 
     // The settlement form no longer renders inline below the table.
     const actions = menus[0].props("actions");
-    expect(actions.map((a) => a.label)).toEqual(["Settle", "View", "Delete"]);
-    expect(actions[0].visible).not.toBe(false);
+    expect(actions.map((a) => a.label)).toEqual(["Edit", "View", "Delete"]);
+    expect(actions[0].visible).toBe(false);
     expect(actions[1].visible).not.toBe(false);
     expect(actions[2].visible).toBe(false);
     expect(wrapper.find(".settlement-form-stub").exists()).toBe(false);
@@ -300,6 +298,7 @@ describe("LiquidationsView — Employee table plumbing", () => {
     expect(wrapper.vm.settlementModalMode).toBe("view");
     expect(wrapper.vm.selectedAdvance?.id).toBe("ca-1");
     expect(wrapper.find(".base-modal-stub").exists()).toBe(true);
+    expect(wrapper.find(".base-modal-stub h2").text()).toBe("Liquidation Details");
 
     let form = wrapper.findComponent({ name: "LiquidationSettlementForm" });
     expect(form.exists()).toBe(true);
@@ -312,21 +311,30 @@ describe("LiquidationsView — Employee table plumbing", () => {
     expect(wrapper.vm.isSettlementModalOpen).toBe(false);
     expect(wrapper.find(".base-modal-stub").exists()).toBe(false);
 
-    // Settle opens the same modal in editable mode.
-    const settleActions = wrapper
+    // A row with a "revise" liquidation exposes Edit and opens the modal in editable mode.
+    mockSettlements.push({
+      id: "liq-rev-1",
+      cash_advance_id: "ca-1",
+      status: "revise",
+      receipts: [],
+    });
+    const reviseWrapper = mountView();
+    const reviseActions = reviseWrapper
       .findAllComponents(ActionDropdownMenu)[0]
       .props("actions");
-    expect(settleActions[1].visible).not.toBe(false);
-    settleActions[0].handler();
-    await wrapper.vm.$nextTick();
+    expect(reviseActions[0].visible).toBe(true);
+    expect(reviseActions[1].visible).not.toBe(false);
+    reviseActions[0].handler();
+    await reviseWrapper.vm.$nextTick();
 
-    expect(wrapper.vm.isSettlementModalOpen).toBe(true);
-    expect(wrapper.vm.settlementModalMode).toBe("settle");
-    expect(wrapper.find("#back-to-advance-selection").exists()).toBe(false);
-    form = wrapper.findComponent({ name: "LiquidationSettlementForm" });
+    expect(reviseWrapper.vm.isSettlementModalOpen).toBe(true);
+    expect(reviseWrapper.vm.settlementModalMode).toBe("settle");
+    expect(reviseWrapper.find("#back-to-advance-selection").exists()).toBe(false);
+    expect(reviseWrapper.find(".base-modal-stub h2").text()).toBe("Edit Liquidation");
+    form = reviseWrapper.findComponent({ name: "LiquidationSettlementForm" });
     expect(form.props("disabled")).toBe(false);
 
-    const updatedActions = wrapper
+    const updatedActions = reviseWrapper
       .findAllComponents(ActionDropdownMenu)[0]
       .props("actions");
     expect(updatedActions[0].disabled).toBe(true);
@@ -353,13 +361,14 @@ describe("LiquidationsView — Employee table plumbing", () => {
     expect(wrapper.vm.selectedAdvance).toBeNull();
   });
 
-  it("exposes View and Delete for a row with an existing pending liquidation", async () => {
+  it("exposes View and Delete (and hides Edit) for a row with an existing pending liquidation", async () => {
     seedPendingSettlement();
     const wrapper = mountView();
 
     const actions = wrapper
       .findAllComponents(ActionDropdownMenu)[0]
       .props("actions");
+    expect(actions[0].visible).toBe(false);
     expect(actions[1].visible).not.toBe(false);
     expect(actions[2].visible).not.toBe(false);
 
@@ -381,12 +390,6 @@ describe("LiquidationsView — Employee table plumbing", () => {
     await wrapper.vm.$nextTick();
     expect(wrapper.vm.showSubmitConfirmModal).toBe(false);
 
-    // Settle on the same hydrated record is also clean (baseline hydration).
-    actions[0].handler();
-    await wrapper.vm.$nextTick();
-    expect(wrapper.vm.settlementModalMode).toBe("settle");
-    expect(wrapper.vm.isDirty).toBe(false);
-
     actions[2].handler();
     await wrapper.vm.$nextTick();
     expect(wrapper.vm.deletingLiqId).toBe("liq-1");
@@ -397,16 +400,19 @@ describe("LiquidationsView — Employee table plumbing", () => {
     const approvedActions = approvedWrapper
       .findAllComponents(ActionDropdownMenu)[0]
       .props("actions");
+    expect(approvedActions[0].visible).toBe(false);
     expect(approvedActions[2].visible).toBe(false);
   });
 
-  it("flags TIN and date edits on hydrated settlement receipts as dirty", async () => {
+  it("flags TIN and date edits on hydrated revise settlement receipts as dirty across View and Edit", async () => {
     seedPendingSettlement();
+    mockSettlements[0].status = "revise";
     const wrapper = mountView();
 
     const actions = wrapper
       .findAllComponents(ActionDropdownMenu)[0]
       .props("actions");
+    expect(actions[0].visible).toBe(true);
     actions[1].handler();
     await wrapper.vm.$nextTick();
     expect(wrapper.vm.isDirty).toBe(false);
@@ -417,20 +423,21 @@ describe("LiquidationsView — Employee table plumbing", () => {
 
     expect(wrapper.vm.isDirty).toBe(true);
 
-    // The same edit remains dirty in Settle mode, where closing prompts.
+    // The same edit remains dirty in Edit mode, where closing prompts.
     actions[0].handler();
     await wrapper.vm.$nextTick();
     expect(wrapper.vm.settlementModalMode).toBe("settle");
     expect(wrapper.vm.isDirty).toBe(true);
   });
 
-  it("keeps a fresh Settle draft clean until a receipt is actually added", async () => {
+  it("keeps a fresh New Liquidation draft clean until a receipt is actually added", async () => {
     const wrapper = mountView();
 
-    const actions = wrapper
-      .findAllComponents(ActionDropdownMenu)[0]
-      .props("actions");
-    actions[0].handler();
+    await wrapper.findComponent(BaseButton).vm.$emit("click");
+    await wrapper.vm.$nextTick();
+    await wrapper
+      .find('[data-testid="liquidation-advance-card"][data-advance-id="ca-1"]')
+      .trigger("click");
     await wrapper.vm.$nextTick();
 
     expect(wrapper.vm.settlementModalMode).toBe("settle");
@@ -589,9 +596,30 @@ describe("LiquidationsView — Employee table plumbing", () => {
     }
   });
 
-  it("renders overdue DaysLeftBadge in settlement modal header when advance is overdue", async () => {
+  it("renders grace period countdown in settlement modal header when inside 7-day grace window", async () => {
+    const graceDate = new Date();
+    graceDate.setDate(graceDate.getDate() - 5);
+    const dueDateStr = graceDate.toISOString().split("T")[0];
+
+    const originalDue = mockItems[0].dueDate;
+    mockItems[0].dueDate = dueDateStr;
+    try {
+      const wrapper = mountView();
+      wrapper.vm.openSettlementModal(mockItems[0], "view");
+      await wrapper.vm.$nextTick();
+
+      const modalHeader = wrapper.find(".base-modal-stub .border-b");
+      const daysLeftBadge = modalHeader.findComponent(DaysLeftBadge);
+      expect(daysLeftBadge.exists()).toBe(true);
+      expect(daysLeftBadge.text()).toContain("3 grace days left");
+    } finally {
+      mockItems[0].dueDate = originalDue;
+    }
+  });
+
+  it("renders PENALTY DaysLeftBadge in settlement modal header when advance is past 7-day grace period", async () => {
     const pastDate = new Date();
-    pastDate.setDate(pastDate.getDate() - 5);
+    pastDate.setDate(pastDate.getDate() - 10);
     const dueDateStr = pastDate.toISOString().split("T")[0];
 
     const originalDue = mockItems[0].dueDate;
@@ -604,9 +632,155 @@ describe("LiquidationsView — Employee table plumbing", () => {
       const modalHeader = wrapper.find(".base-modal-stub .border-b");
       const daysLeftBadge = modalHeader.findComponent(DaysLeftBadge);
       expect(daysLeftBadge.exists()).toBe(true);
-      expect(daysLeftBadge.text()).toContain("0 days left");
+      expect(daysLeftBadge.text()).toBe("PENALTY");
     } finally {
       mockItems[0].dueDate = originalDue;
+    }
+  });
+
+  it("excludes advances with existing pending, revise, or rejected liquidations from New Liquidation", async () => {
+    mockSettlements.push(
+      { id: "liq-p", cash_advance_id: "ca-1", status: "pending", receipts: [] },
+      { id: "liq-r", cash_advance_id: "ca-2", status: "revise", receipts: [] },
+      { id: "liq-x", cash_advance_id: "ca-3", status: "rejected", receipts: [] },
+    );
+    const wrapper = mountView();
+
+    await wrapper.findComponent(BaseButton).vm.$emit("click");
+    await wrapper.vm.$nextTick();
+
+    const cardIds = wrapper
+      .findAll('[data-testid="liquidation-advance-card"]')
+      .map((card) => card.attributes("data-advance-id"));
+    expect(cardIds).not.toContain("ca-1");
+    expect(cardIds).not.toContain("ca-2");
+    expect(cardIds).not.toContain("ca-3");
+    expect(cardIds).toContain("ca-4");
+    expect(cardIds).toHaveLength(9);
+  });
+
+  it("shows red pending indicator dot on employee liquidation advances only when a row-menu action is needed (revise)", async () => {
+    mockSettlements.push(
+      {
+        id: 901,
+        cash_advance_id: "ca-2",
+        status: "liquidated",
+        receipts: [],
+      },
+      {
+        id: 902,
+        cash_advance_id: "ca-3",
+        status: "under-review",
+        receipts: [],
+      },
+      {
+        id: 903,
+        cash_advance_id: "ca-4",
+        status: "revise",
+        receipts: [],
+      },
+    );
+    try {
+      const wrapper = mountView();
+      const menus = wrapper.findAllComponents(ActionDropdownMenu);
+      const findMenu = (purpose) =>
+        menus.find((m) => m.element.closest("tr")?.textContent?.includes(purpose));
+      const findRow = (purpose) =>
+        wrapper.findAll("tbody tr").find((tr) => tr.text().includes(purpose));
+
+      // ca-1: signed, no settlement -> submitted via New Liquidation, no row-menu dot
+      expect(findMenu("Purpose 1").props("showIndicator")).toBe(false);
+      expect(findMenu("Purpose 1").find('[data-testid="action-pending-indicator"]').exists()).toBe(false);
+
+      // ca-2: liquidated -> terminal, no action needed
+      expect(findMenu("Purpose 2").props("showIndicator")).toBe(false);
+      expect(findMenu("Purpose 2").find('[data-testid="action-pending-indicator"]').exists()).toBe(false);
+
+      // ca-3: under-review -> waiting on admin, no employee action needed
+      expect(findMenu("Purpose 3").props("showIndicator")).toBe(false);
+      expect(findMenu("Purpose 3").find('[data-testid="action-pending-indicator"]').exists()).toBe(false);
+
+      // ca-4: revise -> Needs Revision badge + red dot with Edit & resubmit liquidation
+      expect(findRow("Purpose 4").text()).toContain("Needs Revision");
+      expect(findMenu("Purpose 4").props("showIndicator")).toBe(true);
+      expect(findMenu("Purpose 4").props("indicatorLabel")).toBe("Edit & resubmit liquidation");
+      expect(findMenu("Purpose 4").find('[data-testid="action-pending-indicator"]').attributes("title")).toBe(
+        "Edit & resubmit liquidation",
+      );
+    } finally {
+      mockSettlements.length = 0;
+    }
+  });
+
+  it("hides pre-Phase-2 unliquidatable advances from the employee table while keeping Phase 2 and liquidation-stage rows", () => {
+    const backup = [...mockItems];
+    mockItems.length = 0;
+    mockItems.push(
+      { id: "ca-pending", status: "pending", acknowledgedAt: null, amount: 1000, balance: 1000, purpose: "Pending CA", date: "2026-10-01", dueDate: "2026-10-08" },
+      { id: "ca-ca-revise", status: "revise", acknowledgedAt: null, amount: 1000, balance: 1000, purpose: "Revise CA", date: "2026-10-01", dueDate: "2026-10-08" },
+      { id: "ca-approved", status: "approved", acknowledgedAt: null, amount: 1000, balance: 1000, purpose: "Approved CA", date: "2026-10-01", dueDate: "2026-10-08" },
+      { id: "ca-disbursed", status: "disbursed", acknowledgedAt: null, amount: 1000, balance: 1000, purpose: "Disbursed Unsigned", date: "2026-10-01", dueDate: "2026-10-08" },
+      { id: "ca-unack-overdue", status: "overdue", acknowledgedAt: null, amount: 1000, balance: 1050, purpose: "Overdue Unsigned", date: "2026-10-01", dueDate: "2026-10-08" },
+      { id: "ca-rejected", status: "rejected", acknowledgedAt: null, amount: 1000, balance: 0, purpose: "Rejected CA", date: "2026-10-01", dueDate: "2026-10-08" },
+      { id: "ca-signed", status: "signed", acknowledgedAt: "2026-10-02", amount: 1500, balance: 1500, purpose: "Signed CA", date: "2026-10-01", dueDate: "2026-10-08" },
+      { id: "ca-overdue", status: "overdue", acknowledgedAt: "2026-10-02", amount: 2000, balance: 2050, purpose: "Overdue Signed", date: "2026-10-01", dueDate: "2026-10-08" },
+      { id: "ca-incomplete", status: "incomplete", acknowledgedAt: "2026-10-02", amount: 2500, balance: 1000, purpose: "Incomplete Signed", date: "2026-10-01", dueDate: "2026-10-08" },
+      { id: "ca-under-review", status: "under-review", acknowledgedAt: "2026-10-02", amount: 3000, balance: 3000, purpose: "Under Review Liq", date: "2026-10-01", dueDate: "2026-10-08" },
+      { id: "ca-liquidated", status: "liquidated", acknowledgedAt: "2026-10-02", amount: 3500, balance: 0, purpose: "Liquidated CA", date: "2026-10-01", dueDate: "2026-10-08" },
+    );
+    mockSettlements.push(
+      { id: "liq-ur", cash_advance_id: "ca-under-review", status: "pending", receipts: [] },
+      { id: "liq-done", cash_advance_id: "ca-liquidated", status: "liquidated", receipts: [] },
+      { id: "liq-rev", cash_advance_id: "ca-incomplete", status: "revise", receipts: [] },
+    );
+
+    try {
+      const wrapper = mountView();
+      const visibleIds = wrapper.vm.employeeFilteredAdvances.map((a) => a.id);
+
+      expect(visibleIds).not.toContain("ca-pending");
+      expect(visibleIds).not.toContain("ca-ca-revise");
+      expect(visibleIds).not.toContain("ca-approved");
+      expect(visibleIds).not.toContain("ca-disbursed");
+      expect(visibleIds).not.toContain("ca-unack-overdue");
+      expect(visibleIds).not.toContain("ca-rejected");
+
+      expect(visibleIds).toEqual(
+        expect.arrayContaining([
+          "ca-signed",
+          "ca-overdue",
+          "ca-incomplete",
+          "ca-under-review",
+          "ca-liquidated",
+        ]),
+      );
+      expect(visibleIds).toHaveLength(5);
+
+      const renderedPurposes = wrapper.findAll("tbody tr").map((tr) => tr.text());
+      expect(renderedPurposes).toHaveLength(5);
+
+      expect(wrapper.vm.employeeStatusFilters).toEqual([
+        "All",
+        "Under Review",
+        "Revise",
+        "Signed",
+        "Incomplete",
+        "Overpayment",
+        "Liquidated",
+        "Rejected",
+        "Overdue",
+      ]);
+
+      // Active Advances KPI excludes hidden pre-Phase-2 rows and terminal Liquidated/Rejected rows:
+      // counts ca-signed, ca-overdue, ca-incomplete (Revise), and ca-under-review (Under Review) = 4
+      const activeKpi = wrapper.vm.employeeLiquidationKpis.find(
+        (k) => k.label === "Active Advances",
+      );
+      expect(activeKpi?.value).toBe(4);
+    } finally {
+      mockItems.length = 0;
+      mockItems.push(...backup);
+      mockSettlements.length = 0;
     }
   });
 });

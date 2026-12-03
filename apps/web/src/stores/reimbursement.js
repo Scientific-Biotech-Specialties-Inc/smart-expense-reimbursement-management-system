@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import { ref, computed } from "vue";
 import { apiFetch } from "../utils/apiFetch";
+import { withEncryptedPassword } from "../utils/crypto";
 
 export const useReimbursementStore = defineStore("reimbursement", () => {
   const items = ref([]);
@@ -9,18 +10,6 @@ export const useReimbursementStore = defineStore("reimbursement", () => {
 
   const totalAmount = computed(() =>
     items.value.reduce((s, i) => s + parseFloat(i.amount), 0),
-  );
-  const totalPending = computed(
-    () => items.value.filter((i) => i.status === "pending").length,
-  );
-  const totalApproved = computed(
-    () => items.value.filter((i) => i.status === "approved").length,
-  );
-  const totalRejected = computed(
-    () => items.value.filter((i) => i.status === "rejected").length,
-  );
-  const totalGranted = computed(
-    () => items.value.filter((i) => i.status === "granted").length,
   );
 
   async function fetchAll() {
@@ -78,19 +67,31 @@ export const useReimbursementStore = defineStore("reimbursement", () => {
     }
   }
 
-  async function approve(id, password) {
+  async function approve(id, password, auditOptions = {}) {
     isLoading.value = true;
     try {
+      const payload = {};
+      if (auditOptions.secondaryAuditConfirmed) {
+        payload.secondary_audit_confirmed = true;
+      }
+      if (auditOptions.secondaryAuditNote?.trim()) {
+        payload.secondary_audit_note = auditOptions.secondaryAuditNote.trim();
+      }
+      const body = await withEncryptedPassword(password, payload);
       const response = await apiFetch(
         `/api/serms/reimbursements/${id}/approve`,
         {
           method: "POST",
-          body: JSON.stringify({ password }),
+          body: JSON.stringify(body),
         },
       );
       if (!response.ok) {
         const errJson = await response.json().catch(() => ({}));
-        const errMsg = errJson.errors?.password?.[0] || errJson.message || "Failed to approve";
+        const errMsg =
+          errJson.errors?.password?.[0] ||
+          errJson.errors?.secondary_audit_confirmed?.[0] ||
+          errJson.message ||
+          "Failed to approve";
         throw new Error(errMsg);
       }
       const json = await response.json();
@@ -109,11 +110,12 @@ export const useReimbursementStore = defineStore("reimbursement", () => {
   async function reject(id, comment, password, action = "revise") {
     isLoading.value = true;
     try {
+      const body = await withEncryptedPassword(password, { comment, action });
       const response = await apiFetch(
         `/api/serms/reimbursements/${id}/reject`,
         {
           method: "POST",
-          body: JSON.stringify({ comment, password, action }),
+          body: JSON.stringify(body),
         },
       );
       if (!response.ok) {
@@ -121,31 +123,6 @@ export const useReimbursementStore = defineStore("reimbursement", () => {
         const errMsg = errJson.errors?.password?.[0] || errJson.message || "Failed to reject";
         throw new Error(errMsg);
       }
-      const json = await response.json();
-      const index = items.value.findIndex((i) => i.id == id);
-      if (index !== -1) items.value[index] = json.data;
-      if (currentItem.value?.id == id) currentItem.value = json.data;
-      return json.data;
-    } catch (e) {
-      console.error(e);
-      throw e;
-    } finally {
-      isLoading.value = false;
-    }
-  }
-
-  async function revise(id, comment, password) {
-    return reject(id, comment, password, "revise");
-  }
-
-  async function updateNotes(id, notes) {
-    isLoading.value = true;
-    try {
-      const response = await apiFetch(`/api/serms/reimbursements/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ admin_notes: notes }),
-      });
-      if (!response.ok) throw new Error("Failed to update notes");
       const json = await response.json();
       const index = items.value.findIndex((i) => i.id == id);
       if (index !== -1) items.value[index] = json.data;
@@ -195,9 +172,10 @@ export const useReimbursementStore = defineStore("reimbursement", () => {
   async function deleteRequest(id, password) {
     isLoading.value = true;
     try {
+      const body = await withEncryptedPassword(password);
       const response = await apiFetch(`/api/serms/reimbursements/${id}`, {
         method: "DELETE",
-        body: JSON.stringify({ password }),
+        body: JSON.stringify(body),
       });
       if (!response.ok) {
         const errJson = await response.json().catch(() => ({}));
@@ -218,7 +196,9 @@ export const useReimbursementStore = defineStore("reimbursement", () => {
   async function grant(id, payload) {
     isLoading.value = true;
     try {
-      const body = typeof payload === "string" ? { password: payload } : payload;
+      const rawPayload = typeof payload === "string" ? {} : payload;
+      const rawPassword = typeof payload === "string" ? payload : payload?.password;
+      const body = await withEncryptedPassword(rawPassword, rawPayload);
       const response = await apiFetch(`/api/serms/reimbursements/${id}/grant`, {
         method: "POST",
         body: JSON.stringify(body),
@@ -279,19 +259,13 @@ export const useReimbursementStore = defineStore("reimbursement", () => {
     currentItem,
     isLoading,
     totalAmount,
-    totalPending,
-    totalApproved,
-    totalRejected,
-    totalGranted,
     fetchAll,
     fetchOne,
     submit,
     approve,
     reject,
-    revise,
     grant,
     acknowledgePayout,
-    updateNotes,
     updateRequest,
     deleteRequest,
   };

@@ -36,9 +36,11 @@ class UpdateReceiptRequest extends FormRequest
             // Admin-only fields (enforced in the service layer).
             'admin_notes' => 'nullable|string',
             'status' => 'nullable|string|in:pending,approved,rejected,processed',
+            'is_draft' => 'nullable|boolean',
 
             // Owner-editable OCR correction fields.
             'expense_category_id' => 'nullable|exists:expense_categories,id',
+            'event_type' => 'nullable|string|max:100',
             'vendor_name' => 'nullable|string|max:255',
             'transaction_date' => 'nullable|date',
             'total_amount' => 'nullable|numeric|min:0',

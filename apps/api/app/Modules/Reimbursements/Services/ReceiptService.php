@@ -7,12 +7,15 @@ use App\Modules\Reimbursements\Models\Receipt;
 use App\Modules\AuditLogs\Services\AuditLogService;
 use App\Modules\Notifications\Services\NotificationService;
 use App\Modules\Reimbursements\Jobs\DispatchReceiptToAiService;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Auth\Access\AuthorizationException;
+use App\Modules\Shared\Services\CmsVendorVerificationService;
+use App\Modules\Shared\Services\CurrencyConversionService;
 use App\Modules\Shared\Traits\ValidatesReceiptDuplicates;
 use App\Modules\Ai\Contracts\AsyncOcrEngineInterface;
 
@@ -118,37 +121,42 @@ class ReceiptService
     {
         return DB::transaction(function () use ($user, $validated, $file) {
             $files = is_array($file) ? $file : [$file];
-            $storedFile = $this->storeReceiptFiles($files);
-
-            $this->validateDuplicateReceipt($storedFile['file_hash']);
+            $storedFile = $this->storeAndValidateUploadedFiles($files);
 
             $isDraft = (bool) ($validated['is_draft'] ?? false);
 
-            $receipt = Receipt::create([
-                'uploaded_by'          => $user->id,
-                'file_path'            => $storedFile['file_path'],
-                'file_hash'            => $storedFile['file_hash'],
-                'file_type'            => $storedFile['file_type'],
-                'file_size_bytes'      => $storedFile['file_size_bytes'],
-                'expense_category_id'  => $validated['expense_category_id'] ?? null,
-                'vendor_name'          => $validated['vendor_name'] ?? null,
-                'transaction_date'     => $validated['transaction_date'] ?? null,
-                'total_amount'         => $validated['total_amount'] ?? null,
-                'subtotal'             => $validated['subtotal'] ?? null,
-                'vat_amount'           => $validated['vat_amount'] ?? null,
-                'discount_amount'      => $validated['discount_amount'] ?? 0,
-                'discount_type'        => $validated['discount_type'] ?? 'none',
-                'tin'                  => $validated['tin'] ?? null,
-                'invoice_number'       => $validated['invoice_number'] ?? null,
-                'vat_classification'   => $validated['vat_classification'] ?? null,
-                'currency'             => $validated['currency'] ?? null,
-                'location'             => $validated['location'] ?? null,
-                'ocr_confidence_score' => null,
-                'ocr_flagged'          => false,
-                'is_archived'          => false,
-                'is_draft'             => $isDraft,
-                'status'               => 'processing',
-            ]);
+            try {
+                $receiptPayload = app(CurrencyConversionService::class)->enrichReceiptPayload([
+                    'uploaded_by'          => $user->id,
+                    'file_path'            => $storedFile['file_path'],
+                    'file_hash'            => $storedFile['file_hash'],
+                    'file_type'            => $storedFile['file_type'],
+                    'file_size_bytes'      => $storedFile['file_size_bytes'],
+                    'expense_category_id'  => $validated['expense_category_id'] ?? null,
+                    'vendor_name'          => $validated['vendor_name'] ?? null,
+                    'transaction_date'     => $validated['transaction_date'] ?? null,
+                    'total_amount'         => $validated['total_amount'] ?? null,
+                    'subtotal'             => $validated['subtotal'] ?? null,
+                    'vat_amount'           => $validated['vat_amount'] ?? null,
+                    'discount_amount'      => $validated['discount_amount'] ?? 0,
+                    'discount_type'        => $validated['discount_type'] ?? 'none',
+                    'tin'                  => $validated['tin'] ?? null,
+                    'invoice_number'       => $validated['invoice_number'] ?? null,
+                    'vat_classification'   => $validated['vat_classification'] ?? null,
+                    'currency'             => $validated['currency'] ?? null,
+                    'location'             => $validated['location'] ?? null,
+                    'ocr_confidence_score' => null,
+                    'ocr_flagged'          => false,
+                    'is_archived'          => false,
+                    'is_draft'             => $isDraft,
+                    'status'               => 'processing',
+                ]);
+
+                $receipt = Receipt::create($receiptPayload);
+            } catch (\Throwable $e) {
+                $this->cleanupStoredFiles($storedFile['file_path']);
+                throw $e;
+            }
 
             if (!empty($validated['items'])) {
                 $receipt->items()->createMany($validated['items']);
@@ -158,7 +166,7 @@ class ReceiptService
             // runs inline by default so it works without a dedicated queue worker).
             $this->dispatchOcrJob($receipt);
 
-            $receipt->load('category', 'items', 'uploader');
+            $receipt->refresh()->load('category', 'items', 'uploader');
 
             // Audit Log
             AuditLogService::log(
@@ -172,8 +180,7 @@ class ReceiptService
                 ipAddress: request()->ip(),
             );
 
-            if (!$isDraft) {
-                $amountText = $receipt->total_amount ? ' (' . NotificationService::formatPeso($receipt->total_amount) . ')' : '';
+            if (!$isDraft && !$receipt->isRejectedStatus()) {
                 NotificationService::notifyUser(
                     userId: $user->id,
                     type: 'receipt_uploaded',
@@ -208,12 +215,19 @@ class ReceiptService
                 throw new AuthorizationException('Unauthorized.');
             }
 
+            if (!$canManage && $receipt->isRejectedStatus()) {
+                throw ValidationException::withMessages([
+                    'status' => ['Rejected receipts cannot be edited or overridden. Please delete this receipt and upload a clearer copy.'],
+                ]);
+            }
+
             // Admin-only fields: admin_notes may only be set by admins.
             // A non-admin owner may promote their own (non-attached) receipt to
             // 'processed' to correct a poor OCR result, but no other status change
             // is permitted. An attached receipt must keep mirroring its
             // reimbursement, so the promotion is ignored for attached receipts.
-            $updateData = collect($data);
+            $updateData = collect($data)
+                ->except(['exchange_rate', 'converted_php_amount', 'exchange_rate_date', 'exchange_rate_source']);
             if (!$canManage) {
                 $updateData = $updateData->except(['admin_notes']);
                 if ($updateData->has('status')) {
@@ -228,9 +242,33 @@ class ReceiptService
             }
             $updateData = $updateData->toArray();
 
+            if (array_key_exists('is_draft', $updateData)) {
+                $isDraft = filter_var($updateData['is_draft'], FILTER_VALIDATE_BOOLEAN);
+                if (!$isDraft || ($canManage && !$receipt->reimbursements()->exists())) {
+                    $updateData['is_draft'] = $isDraft;
+                } else {
+                    unset($updateData['is_draft']);
+                }
+            }
+
             // Normalize vat_classification to lowercase when present.
             if (array_key_exists('vat_classification', $updateData)) {
                 $updateData['vat_classification'] = strtolower((string) $updateData['vat_classification']);
+            }
+
+            $amountChanged = array_key_exists('total_amount', $updateData)
+                && (
+                    ($updateData['total_amount'] === null) !== ($receipt->total_amount === null)
+                    || ($updateData['total_amount'] !== null && round((float) $updateData['total_amount'], 2) !== round((float) $receipt->total_amount, 2))
+                );
+            $currencyChanged = array_key_exists('currency', $updateData)
+                && $updateData['currency'] !== null
+                && trim((string) $updateData['currency']) !== ''
+                && strtoupper(trim((string) $updateData['currency'])) !== strtoupper((string) ($receipt->currency ?? 'PHP'));
+            $needsBackfill = $receipt->converted_php_amount === null && $receipt->total_amount !== null;
+
+            if ($amountChanged || $currencyChanged || $needsBackfill) {
+                $updateData = app(CurrencyConversionService::class)->enrichReceiptPayload($updateData, $receipt);
             }
 
             $beforeState = $receipt->toArray();
@@ -244,6 +282,11 @@ class ReceiptService
                 if (!empty($data['items'])) {
                     $receipt->items()->createMany($data['items']);
                 }
+            }
+
+            if ((array_key_exists('vendor_name', $updateData) || array_key_exists('tin', $updateData))
+                && ($receipt->vendor_name || $receipt->tin)) {
+                app(CmsVendorVerificationService::class)->verifyAndTagReceipt($receipt);
             }
 
             // Audit Log (required by AGENTS.md for every DB mutation).
@@ -317,6 +360,12 @@ class ReceiptService
                 throw new AuthorizationException('Unauthorized. You can only resubmit your own receipts.');
             }
 
+            if ($receipt->isRejectedStatus()) {
+                throw ValidationException::withMessages([
+                    'status' => ['Rejected receipts cannot be edited or resubmitted. Please delete this receipt and upload a clearer copy.'],
+                ]);
+            }
+
             if (in_array($receipt->status, ['approved', 'pending', 'pending-admin-re-review', 'final-rejected'], true)) {
                 throw ValidationException::withMessages([
                     'status' => ['Receipts with status approved, pending, pending-admin-re-review, or final-rejected cannot be edited.'],
@@ -334,105 +383,20 @@ class ReceiptService
             }
 
             $updateData = collect($data)
-                ->except(['file', 'items'])
+                ->except(['file', 'items', 'exchange_rate', 'converted_php_amount', 'exchange_rate_date', 'exchange_rate_source'])
                 ->toArray();
 
             if (array_key_exists('vat_classification', $updateData)) {
                 $updateData['vat_classification'] = strtolower((string)$updateData['vat_classification']);
             }
 
-            // Metadata-only edit (no replacement file): preserve legacy behavior.
-            if (!$file) {
-                $updateData['status'] = 'processed';
-                $updateData['ocr_flagged'] = false;
-
-                $beforeState = $receipt->toArray();
-
-                $receipt->update($updateData);
-
-                if (array_key_exists('items', $data)) {
-                    $receipt->items()->delete();
-
-                    if (!empty($data['items'])) {
-                        $receipt->items()->createMany($data['items']);
-                    }
-                }
-
-                AuditLogService::log(
-                    actorId: $user->id,
-                    actorRole: $user->role,
-                    actionType: 'RECEIPT_UPDATED',
-                    entityType: 'receipt',
-                    entityId: $receipt->id,
-                    beforeState: $beforeState,
-                    afterState: $receipt->fresh()->toArray(),
-                    ipAddress: request()->ip(),
-                );
-
-                return $receipt->fresh(['category', 'items', 'uploader'])
-                    ->loadCount('reimbursements');
-            }
-
-            // New file supplied → decide duplicate vs. OCR re-run.
-            //
-            // We compute the file hash FIRST and short-circuit duplicates
-            // before persisting the uploaded file to storage. This avoids
-            // leaving orphan files on the storage disk for receipts that are
-            // rejected as duplicates (the previous code stored the file and
-            // only then detected the collision).
-            $beforeState = $receipt->toArray();
-
-            $fileHash = hash_file('sha256', $file->getRealPath());
-
-            // Collision with a DIFFERENT, non-deleted receipt → flag as duplicate.
-            if ($this->duplicateReceiptExists($fileHash, $receipt->id)) {
-                $updateData['status'] = 'rejected';
-                $updateData['rejection_code'] = 'duplicate';
-                $updateData['rejection_reason'] = 'Duplicate receipt detected based on file hash.';
-                $updateData['ocr_flagged'] = true;
-
-                $receipt->update($updateData);
-
-                if (array_key_exists('items', $data)) {
-                    $receipt->items()->delete();
-
-                    if (!empty($data['items'])) {
-                        $receipt->items()->createMany($data['items']);
-                    }
-                }
-
-                AuditLogService::log(
-                    actorId: $user->id,
-                    actorRole: $user->role,
-                    actionType: 'RECEIPT_OCR_REJECTED',
-                    entityType: 'receipt',
-                    entityId: $receipt->id,
-                    beforeState: $beforeState,
-                    afterState: $receipt->fresh()->toArray(),
-                    ipAddress: request()->ip(),
-                );
-
-                return $receipt->fresh(['category', 'items', 'uploader'])
-                    ->loadCount('reimbursements');
-            }
-
-            // Not a duplicate → persist the file, then re-run OCR.
-            try {
-                $newFile = $this->storeReceiptFiles([$file]);
-            } catch (\Throwable $e) {
-                Log::error('resubmitReceipt: failed to persist uploaded file to storage.', [
-                    'receipt_id' => $receipt->id,
-                    'error' => $e->getMessage(),
-                ]);
-                throw $e;
-            }
-
-            $updateData = array_merge($updateData, $newFile);
-
-            // Same image re-uploaded for this receipt, or a brand-new image →
-            // silently re-run OCR.
-            $updateData['status'] = 'processing';
+            // Metadata-only edit (no replacement file).
+            $updateData['status'] = 'processed';
             $updateData['ocr_flagged'] = false;
+
+            $updateData = app(CurrencyConversionService::class)->enrichReceiptPayload($updateData, $receipt);
+
+            $beforeState = $receipt->toArray();
 
             $receipt->update($updateData);
 
@@ -444,13 +408,15 @@ class ReceiptService
                 }
             }
 
-            // Dispatch OCR (runs inline by default — no dedicated worker required).
-            $this->dispatchOcrJob($receipt);
+            if ((array_key_exists('vendor_name', $updateData) || array_key_exists('tin', $updateData))
+                && ($receipt->vendor_name || $receipt->tin)) {
+                app(CmsVendorVerificationService::class)->verifyAndTagReceipt($receipt);
+            }
 
             AuditLogService::log(
                 actorId: $user->id,
                 actorRole: $user->role,
-                actionType: 'RECEIPT_OCR_RETRY',
+                actionType: 'RECEIPT_UPDATED',
                 entityType: 'receipt',
                 entityId: $receipt->id,
                 beforeState: $beforeState,
@@ -501,6 +467,50 @@ class ReceiptService
     }
 
     /**
+     * Upload files to Supabase, compute SHA-256 hashes, and validate against duplicates.
+     * Cleans up any uploaded files in Supabase if storage or duplicate validation fails.
+     *
+     * @param  array<int, mixed> $files
+     * @return array{file_path: array<int, string>, file_hash: array<int, string>, file_type: array<int, string>, file_size_bytes: array<int, int>}
+     */
+    public function storeAndValidateUploadedFiles(array $files): array
+    {
+        $storedFile = $this->storeReceiptFiles($files);
+
+        try {
+            $this->validateUploadDuplicates($storedFile['file_hash']);
+        } catch (\Throwable $e) {
+            $this->cleanupStoredFiles($storedFile['file_path']);
+            throw $e;
+        }
+
+        return $storedFile;
+    }
+
+    /**
+     * Best-effort cleanup of stored Supabase object paths when an upload or transaction fails.
+     *
+     * @param  array<int, string> $paths
+     */
+    public function cleanupStoredFiles(array $paths): void
+    {
+        foreach ($paths as $path) {
+            if (!$path || str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+                continue;
+            }
+
+            try {
+                Storage::disk('supabase')->delete($path);
+            } catch (\Throwable $e) {
+                Log::warning('ReceiptService: failed to cleanup stored file from Supabase', [
+                    'path'  => $path,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+    }
+
+    /**
      * Store uploaded files on the configured Supabase disk and return DB column arrays.
      */
     private function storeReceiptFiles(array $files): array
@@ -510,18 +520,29 @@ class ReceiptService
         $fileTypes = [];
         $fileSizes = [];
 
-        foreach ($files as $file) {
-            if (!$file) continue;
+        try {
+            foreach ($files as $file) {
+                if (!$file) {
+                    continue;
+                }
 
-            $fileType = $file->extension();
-            if ($fileType === 'jpg') {
-                $fileType = 'jpeg';
+                if ($file instanceof UploadedFile) {
+                    $file = $this->normalizeUploadedImageFile($file);
+                }
+
+                $fileType = $file->extension();
+                if ($fileType === 'jpg') {
+                    $fileType = 'jpeg';
+                }
+
+                $filePaths[] = $file->store('receipts', 'supabase');
+                $fileHashes[] = hash_file('sha256', $file->getRealPath());
+                $fileTypes[] = $fileType;
+                $fileSizes[] = $file->getSize();
             }
-
-            $filePaths[] = $file->store('receipts', 'supabase');
-            $fileHashes[] = hash_file('sha256', $file->getRealPath());
-            $fileTypes[] = $fileType;
-            $fileSizes[] = $file->getSize();
+        } catch (\Throwable $e) {
+            $this->cleanupStoredFiles($filePaths);
+            throw $e;
         }
 
         return [
@@ -530,6 +551,109 @@ class ReceiptService
             'file_type'       => $fileTypes,
             'file_size_bytes' => $fileSizes,
         ];
+    }
+
+    /**
+     * Normalize non-JPEG/PNG raster images (WEBP, GIF, BMP, JFIF) to PNG/JPEG <= 2MB via PHP GD.
+     * Standard JPEG, PNG, and PDF files are returned untouched.
+     */
+    public function normalizeUploadedImageFile(UploadedFile $file): UploadedFile
+    {
+        $clientExt = strtolower((string) $file->getClientOriginalExtension());
+        $guessedExt = strtolower((string) $file->extension());
+        $mime = strtolower((string) $file->getMimeType());
+
+        if ($clientExt === 'pdf' || $guessedExt === 'pdf' || $mime === 'application/pdf') {
+            return $file;
+        }
+
+        if (
+            in_array($clientExt, ['jpg', 'jpeg', 'png'], true)
+            || ($clientExt === '' && in_array($guessedExt, ['jpg', 'jpeg', 'png'], true))
+        ) {
+            return $file;
+        }
+
+        $isRasterImage = str_starts_with($mime, 'image/')
+            || in_array($clientExt, ['webp', 'gif', 'bmp', 'jfif'], true)
+            || in_array($guessedExt, ['webp', 'gif', 'bmp', 'jfif'], true);
+
+        if (!$isRasterImage) {
+            return $file;
+        }
+
+        if (!function_exists('imagecreatefromstring')) {
+            throw new \RuntimeException('PHP GD extension is required to normalize uploaded images.');
+        }
+
+        $realPath = $file->getRealPath();
+        $raw = $realPath ? @file_get_contents($realPath) : false;
+        $gdImage = $raw !== false ? @imagecreatefromstring($raw) : false;
+
+        if ($gdImage === false) {
+            throw ValidationException::withMessages([
+                'receipts' => ['Unable to decode uploaded image file.'],
+            ]);
+        }
+
+        $maxBytes = 2 * 1024 * 1024;
+        $baseTemp = tempnam(sys_get_temp_dir(), 'serms_img_');
+        if ($baseTemp === false) {
+            imagedestroy($gdImage);
+            throw new \RuntimeException('Failed to allocate temporary file for image normalization.');
+        }
+
+        $pngPath = $baseTemp . '.png';
+        $jpgPath = $baseTemp . '.jpg';
+        @unlink($baseTemp);
+
+        $targetPath = null;
+        $targetExt = null;
+        $targetMime = null;
+
+        try {
+            imagealphablending($gdImage, false);
+            imagesavealpha($gdImage, true);
+            if (@imagepng($gdImage, $pngPath, 6) && file_exists($pngPath) && filesize($pngPath) <= $maxBytes) {
+                $targetPath = $pngPath;
+                $targetExt = 'png';
+                $targetMime = 'image/png';
+            } else {
+                @unlink($pngPath);
+
+                $width = imagesx($gdImage);
+                $height = imagesy($gdImage);
+                $flattened = imagecreatetruecolor($width, $height);
+                $white = imagecolorallocate($flattened, 255, 255, 255);
+                imagefill($flattened, 0, 0, $white);
+                imagecopy($flattened, $gdImage, 0, 0, 0, 0, $width, $height);
+
+                foreach ([90, 80, 70, 60, 50] as $quality) {
+                    if (@imagejpeg($flattened, $jpgPath, $quality) && file_exists($jpgPath) && filesize($jpgPath) <= $maxBytes) {
+                        $targetPath = $jpgPath;
+                        $targetExt = 'jpg';
+                        $targetMime = 'image/jpeg';
+                        break;
+                    }
+                }
+
+                imagedestroy($flattened);
+            }
+        } finally {
+            imagedestroy($gdImage);
+        }
+
+        if ($targetPath === null) {
+            @unlink($pngPath);
+            @unlink($jpgPath);
+            throw ValidationException::withMessages([
+                'receipts' => ['Normalized image exceeds the 2MB maximum file size.'],
+            ]);
+        }
+
+        $baseName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME) ?: 'receipt';
+
+        return new UploadedFile($targetPath, "{$baseName}.{$targetExt}", $targetMime, null, true);
     }
 
     /**
@@ -547,7 +671,7 @@ class ReceiptService
      * surrounding DB transaction or leaves the user guessing — the receipt is left
      * in a clear `failed` state (surfaced by the UI) instead of silently stalling.
      */
-    private function dispatchOcrJob(Receipt $receipt): void
+    public function dispatchOcrJob(Receipt $receipt): void
     {
         $connection = config('services.ai_service.ocr_queue_connection', 'sync');
 
@@ -581,19 +705,7 @@ class ReceiptService
     {
         // 1. Delete physical files from Supabase storage
         $filePaths = is_array($receipt->file_path) ? $receipt->file_path : (array) $receipt->file_path;
-        foreach ($filePaths as $path) {
-            if ($path && !str_starts_with($path, 'http://') && !str_starts_with($path, 'https://')) {
-                try {
-                    Storage::disk('supabase')->delete($path);
-                } catch (\Throwable $e) {
-                    Log::warning('purgeReceiptArtifacts: failed to delete file from storage', [
-                        'receipt_id' => $receipt->id,
-                        'path'       => $path,
-                        'error'      => $e->getMessage(),
-                    ]);
-                }
-            }
-        }
+        $this->cleanupStoredFiles($filePaths);
 
         // 2. Purge AI vector embedding from ocr-pipeline pgvector
         try {

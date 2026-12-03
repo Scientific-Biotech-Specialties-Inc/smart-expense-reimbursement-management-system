@@ -6,6 +6,7 @@ use App\Modules\Shared\Models\IdempotencyKey;
 use Closure;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Symfony\Component\HttpFoundation\Response;
 
 class EnsureIdempotency
@@ -38,12 +39,17 @@ class EnsureIdempotency
         $request->attributes->set('__idempotency_processed', true);
 
         $userId = $request->user()?->id;
+        $scope = $userId === null ? $this->resolveUnauthenticatedScope($request) : null;
+        $scopedKey = $userId === null ? hash('sha256', $scope . '|' . $key) : $key;
         $path = $request->path();
-        $requestHash = $this->computeRequestHash($method, $path, $request->all());
+        $requestHash = $this->computeRequestHash($method, $path, $request->all(), $scope);
 
         // 3. Acquire atomic pending lock or check existing record
-        $existing = IdempotencyKey::where('idempotency_key', $key)
-            ->when($userId, fn ($q) => $q->where('user_id', $userId))
+        $existing = IdempotencyKey::where('idempotency_key', $scopedKey)
+            ->when(
+                $userId !== null,
+                fn ($q) => $q->where('user_id', $userId)
+            )
             ->first();
 
         if ($existing) {
@@ -71,7 +77,7 @@ class EnsureIdempotency
         try {
             $ledger = IdempotencyKey::create([
                 'user_id' => $userId,
-                'idempotency_key' => $key,
+                'idempotency_key' => $scopedKey,
                 'request_method' => $method,
                 'request_path' => $path,
                 'request_hash' => $requestHash,
@@ -112,11 +118,60 @@ class EnsureIdempotency
     }
 
     /**
-     * Compute deterministic hash for request path and body.
+     * Derive a deterministic scope for requests evaluated before route-level auth runs.
      */
-    protected function computeRequestHash(string $method, string $path, array $payload): string
+    protected function resolveUnauthenticatedScope(Request $request): string
+    {
+        $token = $request->bearerToken();
+
+        if (!$token && $request->hasCookie('access_token')) {
+            $token = urldecode((string) $request->cookie('access_token'));
+        }
+
+        if (!empty($token)) {
+            return 'token:' . hash('sha256', $token);
+        }
+
+        return 'ip:' . hash('sha256', (string) ($request->ip() ?? 'unknown'));
+    }
+
+    /**
+     * Compute deterministic hash for request path and body (including uploaded files).
+     */
+    protected function computeRequestHash(string $method, string $path, array $payload, ?string $scope = null): string
     {
         ksort($payload);
-        return hash('sha256', $method . '|' . $path . '|' . json_encode($payload));
+        $normalized = $this->normalizePayloadForHash($payload);
+        $prefix = $scope !== null ? $scope . '|' : '';
+
+        return hash('sha256', $prefix . $method . '|' . $path . '|' . json_encode($normalized, JSON_INVALID_UTF8_SUBSTITUTE));
+    }
+
+    /**
+     * Normalize UploadedFile instances into deterministic metadata so multipart POSTs hash reliably.
+     */
+    private function normalizePayloadForHash(mixed $value): mixed
+    {
+        if ($value instanceof UploadedFile) {
+            $realPath = $value->getRealPath();
+
+            return [
+                '__uploaded_file__' => true,
+                'name'              => $value->getClientOriginalName(),
+                'size'              => $value->getSize(),
+                'mime'              => $value->getClientMimeType(),
+                'sha256'            => ($realPath && is_file($realPath)) ? hash_file('sha256', $realPath) : null,
+            ];
+        }
+
+        if (is_array($value)) {
+            $result = [];
+            foreach ($value as $k => $v) {
+                $result[$k] = $this->normalizePayloadForHash($v);
+            }
+            return $result;
+        }
+
+        return $value;
     }
 }
