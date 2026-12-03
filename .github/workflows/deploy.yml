@@ -2,7 +2,7 @@ name: deploy-serms
 
 # Builds the SERMS images (api + static web) and rolls them in Azure Container Apps.
 # Requires the infra repo to have been deployed first (environment + container apps).
-# The web build injects VITE_AUTH_MODULE_URL = the live auth-proxy FQDN.
+# The web build uses VITE_AUTH_MODULE_URL=/ so it resolves against window.location.origin.
 #
 # Repo secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID (OIDC).
 
@@ -45,13 +45,6 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Resolve auth-proxy FQDN
-        id: proxy
-        run: |
-          FQDN=$(az containerapp show -n auth-proxy -g "${{ env.RG }}" \
-            --query properties.configuration.ingress.fqdn -o tsv)
-          echo "AUTH_MODULE_URL=https://$FQDN" >> "$GITHUB_ENV"
-
       - name: Build and push serms-api
         uses: docker/build-push-action@v5
         with:
@@ -70,7 +63,7 @@ jobs:
           context: ./apps/web
           file: ./apps/web/Dockerfile.prod
           build-args: |
-            VITE_AUTH_MODULE_URL=${{ env.AUTH_MODULE_URL }}
+            VITE_AUTH_MODULE_URL=/
             VITE_API_BASE_URL=
           push: true
           tags: |
