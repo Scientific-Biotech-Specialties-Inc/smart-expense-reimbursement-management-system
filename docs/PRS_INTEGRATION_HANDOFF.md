@@ -87,6 +87,7 @@ sequenceDiagram
 |---|---|---|---|---|
 | `activity_id` | `activity_submission_id` | integer | Yes | `>= 1`, stored as `reimbursements.prs_activity_id` |
 | `receipts[]` | `files[]`, `attachments[]` | file[] | Yes | `1..6` files; allowed types: `jpeg, jpg, png, webp, gif, bmp, pdf`; max `5 MB` pre-normalization (`<= 2 MB` post-normalization) |
+| `attachment` | `report_attachment`, `report_file` | file | No | Optional supporting report document stored on Supabase (`reports/`) and persisted to `reimbursements.report_file_path`; allowed types: `pdf, jpeg, jpg, png, doc, docx`; max `5 MB` |
 | `employee_email` | `employee[email]` | string (email) | Yes | Resolves or provisions the SERMS `User` record |
 | `employee_name` | `employee[name]` | string | Yes | Max `255` chars |
 | `employee_id` | `employee[id]` | string / int | No | Optional external employee identifier |
