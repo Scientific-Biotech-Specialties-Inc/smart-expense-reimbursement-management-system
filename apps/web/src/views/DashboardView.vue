@@ -8,7 +8,6 @@ import { useReceiptStore } from "@/stores/receipts";
 import { usePenaltyStore } from "@/stores/penalty";
 import BaseKpiGrid from "@/components/base/BaseKpiGrid.vue";
 import SkeletonLoader from "@/components/base/SkeletonLoader.vue";
-import PenaltyStatusBanner from "@/components/penalties/PenaltyStatusBanner.vue";
 import { formatPeso } from "@/utils/formatters";
 import { Bar, Line, Pie } from "vue-chartjs";
 import {
@@ -714,8 +713,6 @@ const pieOptionsWithCurrency = {
     <!-- EMPLOYEE DASHBOARD -->
     <!-- ══════════════════════════════════════════ -->
     <template v-if="!auth.isAdmin">
-      <PenaltyStatusBanner />
-
       <!-- KPI Cards -->
       <BaseKpiGrid
         :kpis="employeeKpis"

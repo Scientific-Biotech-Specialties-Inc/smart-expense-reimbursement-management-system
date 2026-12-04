@@ -14,6 +14,8 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
   - Added `rmb_unsigned_overdue` (`Unsigned Reimbursement Payout Overdue`) to `apps/web/src/utils/penaltyFormatters.js`, updated `docs/SERMS.md`, and added PHPUnit (`PenaltyModuleTest.php`) and Vitest (`PenaltiesView.test.js`) test coverage.
 
 ### Removed
+- **Employee Dashboard Penalty Status Banner (`docs/SERMS.md`, `apps/web`):**
+  - Removed `<PenaltyStatusBanner />` from `DashboardView.vue` so the strike warning / 3-strike submission hold banner is displayed exclusively on `PenaltiesView.vue` (`/penalties`), while keeping the employee dashboard's `Total Current Penalties` KPI card intact; updated `DashboardView.test.js` and `docs/SERMS.md`.
 - **Admin Manual Strike Issuance (`docs/SERMS.md`, `apps/api`, `apps/web`):**
   - Removed manual compliance strike issuance end-to-end so compliance strikes are strictly system-generated (`ca_unsigned_overdue`, `liquidation_overdue`, `rmb_unsigned_overdue`).
   - **Backend (`apps/api`):** Removed `POST /api/penalties/admin/strikes` and `GET /api/penalties/admin/users/{userId}/records` routes, `PenaltyController::issueManualStrike()` and `userRecords()`, `PenaltyStrikeService::issueManualStrike()`, `getUserRecordsForPicker()`, `resolveAndValidateSourceReference()`, and the unused `employees` list from `getAdminOverview()`. Added migration `2026_12_04_000001_restrict_penalty_strike_trigger_types.php` (database `CHECK` constraint for PostgreSQL/MySQL) and a `PenaltyStrike::saving` guard rejecting non-automatic `trigger_type` values.
