@@ -9,6 +9,7 @@ use App\Modules\Liquidations\Models\PenaltyRecord;
 use App\Modules\Penalties\Models\PenaltyAppeal;
 use App\Modules\Penalties\Models\PenaltyStrike;
 use App\Modules\Reimbursements\Models\ExpenseCategory;
+use App\Modules\Reimbursements\Models\Payout;
 use App\Modules\Reimbursements\Models\Receipt;
 use App\Modules\Reimbursements\Models\Reimbursement;
 use App\Modules\Users\Models\User;
@@ -764,5 +765,167 @@ class PenaltyModuleTest extends TestCase
 
         $this->expectException(\Exception::class);
         $appeal->delete();
+    }
+
+    public function test_sync_triggers_rmb_unsigned_overdue_across_sources_idempotently_and_allows_signing_while_penalized(): void
+    {
+        // 1. Manual reimbursement granted 4 days ago, unsigned -> SHOULD trigger rmb_unsigned_overdue
+        $overdueManual = Reimbursement::create([
+            'user_id' => $this->employee->id,
+            'description' => 'Overdue unsigned manual reimbursement',
+            'amount' => 1250.00,
+            'date' => Carbon::now()->subDays(6)->toDateString(),
+            'status' => 'granted',
+            'submitted_by_name' => $this->employee->name,
+        ]);
+        Payout::create([
+            'reimbursement_id' => $overdueManual->id,
+            'request_date' => Carbon::now()->subDays(6)->toDateString(),
+            'approved_at' => Carbon::now()->subDays(5),
+            'granted_at' => Carbon::now()->subDays(4),
+            'approved_by' => $this->admin->name,
+            'granted_by' => $this->admin->name,
+            'payout_method' => 'Cash',
+            'amount' => 1250.00,
+            'granter_signature' => 'data:image/png;base64,granterSig',
+        ]);
+
+        // 2. PRS reimbursement granted 5 days ago, unsigned -> SHOULD also trigger rmb_unsigned_overdue
+        $overduePrs = Reimbursement::create([
+            'user_id' => $this->employee->id,
+            'description' => 'Overdue unsigned PRS reimbursement',
+            'amount' => 850.00,
+            'date' => Carbon::now()->subDays(7)->toDateString(),
+            'status' => 'granted',
+            'source_system' => 'prs',
+            'prs_activity_id' => 777,
+            'submitted_by_name' => $this->employee->name,
+        ]);
+        Payout::create([
+            'reimbursement_id' => $overduePrs->id,
+            'request_date' => Carbon::now()->subDays(7)->toDateString(),
+            'approved_at' => Carbon::now()->subDays(6),
+            'granted_at' => Carbon::now()->subDays(5),
+            'approved_by' => $this->admin->name,
+            'granted_by' => $this->admin->name,
+            'payout_method' => 'Bank Transfer',
+            'amount' => 850.00,
+            'granter_signature' => 'data:image/png;base64,granterSig',
+        ]);
+
+        // 3. Granted exactly 3 days ago, unsigned -> should NOT trigger (must be strictly > 3 days)
+        $boundaryRmb = Reimbursement::create([
+            'user_id' => $this->employee->id,
+            'description' => 'Boundary 3-day reimbursement',
+            'amount' => 500.00,
+            'date' => Carbon::now()->subDays(4)->toDateString(),
+            'status' => 'granted',
+            'submitted_by_name' => $this->employee->name,
+        ]);
+        Payout::create([
+            'reimbursement_id' => $boundaryRmb->id,
+            'request_date' => Carbon::now()->subDays(4)->toDateString(),
+            'approved_at' => Carbon::now()->subDays(3),
+            'granted_at' => Carbon::now()->subDays(3),
+            'approved_by' => $this->admin->name,
+            'granted_by' => $this->admin->name,
+            'payout_method' => 'Cash',
+            'amount' => 500.00,
+            'granter_signature' => 'data:image/png;base64,granterSig',
+        ]);
+
+        // 4. Granted 6 days ago, already signed -> should NOT trigger
+        $signedRmb = Reimbursement::create([
+            'user_id' => $this->employee->id,
+            'description' => 'Signed reimbursement',
+            'amount' => 600.00,
+            'date' => Carbon::now()->subDays(8)->toDateString(),
+            'status' => 'granted',
+            'submitted_by_name' => $this->employee->name,
+        ]);
+        Payout::create([
+            'reimbursement_id' => $signedRmb->id,
+            'request_date' => Carbon::now()->subDays(8)->toDateString(),
+            'approved_at' => Carbon::now()->subDays(7),
+            'granted_at' => Carbon::now()->subDays(6),
+            'approved_by' => $this->admin->name,
+            'granted_by' => $this->admin->name,
+            'payout_method' => 'Cash',
+            'amount' => 600.00,
+            'granter_signature' => 'data:image/png;base64,granterSig',
+            'employee_signature' => 'data:image/png;base64,empSig',
+            'acknowledged_at' => Carbon::now()->subDays(5),
+        ]);
+
+        // First sync via /api/penalties/me
+        $first = $this->withHeaders($this->employeeHeaders())
+            ->getJson('/api/penalties/me');
+
+        $first->assertOk()
+            ->assertJsonPath('data.active_strikes_count', 2)
+            ->assertJsonPath('data.standing', 'warning');
+
+        $strikes = collect($first->json('data.active_strikes'));
+        $this->assertTrue($strikes->every(fn ($s) => $s['source_module'] === 'reimbursement' && $s['trigger_type'] === 'rmb_unsigned_overdue'));
+        $this->assertContains("/reimbursements?view={$overdueManual->id}", $strikes->pluck('redirect_path')->all());
+        $this->assertContains("/reimbursements?view={$overduePrs->id}", $strikes->pluck('redirect_path')->all());
+        $this->assertDatabaseHas('audit_logs', [
+            'action_type' => 'PENALTY_STRIKE_ISSUED',
+            'entity_type' => 'penalty_strike',
+        ]);
+
+        // Second sync must be idempotent
+        $this->withHeaders($this->employeeHeaders())
+            ->getJson('/api/penalties/me')
+            ->assertOk()
+            ->assertJsonPath('data.active_strikes_count', 2);
+
+        // Add a 3rd strike to put employee on penalty hold, then verify signing the granted reimbursement is still allowed
+        // and does not auto-waive the existing strike.
+        $this->createStrike($this->employee, 3);
+
+        $ack = $this->withHeaders($this->employeeHeaders())
+            ->postJson("/api/reimbursements/{$overdueManual->id}/acknowledge", [
+                'employee_signature' => 'data:image/png;base64,lateEmpSig',
+            ]);
+        $ack->assertOk();
+        $this->assertNotNull($ack->json('data.payout.acknowledged_at'));
+
+        // Strike remains active after late signing
+        $this->assertSame(
+            3,
+            PenaltyStrike::where('user_id', $this->employee->id)->where('status', 'active')->count()
+        );
+
+        // penalties:calculate must also pick up a user who ONLY has an unsigned granted reimbursement
+        $otherRmb = Reimbursement::create([
+            'user_id' => $this->otherEmployee->id,
+            'description' => 'Other employee unsigned reimbursement',
+            'amount' => 450.00,
+            'date' => Carbon::now()->subDays(5)->toDateString(),
+            'status' => 'granted',
+            'submitted_by_name' => $this->otherEmployee->name,
+        ]);
+        Payout::create([
+            'reimbursement_id' => $otherRmb->id,
+            'request_date' => Carbon::now()->subDays(5)->toDateString(),
+            'approved_at' => Carbon::now()->subDays(5),
+            'granted_at' => Carbon::now()->subDays(4),
+            'approved_by' => $this->admin->name,
+            'granted_by' => $this->admin->name,
+            'payout_method' => 'Cash',
+            'amount' => 450.00,
+            'granter_signature' => 'data:image/png;base64,granterSig',
+        ]);
+
+        $this->artisan('penalties:calculate')->assertExitCode(0);
+
+        $this->assertDatabaseHas('penalty_strikes', [
+            'user_id' => $this->otherEmployee->id,
+            'source_module' => 'reimbursement',
+            'source_id' => $otherRmb->id,
+            'trigger_type' => 'rmb_unsigned_overdue',
+            'status' => 'active',
+        ]);
     }
 }
