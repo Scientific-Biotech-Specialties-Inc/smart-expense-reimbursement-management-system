@@ -263,8 +263,15 @@ function handleRoadmapNavigate(payload) {
         <div class="px-6 pt-8 pb-4 border-b border-slate-100 shrink-0">
           <div class="flex items-start justify-between gap-4">
             <div>
-              <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-1">
-                Liquidation {{ reviewingCase.id }}
+              <p
+                data-testid="liquidation-ref-number"
+                class="text-[11px] text-slate-400 uppercase tracking-wide mb-1"
+              >
+                Liquidation Ref #{{
+                  reviewingCase.reference_no ||
+                  reviewingCase.referenceNumber ||
+                  reviewingCase.id
+                }}
               </p>
               <h2 class="text-2xl font-bold text-slate-800">
                 {{ formatPeso(reviewingCase.cashAdvanceAmount) }}

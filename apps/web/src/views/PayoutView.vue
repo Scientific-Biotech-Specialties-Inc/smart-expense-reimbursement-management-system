@@ -29,7 +29,7 @@ const isLoading = computed(() => store.isLoading || cashAdvanceStore.isLoading);
 const statusFilters = ["All", "Acknowledged", "Awaiting Acknowledgement"];
 
 const employeePayoutColumns = [
-  { key: "referenceNumber", sortKey: "id", label: "Reference Number" },
+  { key: "description", sortKey: "description", label: "Description" },
   { key: "typeLabel", sortKey: "typeLabel", label: "Type" },
   { key: "amount", label: "Amount", align: "right" },
   { key: "payoutMethod", label: "Payout Method" },
@@ -43,7 +43,7 @@ const employeePayoutColumns = [
 ];
 
 const adminPayoutColumns = [
-  { key: "referenceNumber", sortKey: "id", label: "Reference Number" },
+  { key: "description", sortKey: "description", label: "Description" },
   { key: "typeLabel", sortKey: "typeLabel", label: "Type" },
   { key: "employeeName", sortKey: "employeeName", label: "Employee" },
   { key: "amount", label: "Amount", align: "right" },

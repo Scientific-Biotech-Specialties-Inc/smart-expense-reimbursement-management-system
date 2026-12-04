@@ -168,13 +168,12 @@ function getRequiredAction(row) {
               :key="row.uid || `${row.type || 'reimbursement'}-${row.id}`"
               class="transition-colors duration-200 ease-out group whitespace-nowrap hover:bg-slate-50/70"
             >
-              <td class="px-5 py-5 text-sm font-semibold text-slate-800">
-                <span>{{ row.referenceNumber }}</span>
+              <td class="px-5 py-5 text-sm font-medium text-slate-800">
                 <span
-                  v-if="row.description"
-                  class="block truncate text-xs font-normal text-slate-400 mt-0.5"
+                  class="block truncate"
+                  :title="row.description || row.typeLabel || ''"
                 >
-                  {{ row.description }}
+                  {{ row.description || row.typeLabel || "—" }}
                 </span>
               </td>
               <td v-if="hasTypeColumn" class="px-5 py-5">
