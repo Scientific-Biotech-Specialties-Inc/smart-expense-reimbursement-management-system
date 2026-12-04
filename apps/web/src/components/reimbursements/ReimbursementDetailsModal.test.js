@@ -716,4 +716,128 @@ describe("ReimbursementDetailsModal — Edit & Resubmit button for revised reimb
       expect(wrapper.text()).toContain("Linked Support Ticket (TS)");
     });
   });
+
+  describe("Payout Acknowledgement & Signatures Tab (Cash Advance Parity)", () => {
+    const grantedUnacknowledgedRecord = {
+      id: 99,
+      user_id: 10,
+      user: { id: 10, name: "Juan Dela Cruz" },
+      status: "granted",
+      amount: 1250,
+      currency: "PHP",
+      receipts: [],
+      payout: {
+        payout_method: "Cash",
+        granted_by: "Cashier Jane",
+        granted_at: "2026-11-21T09:00:00Z",
+        granter_signature: "data:image/png;base64,granterSig",
+        employee_signature: null,
+        acknowledged_at: null,
+      },
+    };
+
+    it("shows MustSignBadge, auto-selects Signatures tab, and emits open-payout when owner clicks Acknowledge", async () => {
+      authState.isAdmin = false;
+      authState.user = { id: 10, name: "Juan Dela Cruz" };
+
+      const wrapper = mount(ReimbursementDetailsModal, {
+        props: {
+          viewingRecord: grantedUnacknowledgedRecord,
+          modalLoading: false,
+        },
+        global: {
+          stubs: {
+            StatusBadge: true,
+            BaseReceiptImage: true,
+          },
+        },
+      });
+
+      expect(wrapper.find('[data-testid="reimbursement-must-sign-badge"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="modal-panel-signatures"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="reimbursement-acknowledge-footer"]').text()).toContain(
+        "Payout granted. Sign to acknowledge receipt.",
+      );
+
+      const ackBtn = wrapper.find('[data-testid="open-payout-acknowledge-btn"]');
+      expect(ackBtn.exists()).toBe(true);
+      await ackBtn.trigger("click");
+
+      expect(wrapper.emitted("open-payout")).toBeTruthy();
+      expect(wrapper.emitted("open-payout")[0][0]).toEqual(grantedUnacknowledgedRecord);
+    });
+
+    it("also shows Acknowledge button when an admin views their own granted unacknowledged claim", () => {
+      authState.isAdmin = true;
+      authState.user = { id: 10, name: "Admin Owner" };
+
+      const wrapper = mount(ReimbursementDetailsModal, {
+        props: {
+          viewingRecord: grantedUnacknowledgedRecord,
+          modalLoading: false,
+        },
+        global: {
+          stubs: {
+            StatusBadge: true,
+            BaseReceiptImage: true,
+          },
+        },
+      });
+
+      expect(wrapper.find('[data-testid="reimbursement-must-sign-badge"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="open-payout-acknowledge-btn"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="modal-panel-signatures"]').exists()).toBe(true);
+    });
+
+    it("hides MustSignBadge and Acknowledge button when an admin views another employee's granted claim", () => {
+      authState.isAdmin = true;
+      authState.user = { id: "admin-1", name: "Admin User" };
+
+      const wrapper = mount(ReimbursementDetailsModal, {
+        props: {
+          viewingRecord: grantedUnacknowledgedRecord,
+          modalLoading: false,
+        },
+        global: {
+          stubs: {
+            StatusBadge: true,
+            BaseReceiptImage: true,
+          },
+        },
+      });
+
+      expect(wrapper.find('[data-testid="reimbursement-must-sign-badge"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="open-payout-acknowledge-btn"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="modal-panel-signatures"]').exists()).toBe(false);
+    });
+
+    it("hides MustSignBadge and Acknowledge button once the reimbursement payout is already acknowledged", () => {
+      authState.isAdmin = false;
+      authState.user = { id: 10, name: "Juan Dela Cruz" };
+
+      const wrapper = mount(ReimbursementDetailsModal, {
+        props: {
+          viewingRecord: {
+            ...grantedUnacknowledgedRecord,
+            payout: {
+              ...grantedUnacknowledgedRecord.payout,
+              employee_signature: "data:image/png;base64,empSig",
+              acknowledged_at: "2026-11-22T10:00:00Z",
+            },
+          },
+          modalLoading: false,
+        },
+        global: {
+          stubs: {
+            StatusBadge: true,
+            BaseReceiptImage: true,
+          },
+        },
+      });
+
+      expect(wrapper.find('[data-testid="reimbursement-must-sign-badge"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="open-payout-acknowledge-btn"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="modal-panel-signatures"]').exists()).toBe(false);
+    });
+  });
 });
