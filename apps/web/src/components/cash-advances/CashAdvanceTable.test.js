@@ -83,6 +83,34 @@ describe("CashAdvanceTable Component Sorting", () => {
     expect(empTrs[2].find('[data-testid="action-pending-indicator"]').attributes("title")).toBe("Edit & resubmit request");
     expect(empTrs[3].find('[data-testid="action-pending-indicator"]').exists()).toBe(false); // signed
   });
+
+  it("does not render PRS or Planned Activity chips under the Purpose column", () => {
+    const wrapper = mount(CashAdvanceTable, {
+      props: {
+        rows: [
+          {
+            id: 20,
+            purpose: "Mindanao Lab Equipment Delivery",
+            user: "John Smith",
+            amount: 12000,
+            requested: "2026-12-04",
+            created_at: "2026-12-04T08:00:00Z",
+            dueDate: "2026-12-09",
+            status: "disbursed",
+            source_system: "prs",
+            itinerary_id: 2003,
+          },
+        ],
+        isAdmin: true,
+        isLoading: false,
+      },
+    });
+
+    const purposeCell = wrapper.find("tbody tr td:first-child");
+    expect(purposeCell.text()).toBe("Mindanao Lab Equipment Delivery");
+    expect(purposeCell.text()).not.toContain("From PRS");
+    expect(purposeCell.text()).not.toContain("Planned Activity #2003");
+  });
 });
 
 describe("CashAdvanceTable Disbursement Column", () => {
