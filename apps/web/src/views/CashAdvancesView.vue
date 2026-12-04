@@ -12,6 +12,8 @@ import BaseUtilityToolbar from "@/components/base/BaseUtilityToolbar.vue";
 import BaseButton from "@/components/base/BaseButton.vue";
 import CashAdvanceTable from "@/components/cash-advances/CashAdvanceTable.vue";
 import CashAdvanceDetailsModal from "@/components/cash-advances/CashAdvanceDetailsModal.vue";
+import PayoutDetailsModal from "@/components/payouts/PayoutDetailsModal.vue";
+import { normalizePayoutRow } from "@/composables/payouts/usePayoutFilters";
 import { Plus, Wallet, Activity, ShieldCheck, X } from "lucide-vue-next";
 import { formatPeso } from "@/utils/formatters";
 import { useNotificationDeepLink } from "@/composables/useNotificationDeepLink";
@@ -47,6 +49,8 @@ const searchedRows = computed(() => {
 });
 
 const viewingRecord = ref(null);
+const viewingPayoutRecord = ref(null);
+const isAcknowledgeSubmitting = ref(false);
 
 function openDetails(row) {
   viewingRecord.value = {
@@ -87,6 +91,48 @@ function openDetails(row) {
 
 function closeDetails() {
   viewingRecord.value = null;
+}
+
+function openPayoutModal(record) {
+  const targetId = record?.id;
+  const fromStore =
+    targetId !== undefined && targetId !== null
+      ? store.items.find((r) => String(r.id) === String(targetId))
+      : null;
+  const source = fromStore ? { ...record, ...fromStore } : record;
+  viewingRecord.value = null;
+  viewingPayoutRecord.value = source
+    ? normalizePayoutRow(source, "cash_advance")
+    : null;
+}
+
+function closePayoutModal() {
+  viewingPayoutRecord.value = null;
+}
+
+async function handleAcknowledgePayout(signature) {
+  if (!viewingPayoutRecord.value) return;
+  const target = viewingPayoutRecord.value;
+  const targetId = target.rawId ?? target.id;
+  isAcknowledgeSubmitting.value = true;
+  try {
+    await store.acknowledgeRequest(targetId, signature);
+    await store.fetchAll();
+    addToast({ message: "Payout acknowledged successfully!", type: "success" });
+    const updated = store.items.find((r) => String(r.id) === String(targetId));
+    if (updated) {
+      viewingPayoutRecord.value = normalizePayoutRow(updated, "cash_advance");
+    } else {
+      closePayoutModal();
+    }
+  } catch (error) {
+    addToast({
+      message: error.message || "Failed to acknowledge payout",
+      type: "error",
+    });
+  } finally {
+    isAcknowledgeSubmitting.value = false;
+  }
 }
 
 const { checkDeepLink } = useNotificationDeepLink({
@@ -251,6 +297,16 @@ async function confirmDelete(password) {
       :isOpen="!!viewingRecord"
       :record="viewingRecord"
       @close="closeDetails"
+      @open-payout="openPayoutModal"
+    />
+
+    <!-- Payout Details Modal (for signing cash advance acknowledgement) -->
+    <PayoutDetailsModal
+      :record="viewingPayoutRecord"
+      :is-admin="auth.isAdmin"
+      :is-submitting="isAcknowledgeSubmitting"
+      @close="closePayoutModal"
+      @acknowledge="handleAcknowledgePayout"
     />
 
     <!-- Delete Confirmation Modal -->

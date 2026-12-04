@@ -2,6 +2,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { nextTick } from "vue";
 import { mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import { useAuthStore } from "@/stores/auth";
 import PayoutDetailsModal from "./PayoutDetailsModal.vue";
 import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
 
@@ -201,6 +203,52 @@ describe("PayoutDetailsModal", () => {
     expect(wrapper.findComponent({ name: "BaseSignaturePad" }).exists()).toBe(false);
     expect(wrapper.find('[data-testid="acknowledge-payout-btn"]').exists()).toBe(false);
     expect(wrapper.text()).toContain("Awaiting Acknowledgement");
+  });
+
+  it("allows an admin to sign and acknowledge when the payout belongs to their own submission", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const auth = useAuthStore();
+    auth.user = {
+      id: 99,
+      name: "Admin Owner",
+      role: "admin",
+      signature: "data:image/png;base64,adminOwnSig",
+    };
+
+    const ownCashAdvancePayout = {
+      ...samplePayout,
+      id: 28,
+      userId: 99,
+      type: "cash_advance",
+      typeLabel: "Cash Advance",
+      acknowledged: false,
+      acknowledgementStatus: "awaiting-acknowledgement",
+    };
+
+    const wrapper = mount(PayoutDetailsModal, {
+      props: {
+        record: ownCashAdvancePayout,
+        isAdmin: true,
+      },
+      global: {
+        plugins: [pinia],
+        stubs: {
+          StatusBadge: true,
+          BaseAuditTrail: true,
+        },
+      },
+    });
+
+    expect(wrapper.find('[data-testid="payout-must-sign-badge"]').exists()).toBe(true);
+    expect(wrapper.findComponent({ name: "BaseSignaturePad" }).exists()).toBe(true);
+
+    const ackBtn = wrapper.find('[data-testid="acknowledge-payout-btn"]');
+    expect(ackBtn.exists()).toBe(true);
+    expect(ackBtn.attributes("disabled")).toBeUndefined();
+
+    await ackBtn.trigger("click");
+    expect(wrapper.emitted("acknowledge")).toEqual([["data:image/png;base64,adminOwnSig"]]);
   });
 
   it("renders the 4-step Payout Roadmap accurately across awaiting, acknowledged, and date-fallback states", async () => {

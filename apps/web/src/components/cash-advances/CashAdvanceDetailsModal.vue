@@ -5,7 +5,6 @@ import { useCashAdvanceStore } from "@/stores/cashAdvance";
 import { useLiquidationStore } from "@/stores/liquidation";
 import { useToast } from "@/composables/useToast";
 import { useReportExport } from "@/composables/useReportExport";
-import BaseModal from "@/components/base/BaseModal.vue";
 import BaseModalTabs from "@/components/base/BaseModalTabs.vue";
 import BaseButton from "@/components/base/BaseButton.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
@@ -15,7 +14,7 @@ import DecisionConfirmationModal from "@/components/base/DecisionConfirmationMod
 import GrantPayoutModal from "@/components/reimbursements/GrantPayoutModal.vue";
 import UnifiedRoadmapStepper from "@/components/base/UnifiedRoadmapStepper.vue";
 import BaseAuditTrail from "@/components/base/BaseAuditTrail.vue";
-import BaseSignaturePad from "@/components/base/BaseSignaturePad.vue";
+import PayoutSignaturesSection from "@/components/payouts/PayoutSignaturesSection.vue";
 import SbsiReportPreviewModal from "@/components/base/SbsiReportPreviewModal.vue";
 import { formatPeso, formatDate } from "@/utils/formatters";
 import { getFileUrl } from "@/utils/fileUtils";
@@ -31,11 +30,11 @@ import {
   CheckCircle,
   Wallet,
   Download,
-  ShieldCheck,
   FileText,
   Loader2,
   Eye,
   MapPin,
+  PenTool,
 } from "lucide-vue-next";
 
 const props = defineProps({
@@ -49,7 +48,12 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["close", "view-liquidation", "view-cash-advance"]);
+const emit = defineEmits([
+  "close",
+  "view-liquidation",
+  "view-cash-advance",
+  "open-payout",
+]);
 
 const auth = useAuthStore();
 const store = useCashAdvanceStore();
@@ -223,13 +227,10 @@ function handleRoadmapNavigate(payload) {
   }
 }
 
-const acknowledgementSignature = ref(auth?.user?.signature || "");
 const adminReviewNotes = ref("");
 const confirmationAction = ref("");
 const isDisbursePayoutModalOpen = ref(false);
 const isAdminDecisionSubmitting = ref(false);
-const showAcknowledgeModal = ref(false);
-const isAcknowledging = ref(false);
 const adminPassword = ref("");
 
 const documentData = ref(null);
@@ -415,7 +416,7 @@ const isAwaitingSignature = computed(() => {
 });
 
 const showMustSignBadge = computed(() =>
-  Boolean(!auth?.isAdmin && canAcknowledgeFromCurrentView.value),
+  Boolean(canAcknowledgeFromCurrentView.value),
 );
 
 const signingDeadline = computed(() => {
@@ -455,10 +456,8 @@ watch(
       adminReviewNotes.value = "";
       confirmationAction.value = "";
       isDisbursePayoutModalOpen.value = false;
-      showAcknowledgeModal.value = false;
       documentData.value = props.record?.document || null;
       adminPassword.value = "";
-      acknowledgementSignature.value = auth?.user?.signature || "";
       if (liquidationStore.settlements.length === 0) {
         try {
           await liquidationStore.fetchSettlements();
@@ -474,7 +473,6 @@ watch(
   () => props.record,
   (newRec) => {
     documentData.value = newRec?.document || null;
-    acknowledgementSignature.value = auth?.user?.signature || "";
   },
 );
 
@@ -718,27 +716,6 @@ async function confirmAdminDecision() {
     isAdminDecisionSubmitting.value = false;
   }
 }
-
-async function confirmAcknowledge() {
-  if (!props.record || isAcknowledging.value) return;
-  const signatureData = acknowledgementSignature.value;
-  if (!signatureData) return;
-
-  try {
-    isAcknowledging.value = true;
-    await store.acknowledgeRequest(props.record.id, signatureData);
-    addToast({
-      message: "Cash advance acknowledged successfully.",
-      type: "success",
-    });
-    showAcknowledgeModal.value = false;
-    closeDetails();
-  } catch (error) {
-    addToast({ message: error.message || "Action failed", type: "error" });
-  } finally {
-    isAcknowledging.value = false;
-  }
-}
 </script>
 
 <template>
@@ -926,149 +903,22 @@ async function confirmAcknowledge() {
               data-testid="modal-panel-signatures"
               class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"
             >
-              <div v-if="showSignatureSection" class="space-y-4">
-                <div
-                  v-if="hasPayoutMetadata"
-                  class="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3"
-                >
-                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div v-if="resolvedPayoutMethod">
-                      <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Payout Method
-                      </p>
-                      <p class="text-xs font-semibold text-slate-700 mt-0.5">
-                        {{ resolvedPayoutMethod }}
-                      </p>
-                    </div>
-                    <div v-if="resolvedGrantedBy">
-                      <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Granted By
-                      </p>
-                      <p class="text-xs font-semibold text-slate-700 mt-0.5">
-                        {{ resolvedGrantedBy }}
-                      </p>
-                    </div>
-                    <div v-if="resolvedGrantedAt">
-                      <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Granted Date
-                      </p>
-                      <p class="text-xs font-semibold text-slate-700 mt-0.5">
-                        {{ formatDate(resolvedGrantedAt) }}
-                      </p>
-                    </div>
-                  </div>
-                  <div
-                    v-if="resolvedGranterSignature"
-                    class="pt-2 border-t border-slate-200/60"
-                  >
-                    <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-                      Granter's Signature
-                    </p>
-                    <div
-                      class="flex h-24 w-full max-w-sm items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white"
-                    >
-                      <img
-                        :src="resolvedGranterSignature"
-                        class="max-h-full max-w-full object-contain"
-                        alt="Granter Signature"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <p
-                  v-if="
-                    record.status === 'disbursed' &&
-                    !resolvedAcknowledgedAt &&
-                    !resolvedEmployeeSignature
-                  "
-                  class="text-sm text-slate-600"
-                >
-                  <template v-if="canAcknowledgeFromCurrentView">
-                    I certify that I received the cash advance of
-                    <span class="font-semibold text-primary">{{
-                      formatPeso(record.amount)
-                    }}</span>.
-                  </template>
-                  <template v-else>
-                    Employee certifies receipt of
-                    <span class="font-semibold text-primary">{{
-                      formatPeso(record.amount)
-                    }}</span>.
-                  </template>
-                </p>
-                <p
-                  v-else-if="resolvedAcknowledgedAt || resolvedEmployeeSignature"
-                  class="text-sm text-slate-600"
-                >
-                  <template v-if="auth.isAdmin">
-                    Employee certified receipt of
-                    <span class="font-semibold text-primary">{{
-                      formatPeso(record.amount)
-                    }}</span>
-                  </template>
-                  <template v-else>
-                    Acknowledged and certified receipt of
-                    <span class="font-semibold text-primary">{{
-                      formatPeso(record.amount)
-                    }}</span>
-                  </template>
-                  <span v-if="resolvedAcknowledgedAt" class="text-slate-400 text-xs">
-                    on {{ formatDate(resolvedAcknowledgedAt) }}
-                  </span>.
-                </p>
-
-                <div
-                  v-if="
-                    resolvedAcknowledgedAt ||
-                    resolvedEmployeeSignature ||
-                    canAcknowledgeFromCurrentView
-                  "
-                >
-                  <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-2">
-                    Signature
-                  </p>
-                  <div
-                    v-if="resolvedAcknowledgedAt || resolvedEmployeeSignature"
-                    class="relative flex h-32 w-full max-w-lg mx-auto items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white"
-                  >
-                    <img
-                      v-if="resolvedEmployeeSignature"
-                      :src="resolvedEmployeeSignature"
-                      class="max-h-full max-w-full object-contain"
-                      alt="Signature"
-                    />
-                    <span
-                      class="absolute bottom-2 right-3 text-[10px] font-medium text-emerald-600"
-                    >
-                      Verified
-                    </span>
-                  </div>
-                  <div
-                    v-else-if="canAcknowledgeFromCurrentView"
-                    class="space-y-2 flex flex-col items-center"
-                  >
-                    <BaseSignaturePad
-                      v-model="acknowledgementSignature"
-                      label=""
-                      placeholder="Draw your signature here to acknowledge receipt"
-                      required
-                    />
-
-                    <div class="mt-2 flex w-full max-w-lg justify-end gap-2">
-                      <button
-                        class="px-4 py-1.5 bg-primary text-white text-xs font-medium rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50"
-                        type="button"
-                        :disabled="!acknowledgementSignature"
-                        @click="showAcknowledgeModal = true"
-                      >
-                        I acknowledge
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
+              <PayoutSignaturesSection
+                v-if="isOwnSubmission || auth.isAdmin"
+                :is-disbursed="showSignatureSection"
+                :payout-method="resolvedPayoutMethod || ''"
+                :granted-by="resolvedGrantedBy || ''"
+                :granted-at="resolvedGrantedAt || ''"
+                :granter-signature="resolvedGranterSignature || ''"
+                :employee-signature="resolvedEmployeeSignature || ''"
+                :acknowledged-at="resolvedAcknowledgedAt || ''"
+                :amount="record.amount || 0"
+                :currency="record.currency || 'PHP'"
+                :can-acknowledge="canAcknowledgeFromCurrentView"
+                :is-admin="auth.isAdmin"
+                certify-label="cash advance"
+                empty-message="Signatures and payout details will appear once the cash advance is disbursed."
+              />
               <div
                 v-else
                 class="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-6 text-center text-sm text-slate-500"
@@ -1247,6 +1097,17 @@ async function confirmAcknowledge() {
               </template>
             </div>
           </template>
+          <BaseButton
+            v-if="canAcknowledgeFromCurrentView"
+            data-testid="open-payout-acknowledge-btn"
+            variant="primary"
+            type="button"
+            class="sm:w-auto"
+            @click="emit('open-payout', record)"
+          >
+            <PenTool class="w-4 h-4" />
+            <span>Acknowledge</span>
+          </BaseButton>
         </footer>
 
         <!-- 6. Sticky Footer (Employee) -->
@@ -1268,64 +1129,34 @@ async function confirmAcknowledge() {
               }}</span>
             </p>
           </div>
-          <BaseButton
-            data-testid="export-cash-advance-report-btn"
-            variant="secondary"
-            size="sm"
-            type="button"
-            :loading="isExporting"
-            :disabled="isExporting"
-            @click="exportReport('cash-advance', record.id)"
-          >
-            <Download class="w-3.5 h-3.5" />
-            <span>{{ isExporting ? "Exporting..." : "Export Report" }}</span>
-          </BaseButton>
+          <div class="flex items-center gap-2">
+            <BaseButton
+              data-testid="export-cash-advance-report-btn"
+              variant="secondary"
+              size="sm"
+              type="button"
+              :loading="isExporting"
+              :disabled="isExporting"
+              @click="exportReport('cash-advance', record.id)"
+            >
+              <Download class="w-3.5 h-3.5" />
+              <span>{{ isExporting ? "Exporting..." : "Export Report" }}</span>
+            </BaseButton>
+            <BaseButton
+              v-if="canAcknowledgeFromCurrentView"
+              data-testid="open-payout-acknowledge-btn"
+              variant="primary"
+              size="sm"
+              type="button"
+              @click="emit('open-payout', record)"
+            >
+              <PenTool class="w-3.5 h-3.5" />
+              <span>Acknowledge</span>
+            </BaseButton>
+          </div>
         </footer>
       </div>
     </div>
-
-    <!-- Acknowledge Modal -->
-    <BaseModal
-      :isOpen="showAcknowledgeModal"
-      zIndexClass="z-[60]"
-      contentClass="p-8 text-center"
-      @close="showAcknowledgeModal = false"
-    >
-      <div
-        class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-primary/10 text-primary"
-      >
-        <ShieldCheck class="h-10 w-10" />
-      </div>
-
-      <h3 class="mt-6 font-heading text-xl font-bold text-slate-900">
-        Acknowledge Cash Advance
-      </h3>
-      <p class="mt-2 text-sm leading-relaxed text-slate-500">
-        Are you sure you want to acknowledge the receipt of this cash advance?
-        This action will finalize your receipt of the funds.
-      </p>
-
-      <div class="mt-6 flex items-center justify-end gap-3">
-        <BaseButton
-          variant="secondary"
-          class="px-5 min-h-10"
-          type="button"
-          @click="showAcknowledgeModal = false"
-        >
-          Cancel
-        </BaseButton>
-        <BaseButton
-          variant="primary"
-          class="px-5 min-h-10"
-          type="button"
-          :loading="isAcknowledging"
-          :disabled="isAcknowledging"
-          @click="confirmAcknowledge"
-        >
-          Yes, I Acknowledge
-        </BaseButton>
-      </div>
-    </BaseModal>
 
     <!-- Admin Decision Confirmation -->
     <DecisionConfirmationModal
