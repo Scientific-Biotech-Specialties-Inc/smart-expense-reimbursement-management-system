@@ -101,8 +101,6 @@ const MetaAndAttachmentsStub = {
     "userComment",
     "contractId",
     "clientName",
-    "ticketId",
-    "ticketNumber",
   ],
   emits: [
     "update:reportFile",
@@ -110,14 +108,12 @@ const MetaAndAttachmentsStub = {
     "update:userComment",
     "update:contractId",
     "update:clientName",
-    "update:ticketId",
-    "update:ticketNumber",
     "update:isManualMode",
   ],
-  template: `<div data-testid="meta-stub" :data-ticket-id="ticketId" :data-ticket-number="ticketNumber"></div>`,
+  template: `<div data-testid="meta-stub"></div>`,
 };
 
-describe("ReimbursementFormView — TS Ticket Prefill & Hydration", () => {
+describe("ReimbursementFormView — Read-Only TS Ticket Behavior", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
@@ -156,15 +152,13 @@ describe("ReimbursementFormView — TS Ticket Prefill & Hydration", () => {
     });
   }
 
-  it("prefills ticketId and ticketNumber from URL query params on create and submits them", async () => {
+  it("ignores ?ticket_id and ?ticket_number URL query params on create and does not submit ticket fields", async () => {
     mockRouteState.query = { ticket_id: "42", ticket_number: "TKT-0042" };
 
     const wrapper = mountForm(null);
     await flushPromises();
 
-    const meta = wrapper.findComponent(MetaAndAttachmentsStub);
-    expect(meta.props("ticketId")).toBe(42);
-    expect(meta.props("ticketNumber")).toBe("TKT-0042");
+    expect(wrapper.text()).not.toContain("TKT-0042");
 
     wrapper.vm.reportFile = new File(["pdf"], "report.pdf", { type: "application/pdf" });
     wrapper.vm.isManualMode = true;
@@ -179,29 +173,28 @@ describe("ReimbursementFormView — TS Ticket Prefill & Hydration", () => {
     await submitModal.vm.$emit("confirm");
     await flushPromises();
 
-    expect(submitReimbursementMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        ticketId: 42,
-        ticketNumber: "TKT-0042",
-      }),
-    );
+    expect(submitReimbursementMock).toHaveBeenCalledTimes(1);
+    const payload = submitReimbursementMock.mock.calls[0][0];
+    expect(payload).not.toHaveProperty("ticketId");
+    expect(payload).not.toHaveProperty("ticketNumber");
   });
 
-  it("shows receipt upload prompt when launched via ?ticket_id= with zero receipts yet", async () => {
+  it("does not render receipt upload prompt when launched with ?ticket_id= and zero receipts", async () => {
     receiptsState.value = [];
     mockRouteState.query = { ticket_id: "55", ticket_number: "TKT-0055" };
 
     const wrapper = mountForm(null);
     await flushPromises();
 
-    expect(wrapper.text()).toContain("TKT-0055");
-    expect(wrapper.text()).toContain("Attach Single Receipt");
+    expect(wrapper.text()).not.toContain("Linked to Support Ticket");
+    expect(wrapper.text()).not.toContain("TKT-0055");
   });
 
-  it("hydrates ticketId and ticketNumber on edit/revise and enables Update & Resubmit when changed", async () => {
+  it("renders linked TS ticket read-only on edit/revise without sending ticket fields on Update & Resubmit", async () => {
     fetchOneMock.mockResolvedValueOnce({
       id: 99,
       status: "revise",
+      source_system: "ts",
       ticket_id: 77,
       ticket_number: "TKT-0077",
       report_file_path: "reports/rep.pdf",
@@ -224,16 +217,15 @@ describe("ReimbursementFormView — TS Ticket Prefill & Hydration", () => {
     await flushPromises();
     await flushPromises();
 
-    const meta = wrapper.findComponent(MetaAndAttachmentsStub);
-    expect(meta.props("ticketId")).toBe(77);
-    expect(meta.props("ticketNumber")).toBe("TKT-0077");
+    expect(wrapper.text()).toContain("TKT-0077");
+    expect(wrapper.text()).toContain("Read-Only");
 
+    const meta = wrapper.findComponent(MetaAndAttachmentsStub);
     const submitBtn = wrapper.find("button.btn-cta");
     expect(submitBtn.attributes("disabled")).toBeDefined();
 
-    // Update ticket selection -> revision guard unlocks button
-    meta.vm.$emit("update:ticketId", 88);
-    meta.vm.$emit("update:ticketNumber", "TKT-0088");
+    // Update userComment -> revision guard unlocks button
+    meta.vm.$emit("update:userComment", "Clarified receipt");
     await flushPromises();
     expect(submitBtn.attributes("disabled")).toBeUndefined();
 
@@ -245,12 +237,9 @@ describe("ReimbursementFormView — TS Ticket Prefill & Hydration", () => {
     await submitModal.vm.$emit("confirm");
     await flushPromises();
 
-    expect(updateReimbursementMock).toHaveBeenCalledWith(
-      "99",
-      expect.objectContaining({
-        ticketId: 88,
-        ticketNumber: "TKT-0088",
-      }),
-    );
+    expect(updateReimbursementMock).toHaveBeenCalledTimes(1);
+    const payload = updateReimbursementMock.mock.calls[0][1];
+    expect(payload).not.toHaveProperty("ticketId");
+    expect(payload).not.toHaveProperty("ticketNumber");
   });
 });
