@@ -9,7 +9,7 @@ const MODULE_LABELS = {
 const TRIGGER_LABELS = {
   ca_unsigned_overdue: "Unsigned Cash Advance Overdue",
   liquidation_overdue: "Overdue Liquidation",
-  manual_admin: "Admin Compliance Notice",
+  rmb_unsigned_overdue: "Unsigned Reimbursement Payout Overdue",
 };
 
 /**

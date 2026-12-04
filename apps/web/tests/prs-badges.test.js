@@ -40,7 +40,7 @@ describe("PRS Integration Badges & Search", () => {
     { key: "action", sortKey: "id", label: "Action", align: "center" },
   ];
 
-  it("renders From PRS and Activity # badges in ReimbursementsTable", () => {
+  it("does not render From PRS or Activity # badges in ReimbursementsTable", () => {
     const wrapper = mount(ReimbursementsTable, {
       props: {
         rows: [
@@ -90,10 +90,10 @@ describe("PRS Integration Badges & Search", () => {
     });
 
     const rows = wrapper.findAll("tbody tr");
-    expect(rows[0].text()).toContain("From PRS");
-    expect(rows[0].text()).toContain("Activity #405");
-    expect(rows[1].text()).toContain("From PRS");
-    expect(rows[1].text()).toContain("Activity #889");
+    expect(rows[0].text()).not.toContain("From PRS");
+    expect(rows[0].text()).not.toContain("Activity #405");
+    expect(rows[1].text()).not.toContain("From PRS");
+    expect(rows[1].text()).not.toContain("Activity #889");
     expect(rows[2].text()).not.toContain("From PRS");
     expect(rows[2].text()).not.toContain("Activity #");
   });
@@ -127,7 +127,7 @@ describe("PRS Integration Badges & Search", () => {
     expect(wrapper.text()).toContain("Activity #712");
   });
 
-  it("renders From PRS and Planned Activity # badges in CashAdvanceTable Purpose cell", () => {
+  it("does not render From PRS or Planned Activity # badges in CashAdvanceTable Purpose cell", () => {
     const wrapper = mount(CashAdvanceTable, {
       props: {
         rows: [
@@ -156,8 +156,9 @@ describe("PRS Integration Badges & Search", () => {
     });
 
     const purposeCell = wrapper.find("tbody tr td:first-child");
-    expect(purposeCell.text()).toContain("From PRS");
-    expect(purposeCell.text()).toContain("Planned Activity #94");
+    expect(purposeCell.text()).toBe("Regional Calibration Trip");
+    expect(purposeCell.text()).not.toContain("From PRS");
+    expect(purposeCell.text()).not.toContain("Planned Activity #94");
   });
 
   it("renders From PRS and Planned Activity # badges in CashAdvanceDetailsModal Admin and Employee headers", () => {

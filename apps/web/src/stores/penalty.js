@@ -36,7 +36,6 @@ export const usePenaltyStore = defineStore("penalty", () => {
     },
     pending_appeals: [],
     standings: [],
-    employees: [],
   });
   const adminStrikes = ref([]);
 
@@ -159,7 +158,6 @@ export const usePenaltyStore = defineStore("penalty", () => {
         },
         pending_appeals: Array.isArray(data.pending_appeals) ? data.pending_appeals : [],
         standings: Array.isArray(data.standings) ? data.standings : [],
-        employees: Array.isArray(data.employees) ? data.employees : [],
       };
       return adminOverview.value;
     } catch (err) {
@@ -201,21 +199,6 @@ export const usePenaltyStore = defineStore("penalty", () => {
     }
   }
 
-  async function fetchUserRecords(userId) {
-    const response = await apiFetch(`/api/serms/penalties/admin/users/${userId}/records`);
-    if (!response.ok) {
-      const msg = await extractErrorMessage(response, "Failed to load employee records.");
-      throw new Error(msg);
-    }
-    const json = await response.json();
-    const data = unwrapPayload(json) || {};
-    return {
-      cash_advances: Array.isArray(data.cash_advances) ? data.cash_advances : [],
-      liquidations: Array.isArray(data.liquidations) ? data.liquidations : [],
-      reimbursements: Array.isArray(data.reimbursements) ? data.reimbursements : [],
-    };
-  }
-
   async function reviewAppeal(appealId, { decision, comment = "" }) {
     isSubmitting.value = true;
     error.value = null;
@@ -232,28 +215,6 @@ export const usePenaltyStore = defineStore("penalty", () => {
       return unwrapPayload(json);
     } catch (err) {
       error.value = err?.message || "Failed to review appeal.";
-      throw err;
-    } finally {
-      isSubmitting.value = false;
-    }
-  }
-
-  async function issueManualStrike({ user_id, source_module, source_id, reason }) {
-    isSubmitting.value = true;
-    error.value = null;
-    try {
-      const response = await apiFetch("/api/serms/penalties/admin/strikes", {
-        method: "POST",
-        body: JSON.stringify({ user_id, source_module, source_id, reason }),
-      });
-      if (!response.ok) {
-        const msg = await extractErrorMessage(response, "Failed to issue strike.");
-        throw new Error(msg);
-      }
-      const json = await response.json();
-      return unwrapPayload(json);
-    } catch (err) {
-      error.value = err?.message || "Failed to issue strike.";
       throw err;
     } finally {
       isSubmitting.value = false;
@@ -327,9 +288,7 @@ export const usePenaltyStore = defineStore("penalty", () => {
     submitAppeal,
     fetchAdminOverview,
     fetchAdminStrikes,
-    fetchUserRecords,
     reviewAppeal,
-    issueManualStrike,
     waiveStrike,
     resetUserStrikes,
   };

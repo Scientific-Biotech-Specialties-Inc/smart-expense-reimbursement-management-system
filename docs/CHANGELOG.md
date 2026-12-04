@@ -8,6 +8,19 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
 
 ## [Unreleased] - Dec 4, 2026
 
+### Added
+- **Reimbursement Unsigned Payout Automatic Compliance Strike (`docs/SERMS.md`, `apps/api`, `apps/web`):**
+  - Extended `PenaltyStrikeService::syncUserStrikes()` and `syncAllEligibleStrikes()` with automatic trigger `rmb_unsigned_overdue` (`RMB_SIGNING_GRACE_DAYS = 3`): granted Reimbursements (`status = 'granted'`) whose payout has `acknowledged_at IS NULL` strictly `> 3 days` after `payout.granted_at` (falling back to `payout.created_at`) now record a one-time compliance strike uniformly across manual, PRS, and TS claims while keeping payout signing permitted during a 3-strike hold.
+  - Added `rmb_unsigned_overdue` (`Unsigned Reimbursement Payout Overdue`) to `apps/web/src/utils/penaltyFormatters.js`, updated `docs/SERMS.md`, and added PHPUnit (`PenaltyModuleTest.php`) and Vitest (`PenaltiesView.test.js`) test coverage.
+
+### Removed
+- **Employee Dashboard Penalty Status Banner (`docs/SERMS.md`, `apps/web`):**
+  - Removed `<PenaltyStatusBanner />` from `DashboardView.vue` so the strike warning / 3-strike submission hold banner is displayed exclusively on `PenaltiesView.vue` (`/penalties`), while keeping the employee dashboard's `Total Current Penalties` KPI card intact; updated `DashboardView.test.js` and `docs/SERMS.md`.
+- **Admin Manual Strike Issuance (`docs/SERMS.md`, `apps/api`, `apps/web`):**
+  - Removed manual compliance strike issuance end-to-end so compliance strikes are strictly system-generated (`ca_unsigned_overdue`, `liquidation_overdue`, `rmb_unsigned_overdue`).
+  - **Backend (`apps/api`):** Removed `POST /api/penalties/admin/strikes` and `GET /api/penalties/admin/users/{userId}/records` routes, `PenaltyController::issueManualStrike()` and `userRecords()`, `PenaltyStrikeService::issueManualStrike()`, `getUserRecordsForPicker()`, `resolveAndValidateSourceReference()`, and the unused `employees` list from `getAdminOverview()`. Added migration `2026_12_04_000001_restrict_penalty_strike_trigger_types.php` (database `CHECK` constraint for PostgreSQL/MySQL) and a `PenaltyStrike::saving` guard rejecting non-automatic `trigger_type` values.
+  - **Frontend (`apps/web`):** Removed the top "Issue Manual Strike" CTA, row-level "Issue Strike" button (leaving the Employee Standings `Actions` cell blank for `0/3` employees), manual strike modal, `issueManualStrike` / `fetchUserRecords` / `employees` from `stores/penalty.js`, and `manual_admin` from `utils/penaltyFormatters.js`.
+
 ### Changed
 - **TS Backend-Only Submission & SERMS Render-Only Ticket Reimbursements (`docs/SERMS.md`, `docs/TS_INTEGRATION_HANDOFF.md`, `apps/api`, `apps/web`, `docker-compose.yml`):**
   - **Canonical & Handoff Specs (`docs/SERMS.md`, `docs/TS_INTEGRATION_HANDOFF.md`):** Restricted TS-side reimbursement submission strictly to `Resolved` tickets (removing `Pending Evaluation` and `Closed`) initiated by the ticket's assigned or delegated engineer via TS backend (`POST /api/internal/ts/reimbursements`), and removed the SERMS ticket-pull contract (`GET /api/ts/tickets` / `GET /internal/tickets`) and SERMS UI creation/linking flows.

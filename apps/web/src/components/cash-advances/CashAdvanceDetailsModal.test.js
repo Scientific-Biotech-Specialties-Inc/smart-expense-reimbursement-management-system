@@ -472,7 +472,7 @@ describe("CashAdvanceDetailsModal — Export Report (G2-056, G2-059)", () => {
   });
 
   describe("CashAdvanceDetailsModal — Signature & Acknowledgement", () => {
-    it("renders BaseSignaturePad and pre-fills from auth.user.signature when acknowledging disbursed advance", async () => {
+    it("renders read-only PayoutSignaturesSection and footer Acknowledge button that emits open-payout for unacknowledged disbursed advance", async () => {
       mockAuth.isAdmin = false;
       mockAuth.user = {
         id: 10,
@@ -480,25 +480,26 @@ describe("CashAdvanceDetailsModal — Export Report (G2-056, G2-059)", () => {
         signature: "data:image/png;base64,empSavedSig",
       };
 
+      const record = {
+        id: 88,
+        userId: 10,
+        amount: 5000,
+        balance: 5000,
+        status: "disbursed",
+        acknowledgedAt: null,
+        signatureImage: null,
+      };
+
       const wrapper = mount(CashAdvanceDetailsModal, {
         props: {
           isOpen: true,
-          record: {
-            id: 88,
-            userId: 10,
-            amount: 5000,
-            balance: 5000,
-            status: "disbursed",
-            acknowledgedAt: null,
-            signatureImage: null,
-          },
+          record,
         },
         global: {
           stubs: {
             UnifiedRoadmapStepper: true,
             StatusBadge: true,
             DecisionConfirmationModal: true,
-            BaseModal: true,
             BaseAuditTrail: true,
           },
         },
@@ -506,11 +507,68 @@ describe("CashAdvanceDetailsModal — Export Report (G2-056, G2-059)", () => {
 
       const sigPad = wrapper.findComponent({ name: "BaseSignaturePad" });
       expect(sigPad.exists()).toBe(true);
-      expect(sigPad.props("required")).toBe(true);
+      expect(sigPad.props("disabled")).toBe(true);
+      expect(sigPad.props("placeholder")).toContain("payout modal");
 
-      const acknowledgeBtn = wrapper.findAll("button").find((b) => b.text().includes("I acknowledge"));
-      expect(acknowledgeBtn).toBeTruthy();
-      expect(acknowledgeBtn.attributes("disabled")).toBeUndefined();
+      expect(
+        wrapper.findAll("button").find((b) => b.text().includes("I acknowledge")),
+      ).toBeUndefined();
+
+      const acknowledgeBtn = wrapper.find('[data-testid="open-payout-acknowledge-btn"]');
+      expect(acknowledgeBtn.exists()).toBe(true);
+      expect(acknowledgeBtn.text()).toContain("Acknowledge");
+
+      await acknowledgeBtn.trigger("click");
+      expect(wrapper.emitted("open-payout")).toEqual([[record]]);
+    });
+
+    it("shows footer Acknowledge button for admin viewing their own disbursed advance, but hides it for another employee's advance", async () => {
+      mockAuth.isAdmin = true;
+      mockAuth.user = { id: 99, name: "Admin User" };
+
+      const ownRecord = {
+        id: 89,
+        userId: 99,
+        amount: 4000,
+        balance: 4000,
+        status: "disbursed",
+        acknowledgedAt: null,
+        signatureImage: null,
+      };
+
+      const ownWrapper = mount(CashAdvanceDetailsModal, {
+        props: { isOpen: true, record: ownRecord },
+        global: {
+          stubs: {
+            UnifiedRoadmapStepper: true,
+            StatusBadge: true,
+            DecisionConfirmationModal: true,
+            BaseAuditTrail: true,
+          },
+        },
+      });
+
+      const ownBtn = ownWrapper.find('[data-testid="open-payout-acknowledge-btn"]');
+      expect(ownBtn.exists()).toBe(true);
+      await ownBtn.trigger("click");
+      expect(ownWrapper.emitted("open-payout")).toEqual([[ownRecord]]);
+
+      const otherWrapper = mount(CashAdvanceDetailsModal, {
+        props: {
+          isOpen: true,
+          record: { ...ownRecord, id: 90, userId: 10 },
+        },
+        global: {
+          stubs: {
+            UnifiedRoadmapStepper: true,
+            StatusBadge: true,
+            DecisionConfirmationModal: true,
+            BaseAuditTrail: true,
+          },
+        },
+      });
+
+      expect(otherWrapper.find('[data-testid="open-payout-acknowledge-btn"]').exists()).toBe(false);
     });
 
     it("renders verified signature preview when viewing an already signed cash advance in Employee view", async () => {

@@ -6,6 +6,30 @@ import {
   tinFor,
 } from "@/utils/receiptUtils";
 
+const SUBMITTED_LIQUIDATION_STATUSES = new Set([
+  "pending",
+  "under-review",
+  "pending-under-review",
+  "approved",
+  "liquidated",
+]);
+
+/**
+ * Returns true only when a liquidation has been submitted and has an overpayment
+ * eligible to be forwarded to a reimbursement request.
+ */
+export function canForwardLiquidationOverpayment(
+  existingLiquidation,
+  overpaymentAmount,
+) {
+  if (Number(overpaymentAmount) <= 0) return false;
+  const status = String(existingLiquidation?.status || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s/_-]+/g, "-");
+  return SUBMITTED_LIQUIDATION_STATUSES.has(status);
+}
+
 export function canForwardToReimbursement(receipt) {
   return normalizeReceiptStatus(receipt?.status) === "processed" && !receipt?.isReimbursed;
 }

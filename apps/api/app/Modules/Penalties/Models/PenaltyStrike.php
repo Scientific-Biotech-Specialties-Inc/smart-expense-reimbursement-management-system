@@ -7,6 +7,12 @@ use Illuminate\Database\Eloquent\Model;
 
 class PenaltyStrike extends Model
 {
+    public const ALLOWED_TRIGGER_TYPES = [
+        'ca_unsigned_overdue',
+        'liquidation_overdue',
+        'rmb_unsigned_overdue',
+    ];
+
     protected $table = 'penalty_strikes';
 
     protected $fillable = [
@@ -40,6 +46,14 @@ class PenaltyStrike extends Model
 
     protected static function booted(): void
     {
+        static::saving(function (PenaltyStrike $strike) {
+            if (!in_array($strike->trigger_type, self::ALLOWED_TRIGGER_TYPES, true)) {
+                throw new \InvalidArgumentException(
+                    "Unsupported penalty strike trigger_type: {$strike->trigger_type}."
+                );
+            }
+        });
+
         static::deleting(function () {
             throw new \Exception('Immutable breach: deleting penalty strikes is strictly prohibited.');
         });

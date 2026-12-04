@@ -120,37 +120,6 @@ class PenaltyController extends Controller
         }
     }
 
-    public function issueManualStrike(Request $request): JsonResponse
-    {
-        if ($forbidden = $this->authorizeAdmin($request->user())) {
-            return $forbidden;
-        }
-
-        $validated = $request->validate([
-            'user_id' => 'required|integer|exists:users,id',
-            'source_module' => 'required|in:cash_advance,liquidation,reimbursement',
-            'source_id' => 'required|integer|min:1',
-            'reason' => 'required|string|min:5|max:1000',
-        ]);
-
-        try {
-            $strike = $this->strikeService->issueManualStrike(
-                $request->user(),
-                (int) $validated['user_id'],
-                $validated['source_module'],
-                (int) $validated['source_id'],
-                $validated['reason']
-            );
-
-            return response()->json([
-                'message' => 'Compliance strike issued successfully.',
-                'data' => $strike,
-            ], 201);
-        } catch (ConflictHttpException $e) {
-            return response()->json(['message' => $e->getMessage()], 409);
-        }
-    }
-
     public function waiveStrike(Request $request, int $id): JsonResponse
     {
         if ($forbidden = $this->authorizeAdmin($request->user())) {
@@ -205,16 +174,5 @@ class PenaltyController extends Controller
         } catch (ConflictHttpException $e) {
             return response()->json(['message' => $e->getMessage()], 409);
         }
-    }
-
-    public function userRecords(Request $request, int $userId): JsonResponse
-    {
-        if ($forbidden = $this->authorizeAdmin($request->user())) {
-            return $forbidden;
-        }
-
-        return response()->json([
-            'data' => $this->strikeService->getUserRecordsForPicker($userId),
-        ]);
     }
 }

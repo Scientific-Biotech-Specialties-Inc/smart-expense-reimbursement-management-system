@@ -9,6 +9,7 @@ use App\Modules\Liquidations\Models\PenaltyRecord;
 use App\Modules\Penalties\Models\PenaltyAppeal;
 use App\Modules\Penalties\Models\PenaltyStrike;
 use App\Modules\Reimbursements\Models\ExpenseCategory;
+use App\Modules\Reimbursements\Models\Payout;
 use App\Modules\Reimbursements\Models\Receipt;
 use App\Modules\Reimbursements\Models\Reimbursement;
 use App\Modules\Users\Models\User;
@@ -109,11 +110,11 @@ class PenaltyModuleTest extends TestCase
             'source_module' => 'cash_advance',
             'source_id' => $ca->id,
             'source_reference' => $ca->reference_no,
-            'trigger_type' => 'manual_admin',
+            'trigger_type' => 'ca_unsigned_overdue',
             'reason' => "Compliance strike #{$index}",
             'status' => 'active',
-            'issued_by_id' => $this->admin->id,
-            'issued_by_name' => $this->admin->name,
+            'issued_by_id' => null,
+            'issued_by_name' => 'System',
         ], $overrides));
     }
 
@@ -439,10 +440,8 @@ class PenaltyModuleTest extends TestCase
         $this->withHeaders($this->employeeHeaders())->getJson('/api/penalties/admin/overview')->assertStatus(403);
         $this->withHeaders($this->employeeHeaders())->getJson('/api/penalties/admin/strikes')->assertStatus(403);
         $this->withHeaders($this->employeeHeaders())->postJson('/api/penalties/admin/appeals/1/review', ['decision' => 'approve'])->assertStatus(403);
-        $this->withHeaders($this->employeeHeaders())->postJson('/api/penalties/admin/strikes', [])->assertStatus(403);
         $this->withHeaders($this->employeeHeaders())->postJson('/api/penalties/admin/strikes/1/waive', ['reason' => 'test'])->assertStatus(403);
         $this->withHeaders($this->employeeHeaders())->postJson('/api/penalties/admin/users/1/reset', ['reason' => 'test'])->assertStatus(403);
-        $this->withHeaders($this->employeeHeaders())->getJson('/api/penalties/admin/users/1/records')->assertStatus(403);
     }
 
     public function test_admin_overview_and_strikes_filters(): void
@@ -484,17 +483,14 @@ class PenaltyModuleTest extends TestCase
         $this->assertCount(3, $overview->json('data.pending_appeals.0.active_strikes'));
         $this->assertCount(2, $overview->json('data.standings'));
         $this->assertSame(1, $overview->json('data.standings.0.current_cycle'));
-
-        $employeeIds = collect($overview->json('data.employees'))->pluck('id')->all();
-        $this->assertContains($zeroStrikeEmployee->id, $employeeIds);
+        $overview->assertJsonMissingPath('data.employees');
 
         $filteredStanding = $this->withHeaders($this->adminHeaders())
             ->getJson('/api/penalties/admin/overview?standing=penalized&search=Maria');
         $filteredStanding->assertOk();
         $this->assertCount(1, $filteredStanding->json('data.standings'));
         $this->assertEquals($this->employee->id, $filteredStanding->json('data.standings.0.id'));
-        $filteredEmployeeIds = collect($filteredStanding->json('data.employees'))->pluck('id')->all();
-        $this->assertContains($zeroStrikeEmployee->id, $filteredEmployeeIds);
+        $filteredStanding->assertJsonMissingPath('data.employees');
 
         $strikesRes = $this->withHeaders($this->adminHeaders())
             ->getJson('/api/penalties/admin/strikes?status=active&module=cash_advance&search=Carlos');
@@ -625,97 +621,57 @@ class PenaltyModuleTest extends TestCase
         $caAfter->assertStatus(201);
     }
 
-    public function test_admin_manual_strike_waive_reset_and_user_records(): void
+    public function test_admin_waive_reset_and_manual_strike_removal(): void
     {
-        $ca = CashAdvance::create([
-            'user_id' => $this->employee->id,
-            'purpose' => 'Manual strike CA',
-            'amount' => 1000.00,
-            'outstanding_balance' => 1000.00,
-            'status' => 'signed',
-            'expected_disbursement_date' => Carbon::now()->subDays(5)->toDateString(),
-            'expected_liquidation_date' => Carbon::now()->addDays(5)->toDateString(),
-            'acknowledged_at' => Carbon::now()->subDays(4),
-        ]);
+        $strike1 = $this->createStrike($this->employee, 1);
+        $this->createStrike($this->employee, 2);
 
-        $otherCa = CashAdvance::create([
-            'user_id' => $this->otherEmployee->id,
-            'purpose' => 'Other user CA',
-            'amount' => 500.00,
-            'outstanding_balance' => 500.00,
-            'status' => 'signed',
-            'expected_disbursement_date' => Carbon::now()->subDays(5)->toDateString(),
-            'expected_liquidation_date' => Carbon::now()->addDays(5)->toDateString(),
-            'acknowledged_at' => Carbon::now()->subDays(4),
-        ]);
-
-        $reimbursement = Reimbursement::create([
-            'user_id' => $this->employee->id,
-            'description' => 'Manual strike claim',
-            'amount' => 450.00,
-            'date' => Carbon::now()->toDateString(),
-            'status' => 'pending',
-            'submitted_by_name' => $this->employee->name,
-        ]);
-
-        // Record picker endpoint
-        $recordsRes = $this->withHeaders($this->adminHeaders())
-            ->getJson("/api/penalties/admin/users/{$this->employee->id}/records");
-        $recordsRes->assertOk();
-        $this->assertCount(1, $recordsRes->json('data.cash_advances'));
-        $this->assertCount(1, $recordsRes->json('data.reimbursements'));
-
-        // Record belonging to another user -> 422
+        // Manual strike issuance and record picker routes are removed
         $this->withHeaders($this->adminHeaders())
             ->postJson('/api/penalties/admin/strikes', [
                 'user_id' => $this->employee->id,
                 'source_module' => 'cash_advance',
-                'source_id' => $otherCa->id,
-                'reason' => 'Wrong user record test',
-            ])->assertStatus(422);
+                'source_id' => $strike1->source_id,
+                'reason' => 'Manual strike should no longer exist.',
+            ])->assertStatus(405);
 
-        // Issue manual strike on CA -> 201
-        $manualCa = $this->withHeaders($this->adminHeaders())
-            ->postJson('/api/penalties/admin/strikes', [
-                'user_id' => $this->employee->id,
-                'source_module' => 'cash_advance',
-                'source_id' => $ca->id,
-                'reason' => 'Policy non-compliance on cash advance.',
-            ]);
-        $manualCa->assertStatus(201)
-            ->assertJsonPath('data.trigger_type', 'manual_admin')
-            ->assertJsonPath('data.source_reference', $ca->reference_no);
-
-        // Duplicate manual strike in same cycle -> 409
         $this->withHeaders($this->adminHeaders())
-            ->postJson('/api/penalties/admin/strikes', [
+            ->getJson("/api/penalties/admin/users/{$this->employee->id}/records")
+            ->assertStatus(404);
+
+        // Admin overview no longer includes the unused manual-strike employees directory
+        $overviewRes = $this->withHeaders($this->adminHeaders())
+            ->getJson('/api/penalties/admin/overview');
+        $overviewRes->assertOk()
+            ->assertJsonMissingPath('data.employees');
+
+        // Model guard rejects manual_admin trigger_type
+        try {
+            PenaltyStrike::create([
                 'user_id' => $this->employee->id,
+                'cycle_number' => 1,
                 'source_module' => 'cash_advance',
-                'source_id' => $ca->id,
-                'reason' => 'Duplicate attempt',
-            ])->assertStatus(409);
-
-        // Issue manual strike on Reimbursement -> 201
-        $manualRmb = $this->withHeaders($this->adminHeaders())
-            ->postJson('/api/penalties/admin/strikes', [
-                'user_id' => $this->employee->id,
-                'source_module' => 'reimbursement',
-                'source_id' => $reimbursement->id,
-                'reason' => 'Improper reimbursement filing.',
+                'source_id' => $strike1->source_id,
+                'source_reference' => $strike1->source_reference,
+                'trigger_type' => 'manual_admin',
+                'reason' => 'Disallowed manual trigger',
+                'status' => 'active',
+                'issued_by_id' => $this->admin->id,
+                'issued_by_name' => $this->admin->name,
             ]);
-        $manualRmb->assertStatus(201)
-            ->assertJsonPath('data.redirect_path', "/reimbursements?view={$reimbursement->id}");
-
-        $strikeIdToWaive = $manualCa->json('data.id');
+            $this->fail('Expected InvalidArgumentException when creating a manual_admin strike.');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertStringContainsString('manual_admin', $e->getMessage());
+        }
 
         // Waive requires reason -> 422
         $this->withHeaders($this->adminHeaders())
-            ->postJson("/api/penalties/admin/strikes/{$strikeIdToWaive}/waive", ['reason' => ''])
+            ->postJson("/api/penalties/admin/strikes/{$strike1->id}/waive", ['reason' => ''])
             ->assertStatus(422);
 
         // Waive -> 200
         $this->withHeaders($this->adminHeaders())
-            ->postJson("/api/penalties/admin/strikes/{$strikeIdToWaive}/waive", ['reason' => 'Verified valid exception.'])
+            ->postJson("/api/penalties/admin/strikes/{$strike1->id}/waive", ['reason' => 'Verified valid exception.'])
             ->assertOk()
             ->assertJsonPath('data.status', 'waived');
 
@@ -726,7 +682,6 @@ class PenaltyModuleTest extends TestCase
             ->assertJsonPath('data.reset_count', 1)
             ->assertJsonPath('data.current_cycle', 2);
 
-        $this->assertDatabaseHas('audit_logs', ['action_type' => 'PENALTY_STRIKE_ISSUED']);
         $this->assertDatabaseHas('audit_logs', ['action_type' => 'PENALTY_STRIKE_WAIVED']);
         $this->assertDatabaseHas('audit_logs', ['action_type' => 'PENALTY_CYCLE_RESET']);
     }
@@ -764,5 +719,167 @@ class PenaltyModuleTest extends TestCase
 
         $this->expectException(\Exception::class);
         $appeal->delete();
+    }
+
+    public function test_sync_triggers_rmb_unsigned_overdue_across_sources_idempotently_and_allows_signing_while_penalized(): void
+    {
+        // 1. Manual reimbursement granted 4 days ago, unsigned -> SHOULD trigger rmb_unsigned_overdue
+        $overdueManual = Reimbursement::create([
+            'user_id' => $this->employee->id,
+            'description' => 'Overdue unsigned manual reimbursement',
+            'amount' => 1250.00,
+            'date' => Carbon::now()->subDays(6)->toDateString(),
+            'status' => 'granted',
+            'submitted_by_name' => $this->employee->name,
+        ]);
+        Payout::create([
+            'reimbursement_id' => $overdueManual->id,
+            'request_date' => Carbon::now()->subDays(6)->toDateString(),
+            'approved_at' => Carbon::now()->subDays(5),
+            'granted_at' => Carbon::now()->subDays(4),
+            'approved_by' => $this->admin->name,
+            'granted_by' => $this->admin->name,
+            'payout_method' => 'Cash',
+            'amount' => 1250.00,
+            'granter_signature' => 'data:image/png;base64,granterSig',
+        ]);
+
+        // 2. PRS reimbursement granted 5 days ago, unsigned -> SHOULD also trigger rmb_unsigned_overdue
+        $overduePrs = Reimbursement::create([
+            'user_id' => $this->employee->id,
+            'description' => 'Overdue unsigned PRS reimbursement',
+            'amount' => 850.00,
+            'date' => Carbon::now()->subDays(7)->toDateString(),
+            'status' => 'granted',
+            'source_system' => 'prs',
+            'prs_activity_id' => 777,
+            'submitted_by_name' => $this->employee->name,
+        ]);
+        Payout::create([
+            'reimbursement_id' => $overduePrs->id,
+            'request_date' => Carbon::now()->subDays(7)->toDateString(),
+            'approved_at' => Carbon::now()->subDays(6),
+            'granted_at' => Carbon::now()->subDays(5),
+            'approved_by' => $this->admin->name,
+            'granted_by' => $this->admin->name,
+            'payout_method' => 'Bank Transfer',
+            'amount' => 850.00,
+            'granter_signature' => 'data:image/png;base64,granterSig',
+        ]);
+
+        // 3. Granted exactly 3 days ago, unsigned -> should NOT trigger (must be strictly > 3 days)
+        $boundaryRmb = Reimbursement::create([
+            'user_id' => $this->employee->id,
+            'description' => 'Boundary 3-day reimbursement',
+            'amount' => 500.00,
+            'date' => Carbon::now()->subDays(4)->toDateString(),
+            'status' => 'granted',
+            'submitted_by_name' => $this->employee->name,
+        ]);
+        Payout::create([
+            'reimbursement_id' => $boundaryRmb->id,
+            'request_date' => Carbon::now()->subDays(4)->toDateString(),
+            'approved_at' => Carbon::now()->subDays(3),
+            'granted_at' => Carbon::now()->subDays(3),
+            'approved_by' => $this->admin->name,
+            'granted_by' => $this->admin->name,
+            'payout_method' => 'Cash',
+            'amount' => 500.00,
+            'granter_signature' => 'data:image/png;base64,granterSig',
+        ]);
+
+        // 4. Granted 6 days ago, already signed -> should NOT trigger
+        $signedRmb = Reimbursement::create([
+            'user_id' => $this->employee->id,
+            'description' => 'Signed reimbursement',
+            'amount' => 600.00,
+            'date' => Carbon::now()->subDays(8)->toDateString(),
+            'status' => 'granted',
+            'submitted_by_name' => $this->employee->name,
+        ]);
+        Payout::create([
+            'reimbursement_id' => $signedRmb->id,
+            'request_date' => Carbon::now()->subDays(8)->toDateString(),
+            'approved_at' => Carbon::now()->subDays(7),
+            'granted_at' => Carbon::now()->subDays(6),
+            'approved_by' => $this->admin->name,
+            'granted_by' => $this->admin->name,
+            'payout_method' => 'Cash',
+            'amount' => 600.00,
+            'granter_signature' => 'data:image/png;base64,granterSig',
+            'employee_signature' => 'data:image/png;base64,empSig',
+            'acknowledged_at' => Carbon::now()->subDays(5),
+        ]);
+
+        // First sync via /api/penalties/me
+        $first = $this->withHeaders($this->employeeHeaders())
+            ->getJson('/api/penalties/me');
+
+        $first->assertOk()
+            ->assertJsonPath('data.active_strikes_count', 2)
+            ->assertJsonPath('data.standing', 'warning');
+
+        $strikes = collect($first->json('data.active_strikes'));
+        $this->assertTrue($strikes->every(fn ($s) => $s['source_module'] === 'reimbursement' && $s['trigger_type'] === 'rmb_unsigned_overdue'));
+        $this->assertContains("/reimbursements?view={$overdueManual->id}", $strikes->pluck('redirect_path')->all());
+        $this->assertContains("/reimbursements?view={$overduePrs->id}", $strikes->pluck('redirect_path')->all());
+        $this->assertDatabaseHas('audit_logs', [
+            'action_type' => 'PENALTY_STRIKE_ISSUED',
+            'entity_type' => 'penalty_strike',
+        ]);
+
+        // Second sync must be idempotent
+        $this->withHeaders($this->employeeHeaders())
+            ->getJson('/api/penalties/me')
+            ->assertOk()
+            ->assertJsonPath('data.active_strikes_count', 2);
+
+        // Add a 3rd strike to put employee on penalty hold, then verify signing the granted reimbursement is still allowed
+        // and does not auto-waive the existing strike.
+        $this->createStrike($this->employee, 3);
+
+        $ack = $this->withHeaders($this->employeeHeaders())
+            ->postJson("/api/reimbursements/{$overdueManual->id}/acknowledge", [
+                'employee_signature' => 'data:image/png;base64,lateEmpSig',
+            ]);
+        $ack->assertOk();
+        $this->assertNotNull($ack->json('data.payout.acknowledged_at'));
+
+        // Strike remains active after late signing
+        $this->assertSame(
+            3,
+            PenaltyStrike::where('user_id', $this->employee->id)->where('status', 'active')->count()
+        );
+
+        // penalties:calculate must also pick up a user who ONLY has an unsigned granted reimbursement
+        $otherRmb = Reimbursement::create([
+            'user_id' => $this->otherEmployee->id,
+            'description' => 'Other employee unsigned reimbursement',
+            'amount' => 450.00,
+            'date' => Carbon::now()->subDays(5)->toDateString(),
+            'status' => 'granted',
+            'submitted_by_name' => $this->otherEmployee->name,
+        ]);
+        Payout::create([
+            'reimbursement_id' => $otherRmb->id,
+            'request_date' => Carbon::now()->subDays(5)->toDateString(),
+            'approved_at' => Carbon::now()->subDays(5),
+            'granted_at' => Carbon::now()->subDays(4),
+            'approved_by' => $this->admin->name,
+            'granted_by' => $this->admin->name,
+            'payout_method' => 'Cash',
+            'amount' => 450.00,
+            'granter_signature' => 'data:image/png;base64,granterSig',
+        ]);
+
+        $this->artisan('penalties:calculate')->assertExitCode(0);
+
+        $this->assertDatabaseHas('penalty_strikes', [
+            'user_id' => $this->otherEmployee->id,
+            'source_module' => 'reimbursement',
+            'source_id' => $otherRmb->id,
+            'trigger_type' => 'rmb_unsigned_overdue',
+            'status' => 'active',
+        ]);
     }
 }

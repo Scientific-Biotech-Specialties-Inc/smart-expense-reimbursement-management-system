@@ -505,4 +505,81 @@ describe("LiquidationSettlementForm — Receipt Grid vs Form List", () => {
     expect(summary.text()).toContain("Outstanding Balance");
     expect(summary.text()).toContain("250.00");
   });
+
+  it("disables Step 9 File Reimbursement while drafting, under revision, or rejected, with submit-first helper text", async () => {
+    const mountWith = (existingLiquidation) =>
+      mount(LiquidationSettlementForm, {
+        props: {
+          selectedAdvance: sampleAdvance,
+          receipts: sampleReceipts,
+          existingLiquidation,
+          totalExpenseAmount: 6500,
+          overpaymentAmount: 1500,
+        },
+        global: {
+          stubs: {
+            UnifiedRoadmapStepper: true,
+            FileUpload: true,
+            ScannedReceiptsList: true,
+            SbsiReportDocumentEditor: true,
+            BaseReceiptDetailModal: true,
+          },
+        },
+      });
+
+    for (const existingLiquidation of [
+      null,
+      { id: 10, status: "revise" },
+      { id: 11, status: "rejected" },
+    ]) {
+      const wrapper = mountWith(existingLiquidation);
+      const btn = wrapper.find('[data-testid="file-overpayment-reimbursement-btn"]');
+      expect(btn.exists()).toBe(true);
+      expect(btn.attributes("disabled")).toBeDefined();
+      expect(wrapper.text()).toContain(
+        "Submit this liquidation first to file a reimbursement for the excess amount.",
+      );
+      await btn.trigger("click");
+      expect(wrapper.emitted("forward-overpayment")).toBeFalsy();
+    }
+  });
+
+  it("enables Step 9 File Reimbursement and emits forward-overpayment once the liquidation is submitted (even in view mode)", async () => {
+    for (const status of [
+      "pending",
+      "under-review",
+      "pending-under-review",
+      "approved",
+      "liquidated",
+    ]) {
+      const wrapper = mount(LiquidationSettlementForm, {
+        props: {
+          selectedAdvance: sampleAdvance,
+          disabled: true,
+          receipts: sampleReceipts,
+          existingLiquidation: { id: 20, status },
+          totalExpenseAmount: 6500,
+          overpaymentAmount: 1500,
+        },
+        global: {
+          stubs: {
+            UnifiedRoadmapStepper: true,
+            FileUpload: true,
+            ScannedReceiptsList: true,
+            SbsiReportDocumentEditor: true,
+            BaseReceiptDetailModal: true,
+          },
+        },
+      });
+
+      const btn = wrapper.find('[data-testid="file-overpayment-reimbursement-btn"]');
+      expect(btn.exists()).toBe(true);
+      expect(btn.attributes("disabled")).toBeUndefined();
+      expect(wrapper.text()).toContain(
+        "Click below to create a reimbursement linked to this advance.",
+      );
+      await btn.trigger("click");
+      expect(wrapper.emitted("forward-overpayment")).toHaveLength(1);
+    }
+  });
 });

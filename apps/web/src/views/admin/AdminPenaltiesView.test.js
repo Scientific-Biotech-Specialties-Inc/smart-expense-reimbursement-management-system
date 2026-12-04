@@ -50,19 +50,13 @@ function makeOverviewPayload() {
           standing: "penalized",
           current_cycle: 1,
         },
-      ],
-      employees: [
         {
-          id: 10,
-          name: "Juan Dela Cruz",
-          email: "juan@example.com",
-          department: "Operations",
-        },
-        {
-          id: 22,
+          user_id: 22,
           name: "Maria ZeroStrike",
           email: "maria@example.com",
-          department: "Finance",
+          active_strikes_count: 0,
+          standing: "clear",
+          current_cycle: 1,
         },
       ],
     },
@@ -128,9 +122,8 @@ describe("AdminPenaltiesView", () => {
 
     const html = wrapper.html();
     expect(html.indexOf("Penalized Employees")).toBeGreaterThan(-1);
-    expect(html.indexOf("open-manual-strike-btn")).toBeGreaterThan(
-      html.indexOf("Penalized Employees"),
-    );
+    expect(wrapper.find('[data-testid="open-manual-strike-btn"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("Issue Manual Strike");
 
     expect(wrapper.text()).toContain("Juan Dela Cruz");
     expect(wrapper.text()).toContain("Nov 25, 2026");
@@ -156,7 +149,7 @@ describe("AdminPenaltiesView", () => {
     );
   });
 
-  it("issues a manual strike by loading user records and submitting payload", async () => {
+  it("omits manual strike controls and leaves 0/3 standing actions blank while keeping Reset Strikes for 1+ strikes", async () => {
     apiFetchMock.mockImplementation(async (url, opts = {}) => {
       if (url.startsWith("/api/serms/penalties/admin/overview")) {
         return { ok: true, json: async () => makeOverviewPayload() };
@@ -164,60 +157,27 @@ describe("AdminPenaltiesView", () => {
       if (url.startsWith("/api/serms/penalties/admin/strikes") && !opts.method) {
         return { ok: true, json: async () => makeStrikesPayload() };
       }
-      if (url === "/api/serms/penalties/admin/users/10/records") {
-        return {
-          ok: true,
-          json: async () => ({
-            data: {
-              cash_advances: [
-                {
-                  id: 55,
-                  reference_no: "CA-2026-055",
-                  status: "disbursed",
-                  amount: 5000,
-                  created_at: "2026-11-20T00:00:00Z",
-                },
-              ],
-              liquidations: [],
-              reimbursements: [],
-            },
-          }),
-        };
-      }
-      if (url === "/api/serms/penalties/admin/strikes" && opts.method === "POST") {
-        return { ok: true, json: async () => ({ data: { id: 400 } }) };
-      }
       return { ok: true, json: async () => ({ data: {} }) };
     });
 
     const wrapper = mount(AdminPenaltiesView, mountOptions);
     await flushPromises();
 
-    await wrapper.find('[data-testid="open-manual-strike-btn"]').trigger("click");
-    expect(wrapper.find("#manual-user").text()).toContain("Maria ZeroStrike");
-    await wrapper.find("#manual-user").setValue("10");
-    await flushPromises();
+    expect(wrapper.find('[data-testid="open-manual-strike-btn"]').exists()).toBe(false);
 
-    expect(apiFetchMock).toHaveBeenCalledWith("/api/serms/penalties/admin/users/10/records");
-    expect(wrapper.find("#manual-record").text()).toContain("CA-2026-055");
+    const standingsTab = wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Employee Standings");
+    await standingsTab.trigger("click");
 
-    await wrapper.find("#manual-record").setValue("55");
-    await wrapper.find("#manual-reason").setValue("Repeated late liquidation submission");
-    await wrapper.find("form").trigger("submit");
-    await flushPromises();
+    expect(wrapper.text()).not.toContain("Issue Strike");
+    expect(wrapper.find('[data-testid="reset-user-10"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="reset-user-22"]').exists()).toBe(false);
 
-    expect(apiFetchMock).toHaveBeenCalledWith(
-      "/api/serms/penalties/admin/strikes",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          user_id: 10,
-          source_module: "cash_advance",
-          source_id: 55,
-          reason: "Repeated late liquidation submission",
-        }),
-      }),
-    );
+    const rows = wrapper.findAll("tbody tr");
+    expect(rows).toHaveLength(2);
+    const zeroStrikeActionsCell = rows[1].findAll("td").at(-1);
+    expect(zeroStrikeActionsCell.text().trim()).toBe("");
   });
 
   it("requires reason and waives an active strike from Strike History tab", async () => {

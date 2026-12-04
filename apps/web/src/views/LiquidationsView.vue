@@ -287,6 +287,7 @@ const { forwardOverpaymentToReimbursement } = useLiquidationForwarding(
   overpaymentAmount,
   receipts,
   defaultReceiptCategoryId,
+  () => existingLiquidation.value,
 );
 
 const currentUserId = computed(() =>

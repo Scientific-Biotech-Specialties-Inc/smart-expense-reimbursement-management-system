@@ -101,9 +101,33 @@ const roadmapSteps = computed(() => {
   ];
 });
 
-const showMustSignBadge = computed(() =>
-  Boolean(props.record && !props.record.acknowledged && !props.isAdmin),
+const isOwnSubmission = computed(() => {
+  const currentUserId = auth?.user?.id;
+  const ownerId =
+    props.record?.userId ??
+    props.record?.user_id ??
+    props.record?.requester?.id ??
+    props.record?.user?.id ??
+    props.record?.submitted_by;
+
+  return (
+    currentUserId !== null &&
+    currentUserId !== undefined &&
+    ownerId !== null &&
+    ownerId !== undefined &&
+    String(currentUserId) === String(ownerId)
+  );
+});
+
+const canSign = computed(() =>
+  Boolean(
+    props.record &&
+      !props.record.acknowledged &&
+      (!props.isAdmin || isOwnSubmission.value),
+  ),
 );
+
+const showMustSignBadge = computed(() => canSign.value);
 
 const signingDeadline = computed(() => {
   const r = props.record;
@@ -136,7 +160,7 @@ watch(
   () => {
     activeTab.value = "signatures";
     employeeSignature.value =
-      !props.isAdmin && auth?.user?.signature ? auth.user.signature : "";
+      canSign.value && auth?.user?.signature ? auth.user.signature : "";
     scrollToActive();
   },
   { immediate: true },
@@ -400,9 +424,9 @@ function handleAcknowledge() {
                   </div>
                 </div>
 
-                <!-- Case 2: Unacknowledged & Employee (can draw and submit signature) -->
+                <!-- Case 2: Unacknowledged & Signer (can draw and submit signature) -->
                 <div
-                  v-else-if="!isAdmin"
+                  v-else-if="canSign"
                   class="space-y-3 flex flex-col items-center"
                 >
                   <BaseSignaturePad
@@ -577,7 +601,7 @@ function handleAcknowledge() {
             Close
           </BaseButton>
           <BaseButton
-            v-if="!record.acknowledged && !isAdmin"
+            v-if="canSign"
             data-testid="acknowledge-payout-btn"
             variant="primary"
             :disabled="!employeeSignature || isSubmitting"

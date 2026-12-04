@@ -53,7 +53,7 @@ describe("ReimbursementsTable column sizing", () => {
     expect(cells[1].classes()).toContain("px-3");
   });
 
-  it("displays From TS source tag, ticket badge, and reference_no when linked to a TS ticket", () => {
+  it("does not render extra source or ticket chips in the report description cell", () => {
     const tsRows = [
       {
         id: 55,
@@ -68,12 +68,23 @@ describe("ReimbursementsTable column sizing", () => {
         dateSubmitted: "2026-11-21",
         displayStatus: "pending",
       },
+      {
+        id: 56,
+        source_system: "prs",
+        prs_activity_id: 1001,
+        reportDescription: "Client Product Demo",
+        category: "MEALS",
+        amount: 3450,
+        currency: "PHP",
+        dateSubmitted: "2026-12-02",
+        displayStatus: "pending",
+      },
     ];
 
     const wrapper = mount(ReimbursementsTable, {
       props: {
         rows: tsRows,
-        totalRows: 1,
+        totalRows: 2,
         columns,
         currentPage: 1,
       },
@@ -86,8 +97,12 @@ describe("ReimbursementsTable column sizing", () => {
       },
     });
 
-    expect(wrapper.text()).toContain("From TS");
-    expect(wrapper.text()).toContain("Ticket TKT-0042");
+    expect(wrapper.text()).toContain("Calibration travel claim");
+    expect(wrapper.text()).toContain("Client Product Demo");
+    expect(wrapper.text()).not.toContain("From TS");
+    expect(wrapper.text()).not.toContain("Ticket TKT-0042");
+    expect(wrapper.text()).not.toContain("From PRS");
+    expect(wrapper.text()).not.toContain("Activity #1001");
     expect(wrapper.text()).not.toContain("RMB-2026-00055");
   });
 

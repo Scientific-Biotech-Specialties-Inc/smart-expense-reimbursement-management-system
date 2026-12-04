@@ -47,4 +47,44 @@ describe("ReceiptDetailsModal — Action Button Sizing Guardrails", () => {
     const container = rejectBtn.element.parentElement;
     expect(container.classList.contains("justify-end")).toBe(true);
   });
+
+  it("renders VAT, discount fields, and review actions as read-only when parent reimbursement is needs_revision or revise", () => {
+    for (const status of ["needs_revision", "revise"]) {
+      const wrapper = mount(ReceiptDetailsModal, {
+        props: {
+          isOpen: true,
+          reimbursementStatus: status,
+          receipt: {
+            id: 100,
+            status: "pending",
+            vendor_name: "Jollibee Foods Corporation",
+            total_amount: 1850,
+            vat_classification: "vat",
+            discount_type: "none",
+            discount_amount: 0,
+            user_id: "user-2",
+          },
+        },
+        global: {
+          stubs: {
+            BaseReceiptDetailModal: {
+              template: `
+                <div>
+                  <slot name="vat-field" />
+                  <slot name="discount-type-field" />
+                  <slot name="discount-amount-field" />
+                  <slot name="actions" />
+                </div>
+              `,
+            },
+          },
+        },
+      });
+
+      expect(wrapper.findAll("select")).toHaveLength(0);
+      expect(wrapper.findAll("input")).toHaveLength(0);
+      expect(wrapper.findAll("button").find((b) => b.text().includes("Approve"))).toBeUndefined();
+      expect(wrapper.findAll("button").find((b) => b.text().includes("Reject"))).toBeUndefined();
+    }
+  });
 });

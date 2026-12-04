@@ -17,6 +17,7 @@ import { CheckCircle, XCircle } from "lucide-vue-next";
 const props = defineProps({
   isOpen: { type: Boolean, default: false },
   receipt: { type: Object, default: null },
+  reimbursementStatus: { type: String, default: "" },
   reviewerNotes: { type: String, default: "" },
   pendingDecisionAction: { type: String, default: null },
   isSubmitting: { type: Boolean, default: false },
@@ -42,7 +43,16 @@ const isOwnSubmission = computed(() => {
   const ownerId = props.receipt?.reimbursement_user_id ?? props.receipt?.user_id ?? props.receipt?.userId ?? props.receipt?.user?.id;
   return currentUserId != null && ownerId != null && String(currentUserId) === String(ownerId);
 });
-const isReviewableReceipt = computed(() => ["processing", "pending", "submitted"].includes(props.receipt?.status));
+const isParentReimbursementReviewable = computed(() => {
+  const status = String(props.reimbursementStatus || "").toLowerCase();
+  if (!status) return true;
+  return ["pending", "submitted", "review", "processing"].includes(status);
+});
+const isReviewableReceipt = computed(
+  () =>
+    isParentReimbursementReviewable.value &&
+    ["processing", "pending", "submitted"].includes(props.receipt?.status),
+);
 const canEditVatClassification = computed(() => auth.isAdmin && isReviewableReceipt.value && !isProcessing.value && !isOwnSubmission.value);
 const hasVatClassification = computed(() => !!selectedVatClassification.value);
 const isApproveDisabled = computed(() => isProcessing.value || props.isSubmitting || isOwnSubmission.value || !hasVatClassification.value);
