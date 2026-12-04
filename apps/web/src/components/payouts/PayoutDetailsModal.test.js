@@ -490,7 +490,7 @@ describe("PayoutDetailsModal", () => {
       expect(wrapper.findComponent(DaysLeftBadge).classes()).toContain("bg-red-50");
     });
 
-    it("renders Must Sign only (without countdown or PENALTY) for unacknowledged employee reimbursement", () => {
+    it("renders Must Sign and PENALTY countdown badge for unacknowledged employee reimbursement", () => {
       const wrapper = mountModal(
         {
           ...samplePayout,
@@ -502,10 +502,11 @@ describe("PayoutDetailsModal", () => {
       );
 
       expect(wrapper.find('[data-testid="payout-must-sign-badge"]').exists()).toBe(true);
-      expect(wrapper.findComponent(DaysLeftBadge).exists()).toBe(false);
+      expect(wrapper.findComponent(DaysLeftBadge).exists()).toBe(true);
+      expect(wrapper.findComponent(DaysLeftBadge).text()).toBe("PENALTY");
     });
 
-    it("renders countdown/PENALTY without Must Sign for admin on unacknowledged cash_advance, and neither on reimbursement", () => {
+    it("renders countdown/PENALTY without Must Sign for admin on unacknowledged cash_advance and reimbursement", () => {
       const adminCa = mountModal(
         {
           ...samplePayout,
@@ -531,7 +532,8 @@ describe("PayoutDetailsModal", () => {
       );
 
       expect(adminReimb.find('[data-testid="payout-must-sign-badge"]').exists()).toBe(false);
-      expect(adminReimb.findComponent(DaysLeftBadge).exists()).toBe(false);
+      expect(adminReimb.findComponent(DaysLeftBadge).exists()).toBe(true);
+      expect(adminReimb.findComponent(DaysLeftBadge).text()).toBe("PENALTY");
     });
 
     it("hides Must Sign and countdown/PENALTY once acknowledged, and omits countdown if grantedDate is missing", () => {

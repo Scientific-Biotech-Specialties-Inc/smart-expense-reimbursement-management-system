@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mount } from "@vue/test-utils";
 import ReimbursementDetailsModal from "./ReimbursementDetailsModal.vue";
+import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
 import SbsiReportPreviewModal from "@/components/base/SbsiReportPreviewModal.vue";
 import * as pdfGen from "@/utils/sbsiPdfGenerator";
 
@@ -838,6 +839,157 @@ describe("ReimbursementDetailsModal — Edit & Resubmit button for revised reimb
       expect(wrapper.find('[data-testid="reimbursement-must-sign-badge"]').exists()).toBe(false);
       expect(wrapper.find('[data-testid="open-payout-acknowledge-btn"]').exists()).toBe(false);
       expect(wrapper.find('[data-testid="modal-panel-signatures"]').exists()).toBe(false);
+    });
+  });
+
+  describe("header 3-day signing countdown / PENALTY badge", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-11-26T00:00:00Z"));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const mountModal = (viewingRecord) =>
+      mount(ReimbursementDetailsModal, {
+        props: { viewingRecord, modalLoading: false },
+        global: {
+          stubs: {
+            StatusBadge: { template: '<span data-testid="status-badge-stub" />' },
+            BaseReceiptImage: true,
+          },
+        },
+      });
+
+    it("renders Must Sign -> DaysLeftBadge -> StatusBadge across 3-day thresholds and PENALTY for unacknowledged granted reimbursement", async () => {
+      authState.isAdmin = false;
+      authState.user = { id: 10, name: "Juan Dela Cruz" };
+
+      const baseRecord = {
+        id: 210,
+        user_id: 10,
+        status: "granted",
+        amount: 1950,
+        receipts: [],
+        payout: {
+          payout_method: "Cash",
+          granted_by: "Finance Officer",
+          granted_at: "2026-11-26T00:00:00Z", // Day 0 -> 3 days left (green)
+          granter_signature: "data:image/png;base64,granterSig",
+          employee_signature: null,
+          acknowledged_at: null,
+        },
+      };
+
+      const wrapper = mountModal(baseRecord);
+
+      const mustSign = wrapper.find('[data-testid="reimbursement-must-sign-badge"]');
+      const daysLeft = wrapper.findComponent(DaysLeftBadge);
+      expect(mustSign.exists()).toBe(true);
+      expect(daysLeft.exists()).toBe(true);
+      expect(daysLeft.text()).toContain("3 days left");
+      expect(daysLeft.classes()).toContain("bg-emerald-50");
+
+      const html = wrapper.html();
+      const mustSignIdx = html.indexOf('data-testid="reimbursement-must-sign-badge"');
+      const daysLeftIdx = html.indexOf('data-testid="days-left-badge"');
+      const statusIdx = html.indexOf('data-testid="status-badge-stub"');
+      expect(daysLeftIdx).toBeGreaterThan(mustSignIdx);
+      expect(statusIdx).toBeGreaterThan(daysLeftIdx);
+
+      // Day 1 -> 2 days left (amber)
+      await wrapper.setProps({
+        viewingRecord: {
+          ...baseRecord,
+          payout: { ...baseRecord.payout, granted_at: "2026-11-25T00:00:00Z" },
+        },
+      });
+      expect(wrapper.findComponent(DaysLeftBadge).text()).toContain("2 days left");
+      expect(wrapper.findComponent(DaysLeftBadge).classes()).toContain("bg-amber-50");
+
+      // Day 2 -> 1 day left (red)
+      await wrapper.setProps({
+        viewingRecord: {
+          ...baseRecord,
+          payout: { ...baseRecord.payout, granted_at: "2026-11-24T00:00:00Z" },
+        },
+      });
+      expect(wrapper.findComponent(DaysLeftBadge).text()).toContain("1 day left");
+      expect(wrapper.findComponent(DaysLeftBadge).classes()).toContain("bg-red-50");
+
+      // Day 3 -> Due today (red)
+      await wrapper.setProps({
+        viewingRecord: {
+          ...baseRecord,
+          payout: { ...baseRecord.payout, granted_at: "2026-11-23T00:00:00Z" },
+        },
+      });
+      expect(wrapper.findComponent(DaysLeftBadge).text()).toContain("Due today");
+      expect(wrapper.findComponent(DaysLeftBadge).classes()).toContain("bg-red-50");
+
+      // Day 4+ -> PENALTY (red)
+      await wrapper.setProps({
+        viewingRecord: {
+          ...baseRecord,
+          payout: { ...baseRecord.payout, granted_at: "2026-11-21T00:00:00Z" },
+        },
+      });
+      expect(wrapper.findComponent(DaysLeftBadge).text()).toBe("PENALTY");
+      expect(wrapper.findComponent(DaysLeftBadge).classes()).toContain("bg-red-50");
+    });
+
+    it("renders PENALTY without Must Sign when an admin views another employee's overdue unsigned reimbursement", () => {
+      authState.isAdmin = true;
+      authState.user = { id: "admin-1", name: "Admin User" };
+
+      const wrapper = mountModal({
+        id: 211,
+        user_id: 10,
+        status: "granted",
+        amount: 1950,
+        receipts: [],
+        payout: {
+          payout_method: "Cash",
+          granted_at: "2026-11-20T00:00:00Z",
+          employee_signature: null,
+          acknowledged_at: null,
+        },
+      });
+
+      expect(wrapper.find('[data-testid="reimbursement-must-sign-badge"]').exists()).toBe(false);
+      expect(wrapper.findComponent(DaysLeftBadge).exists()).toBe(true);
+      expect(wrapper.findComponent(DaysLeftBadge).text()).toBe("PENALTY");
+    });
+
+    it("hides DaysLeftBadge once acknowledged or when reimbursement is not granted", () => {
+      authState.isAdmin = false;
+      authState.user = { id: 10, name: "Juan Dela Cruz" };
+
+      const acknowledged = mountModal({
+        id: 212,
+        user_id: 10,
+        status: "granted",
+        amount: 1950,
+        receipts: [],
+        payout: {
+          payout_method: "Cash",
+          granted_at: "2026-11-20T00:00:00Z",
+          employee_signature: "data:image/png;base64,empSig",
+          acknowledged_at: "2026-11-21T09:00:00Z",
+        },
+      });
+      expect(acknowledged.findComponent(DaysLeftBadge).exists()).toBe(false);
+
+      const pending = mountModal({
+        id: 213,
+        user_id: 10,
+        status: "pending",
+        amount: 1950,
+        receipts: [],
+      });
+      expect(pending.findComponent(DaysLeftBadge).exists()).toBe(false);
     });
   });
 });
