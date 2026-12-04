@@ -9,7 +9,6 @@ use App\Modules\Shared\Http\Controllers\InternalCmsController;
 use App\Modules\Shared\Http\Controllers\InternalPrsController;
 use App\Modules\Shared\Http\Controllers\InternalTsController;
 use App\Modules\Shared\Http\Controllers\ReportController;
-use App\Modules\Shared\Http\Controllers\TsController;
 
 Route::prefix('api')->group(function () {
     // Public: server RSA public key for client-side payload encryption (SDD §5).
@@ -57,9 +56,6 @@ Route::prefix('api')->group(function () {
         Route::post('/cms/vendors/suggest', [CmsController::class, 'suggestVendor']);
         Route::get('/cms/recurring-expenses', [CmsController::class, 'recurringExpenses']);
         Route::post('/cms/contract-requests', [CmsController::class, 'forwardContractRequest']);
-
-        // Ticketing System (TS) integration proxy
-        Route::get('/ts/tickets', [TsController::class, 'tickets']);
 
         // Multi-currency FX rates (PHP base)
         Route::get('/currencies/rates', [CurrencyRateController::class, 'index']);

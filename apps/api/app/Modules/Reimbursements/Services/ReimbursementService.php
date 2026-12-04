@@ -160,8 +160,6 @@ class ReimbursementService
                 'expense_category_id' => $expenseCategoryId,
                 'contract_id' => $validated['contract_id'] ?? null,
                 'client_name' => $validated['client_name'] ?? null,
-                'ticket_id' => $validated['ticket_id'] ?? null,
-                'ticket_number' => $validated['ticket_number'] ?? null,
                 'event_type' => $validated['event_type'] ?? null,
                 'amount' => $authoritativeAmount,
                 'date' => $validated['date'],
@@ -730,14 +728,6 @@ class ReimbursementService
 
             if (array_key_exists('client_name', $data)) {
                 $updatePayload['client_name'] = $data['client_name'];
-            }
-
-            if (array_key_exists('ticket_id', $data)) {
-                $updatePayload['ticket_id'] = $data['ticket_id'];
-            }
-
-            if (array_key_exists('ticket_number', $data)) {
-                $updatePayload['ticket_number'] = $data['ticket_number'];
             }
 
             // Reset revise → pending on re-submission (rejected terminal cannot be reset)
