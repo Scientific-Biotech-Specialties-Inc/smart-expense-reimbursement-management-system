@@ -18,6 +18,7 @@ vi.mock("@/utils/receiptUtils", () => ({
 }));
 
 import {
+  canForwardLiquidationOverpayment,
   canForwardToReimbursement,
   getForwardingBlockReason,
   mapReceiptToReimbursement,
@@ -142,5 +143,28 @@ describe("mapReceiptToReimbursement", () => {
 
     expect(mapped.eventType).toBe("");
     expect(mapped.subtotal).toBe("0.00");
+  });
+});
+
+describe("canForwardLiquidationOverpayment", () => {
+  it("blocks forwarding before submission, during revision, when rejected, or without overpayment", () => {
+    expect(canForwardLiquidationOverpayment(null, 500)).toBe(false);
+    expect(canForwardLiquidationOverpayment({ status: "revise" }, 500)).toBe(false);
+    expect(canForwardLiquidationOverpayment({ status: "rejected" }, 500)).toBe(false);
+    expect(canForwardLiquidationOverpayment({ status: "pending" }, 0)).toBe(false);
+    expect(canForwardLiquidationOverpayment({ status: "pending" }, -10)).toBe(false);
+  });
+
+  it("allows forwarding once the liquidation is submitted and has positive overpayment", () => {
+    for (const status of [
+      "pending",
+      "under-review",
+      "under_review",
+      "pending-under-review",
+      "approved",
+      "liquidated",
+    ]) {
+      expect(canForwardLiquidationOverpayment({ status }, 250)).toBe(true);
+    }
   });
 });

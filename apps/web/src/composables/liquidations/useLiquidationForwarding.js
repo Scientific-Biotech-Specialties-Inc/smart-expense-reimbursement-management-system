@@ -1,15 +1,26 @@
+import { toValue } from "vue";
 import { useRouter } from "vue-router";
+import { canForwardLiquidationOverpayment } from "@/utils/reimbursementForwarding";
 
 export function useLiquidationForwarding(
   selectedAdvance,
   overpaymentAmount,
   receipts,
-  defaultReceiptCategoryId
+  defaultReceiptCategoryId,
+  existingLiquidation = null,
 ) {
   const router = useRouter();
 
   function forwardOverpaymentToReimbursement() {
-    if (!selectedAdvance.value || overpaymentAmount.value <= 0) return;
+    if (
+      !selectedAdvance.value ||
+      !canForwardLiquidationOverpayment(
+        toValue(existingLiquidation),
+        overpaymentAmount.value,
+      )
+    ) {
+      return;
+    }
 
     const forwardedReceipts = receipts.value.map((receipt, index) => ({
       id: `LIQ-${selectedAdvance.value.id}-${index + 1}`,

@@ -34,6 +34,7 @@ import {
   resolveAdvanceBalance,
   isExpenseBelowBalance,
 } from "@/utils/liquidationPenalties";
+import { canForwardLiquidationOverpayment } from "@/utils/reimbursementForwarding";
 import { apiFetch } from "@/utils/apiFetch";
 import { getFileUrl } from "@/utils/fileUtils";
 import { validateTemplateData } from "@/utils/sbsiReportTemplateUtils";
@@ -380,6 +381,14 @@ const isFormDisabled = computed(() => {
 
   return false;
 });
+
+// Step 9 overpayment reimbursement unlocks only after the liquidation is submitted.
+const canFileOverpaymentReimbursement = computed(() =>
+  canForwardLiquidationOverpayment(
+    props.existingLiquidation,
+    props.overpaymentAmount,
+  ),
+);
 
 const currentStatusLabel = computed(() => {
   const status =
@@ -1102,16 +1111,22 @@ const normalizedViewReceipt = computed(() => {
               >.
             </p>
             <p class="mt-1 text-[11px] text-slate-400">
-              Shows as optional step 9 in the roadmap above. Click below to create
-              a reimbursement linked to this advance.
+              {{
+                canFileOverpaymentReimbursement
+                  ? "Shows as optional step 9 in the roadmap above. Click below to create a reimbursement linked to this advance."
+                  : "Submit this liquidation first to file a reimbursement for the excess amount."
+              }}
             </p>
           </div>
           <BaseButton
+            data-testid="file-overpayment-reimbursement-btn"
             variant="primary"
             class="min-h-[42px] w-full shrink-0 sm:w-fit"
             type="button"
-            :disabled="isFormDisabled"
-            @click="!isFormDisabled && $emit('forward-overpayment')"
+            :disabled="!canFileOverpaymentReimbursement"
+            @click="
+              canFileOverpaymentReimbursement && $emit('forward-overpayment')
+            "
           >
             <Upload class="w-4 h-4" />
             File Reimbursement
