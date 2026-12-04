@@ -113,6 +113,15 @@ const signingDeadline = computed(() => {
   return computeSigningDeadline(r.grantedDate);
 });
 
+const formattedReferenceNumber = computed(() => {
+  const raw =
+    props.record?.reference_no ||
+    props.record?.referenceNumber ||
+    props.record?.id ||
+    "";
+  return String(raw).replace(/^Ref\s*#\s*/i, "");
+});
+
 const noteText = computed(() =>
   String(
     props.record?.notes ||
@@ -162,8 +171,14 @@ function handleAcknowledge() {
         <!-- Sticky Header -->
         <div class="px-6 pt-7 pb-4 border-b border-slate-100 shrink-0">
           <div class="flex items-start justify-between gap-4 pr-6">
-            <div class="flex flex-col gap-y-4">
-              <div class="flex flex-wrap items-center gap-2 mb-1">
+            <div class="flex flex-col gap-y-2">
+              <p
+                data-testid="payout-ref-number"
+                class="text-[11px] text-slate-400 uppercase tracking-wide"
+              >
+                Payout Ref #{{ formattedReferenceNumber }}
+              </p>
+              <div class="flex flex-wrap items-center gap-2">
                 <span
                   data-testid="payout-type-badge"
                   class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide"

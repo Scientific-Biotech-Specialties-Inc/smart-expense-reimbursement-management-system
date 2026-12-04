@@ -32,7 +32,6 @@ class TsOutboundIntegrationTest extends TestCase
         parent::setUp();
 
         config([
-            'services.ts.api_url'                  => 'https://ts.test/api/ticket',
             'services.ts.reimbursement_status_url' => 'https://ts.test/api/ticket/internal/reimbursement-status',
             'services.ts.internal_secret'          => $this->tsSecret,
             'services.ts.timeout'                  => 10,
@@ -260,110 +259,18 @@ class TsOutboundIntegrationTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_ts_tickets_proxy_normalizes_and_batch_enriches_with_graceful_fallback(): void
+    public function test_ts_tickets_proxy_route_is_removed(): void
     {
-        $reimbOlderRejected = Reimbursement::create([
-            'user_id'           => $this->employee->id,
-            'description'       => 'Old rejected attempt',
-            'amount'            => 300.00,
-            'date'              => '2026-11-19',
-            'status'            => 'rejected',
-            'ticket_id'         => 101,
-            'ticket_number'     => 'TKT-0101',
-            'source_system'     => 'ts',
-            'submitted_by_name' => $this->employee->name,
-        ]);
+        $this->withHeaders(['Authorization' => 'Bearer ' . $this->employeeToken])
+            ->getJson('/api/ts/tickets')
+            ->assertNotFound();
 
-        $reimbLatest = Reimbursement::create([
-            'user_id'           => $this->employee->id,
-            'description'       => 'Latest active claim',
-            'amount'            => 450.00,
-            'date'              => '2026-11-21',
-            'status'            => 'approved',
-            'ticket_id'         => 101,
-            'ticket_number'     => 'TKT-0101',
-            'source_system'     => 'ts',
-            'submitted_by_name' => $this->employee->name,
-        ]);
-
-        // Unauthenticated call returns 401
-        $this->getJson('/api/ts/tickets')->assertUnauthorized();
-
-        Http::fake([
-            'https://ts.test/api/ticket/internal/tickets*' => Http::sequence()
-                ->push([
-                    'data' => [
-                        [
-                            'ticket_ID'      => 101,
-                            'ticket_number'  => 'TKT-0101',
-                            'title'          => 'Calibrate centrifuge',
-                            'status_name'    => 'Resolved',
-                            'priority'       => 'High',
-                            'assignee'       => [
-                                'name'       => 'Eng Dela Cruz',
-                                'email'      => 'engineer@sbsi.com',
-                                'department' => 'Engineering',
-                            ],
-                            'created_at'     => '2026-11-19T08:00:00Z',
-                            'updated_at'     => '2026-11-21T09:00:00Z',
-                        ],
-                        [
-                            'ticket_id'      => 102,
-                            'ticket_number'  => 'TKT-0102',
-                            'title'          => 'Replace sensor',
-                            'status'         => 'Pending Evaluation',
-                            'priority'       => 'Medium',
-                            'assignee_name'  => 'Eng Two',
-                            'assignee_email' => 'eng2@sbsi.com',
-                            'department'     => 'Engineering',
-                            'created_at'     => '2026-11-20T10:00:00Z',
-                            'updated_at'     => '2026-11-20T11:00:00Z',
-                        ],
-                    ],
-                ], 200)
-                ->pushStatus(503),
-        ]);
-
-        $res = $this->withHeaders(['Authorization' => 'Bearer ' . $this->employeeToken])
-            ->getJson('/api/ts/tickets?search=calib&status=Resolved&limit=50');
-
-        $res->assertOk()
-            ->assertJsonPath('available', true)
-            ->assertJsonCount(2, 'data')
-            ->assertJsonPath('data.0.ticket_id', 101)
-            ->assertJsonPath('data.0.ticket_number', 'TKT-0101')
-            ->assertJsonPath('data.0.status', 'Resolved')
-            ->assertJsonPath('data.0.assignee_name', 'Eng Dela Cruz')
-            ->assertJsonPath('data.0.reimbursement.reimbursement_id', $reimbLatest->id)
-            ->assertJsonPath('data.0.reimbursement.reference_no', $reimbLatest->reference_no)
-            ->assertJsonPath('data.0.reimbursement.status', 'approved')
-            ->assertJsonPath('data.0.reimbursement.reimbursement_status', 'approved')
-            ->assertJsonPath('data.0.reimbursement.amount', 450)
-            ->assertJsonPath('data.0.reimbursement.reimbursement_amount', 450)
-            ->assertJsonPath('data.1.ticket_id', 102)
-            ->assertJsonPath('data.1.reimbursement', null);
-
-        $this->assertNotSame($reimbOlderRejected->id, $res->json('data.0.reimbursement.reimbursement_id'));
-
-        Http::assertSent(function (HttpClientRequest $req) {
-            return str_starts_with($req->url(), 'https://ts.test/api/ticket/internal/tickets')
-                && $req->hasHeader('X-Internal-Token', $this->tsSecret)
-                && $req->hasHeader('X-Internal-Secret', $this->tsSecret)
-                && str_contains($req->url(), 'search=calib')
-                && str_contains($req->url(), 'status=Resolved')
-                && str_contains($req->url(), 'limit=50');
-        });
-
-        // Graceful fallback when TS returns 503
-        $offlineRes = $this->withHeaders(['Authorization' => 'Bearer ' . $this->employeeToken])
-            ->getJson('/api/ts/tickets');
-
-        $offlineRes->assertOk()
-            ->assertJsonPath('available', false)
-            ->assertJsonPath('data', []);
+        $this->withHeaders(['Authorization' => 'Bearer ' . $this->accountingToken])
+            ->getJson('/api/ts/tickets')
+            ->assertNotFound();
     }
 
-    public function test_manual_reimbursement_store_and_update_persist_ticket_id_and_ticket_number(): void
+    public function test_manual_reimbursement_store_and_update_prohibit_ticket_fields_while_preserving_existing_ts_link(): void
     {
         Storage::fake('supabase');
 
@@ -381,7 +288,8 @@ class TsOutboundIntegrationTest extends TestCase
             'status'              => 'processed',
         ]);
 
-        $createRes = $this->withHeaders([
+        // User-facing store must reject ticket_id and ticket_number
+        $this->withHeaders([
             'Authorization' => 'Bearer ' . $this->employeeToken,
             'Accept'        => 'application/json',
         ])->post('/api/reimbursements', [
@@ -394,30 +302,54 @@ class TsOutboundIntegrationTest extends TestCase
             'date'                => '2026-11-21',
             'report_file'         => UploadedFile::fake()->create('report.pdf', 100, 'application/pdf'),
             'receipt_ids'         => [$receipt->id],
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['ticket_id', 'ticket_number']);
+
+        // TS-originated claim on revise can be edited without ticket fields, preserving its TS link
+        $tsClaim = Reimbursement::create([
+            'user_id'              => $this->employee->id,
+            'description'          => 'Initial TS claim',
+            'expense_category_id'  => $cat->id,
+            'amount'               => 600.00,
+            'date'                 => '2026-11-21',
+            'status'               => 'revise',
+            'submitted_by_name'    => $this->employee->name,
+            'source_system'        => 'ts',
+            'source_submission_id' => '303',
+            'ticket_id'            => 303,
+            'ticket_number'        => 'TKT-0303',
+            'is_request'           => true,
         ]);
+        $tsClaim->receipts()->attach([$receipt->id]);
 
-        $createRes->assertCreated()
-            ->assertJsonPath('data.ticket_id', 303)
-            ->assertJsonPath('data.ticket_number', 'TKT-0303');
-
-        $reimbId = $createRes->json('data.id');
-
-        $updateRes = $this->withHeaders([
+        // Attempting to overwrite ticket_id / ticket_number via PATCH must fail with 422
+        $this->withHeaders([
             'Authorization' => 'Bearer ' . $this->employeeToken,
             'Accept'        => 'application/json',
-        ])->patchJson("/api/reimbursements/{$reimbId}", [
+        ])->patchJson("/api/reimbursements/{$tsClaim->id}", [
             'ticket_id'     => 304,
             'ticket_number' => 'TKT-0304',
-        ]);
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['ticket_id', 'ticket_number']);
 
-        $updateRes->assertOk()
-            ->assertJsonPath('data.ticket_id', 304)
-            ->assertJsonPath('data.ticket_number', 'TKT-0304');
+        // Normal revise resubmission succeeds and keeps TS ticket fields untouched
+        $this->withHeaders([
+            'Authorization' => 'Bearer ' . $this->employeeToken,
+            'Accept'        => 'application/json',
+        ])->patchJson("/api/reimbursements/{$tsClaim->id}", [
+            'description' => 'Updated TS claim rationale',
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'pending')
+            ->assertJsonPath('data.ticket_id', 303)
+            ->assertJsonPath('data.ticket_number', 'TKT-0303')
+            ->assertJsonPath('data.source_system', 'ts');
 
         $this->assertDatabaseHas('reimbursements', [
-            'id'            => $reimbId,
-            'ticket_id'     => 304,
-            'ticket_number' => 'TKT-0304',
+            'id'            => $tsClaim->id,
+            'ticket_id'     => 303,
+            'ticket_number' => 'TKT-0303',
+            'source_system' => 'ts',
+            'status'        => 'pending',
         ]);
     }
 }

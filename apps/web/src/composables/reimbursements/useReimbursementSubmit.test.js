@@ -253,7 +253,7 @@ describe("useReimbursementSubmit — userComment handling", () => {
     expect(JSON.parse(sentFormData.get("report_template_data"))).toEqual({ mode: "manual" });
   });
 
-  it("appends ticket_id and ticket_number to FormData on submit and update", async () => {
+  it("does not append ticket_id or ticket_number to FormData on submit or update", async () => {
     const { submitReimbursement, updateReimbursement } = useReimbursementSubmit(emit, router);
     const reportFile = new File(["dummy"], "report.pdf", { type: "application/pdf" });
 
@@ -266,8 +266,8 @@ describe("useReimbursementSubmit — userComment handling", () => {
     });
 
     const submitForm = submitMock.mock.calls[0][0];
-    expect(submitForm.get("ticket_id")).toBe("42");
-    expect(submitForm.get("ticket_number")).toBe("TKT-0042");
+    expect(submitForm.get("ticket_id")).toBeNull();
+    expect(submitForm.get("ticket_number")).toBeNull();
 
     await updateReimbursement(9, {
       receipts: [validReceipt],
@@ -278,7 +278,7 @@ describe("useReimbursementSubmit — userComment handling", () => {
     });
 
     const updateForm = updateRequestMock.mock.calls[0][1];
-    expect(updateForm.get("ticket_id")).toBe("43");
-    expect(updateForm.get("ticket_number")).toBe("TKT-0043");
+    expect(updateForm.get("ticket_id")).toBeNull();
+    expect(updateForm.get("ticket_number")).toBeNull();
   });
 });

@@ -88,7 +88,7 @@ describe("ReimbursementsTable column sizing", () => {
 
     expect(wrapper.text()).toContain("From TS");
     expect(wrapper.text()).toContain("Ticket TKT-0042");
-    expect(wrapper.text()).toContain("RMB-2026-00055");
+    expect(wrapper.text()).not.toContain("RMB-2026-00055");
   });
 
   it("shows action-required red dot on action button only when the current user has an action to perform", () => {

@@ -22,6 +22,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 > **Note for AI Subagents & Developers:** Always consult this file when you need chronological historical context, previous architectural pivots, or design rationale before modifying codebase features or documentation guides.
 
+## [Unreleased] - Dec 4, 2026
+
+### Changed
+- **TS Backend-Only Submission & SERMS Render-Only Ticket Reimbursements (`docs/SERMS.md`, `docs/TS_INTEGRATION_HANDOFF.md`, `apps/api`, `apps/web`, `docker-compose.yml`):**
+  - Updated `docs/SERMS.md` (§6.1, §6.6) and `docs/TS_INTEGRATION_HANDOFF.md` (including §6 TS-agent prompt) so TS ticket reimbursements are submitted exclusively by the ticket's assigned or delegated engineer via TS backend when ticket status is strictly `Resolved`, while SERMS renders TS-submitted claims read-only in `Reimbursement Requests`.
+  - Removed `GET /api/ts/tickets`, `TsController`, `TsClientService`, `TS_API_URL`, `Tickets (TS)` tab (`TsTicketsPanel.vue`), `<TsTicketSelect>` (`TsTicketSelect.vue`), `stores/ts.js`, and `?ticket_id=` manual form linking; locked `ticket_id`/`ticket_number` (`prohibited`, `422`) on user-facing `POST`/`PATCH /api/reimbursements`.
+
 ## [Unreleased] - Nov 23, 2026
 
 ### Added

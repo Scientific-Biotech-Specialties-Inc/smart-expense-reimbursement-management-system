@@ -75,6 +75,9 @@ describe("PayoutDetailsModal", () => {
       },
     });
 
+    const refEyebrow = wrapper.find('[data-testid="payout-ref-number"]');
+    expect(refEyebrow.exists()).toBe(true);
+    expect(refEyebrow.text()).toBe("Payout Ref #10");
     const typeBadge = wrapper.find('[data-testid="payout-type-badge"]');
     expect(typeBadge.exists()).toBe(true);
     expect(typeBadge.text()).toContain("Reimbursement");
@@ -111,6 +114,9 @@ describe("PayoutDetailsModal", () => {
       },
     });
 
+    const refEyebrow = wrapper.find('[data-testid="payout-ref-number"]');
+    expect(refEyebrow.exists()).toBe(true);
+    expect(refEyebrow.text()).toBe("Payout Ref #25");
     const typeBadge = wrapper.find('[data-testid="payout-type-badge"]');
     expect(typeBadge.exists()).toBe(true);
     expect(typeBadge.text()).toContain("Cash Advance");

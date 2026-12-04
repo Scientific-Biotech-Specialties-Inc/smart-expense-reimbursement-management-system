@@ -212,7 +212,6 @@ const tableMinWidth = computed(() =>
                 >{{ row.reportDescription }}</span>
                 <div
                   v-if="
-                    row.reference_no ||
                     row.source_system === 'ts' ||
                     row.ticket_id ||
                     row.ticket_number ||
@@ -221,12 +220,6 @@ const tableMinWidth = computed(() =>
                   "
                   class="mt-1 flex flex-wrap items-center gap-1.5"
                 >
-                  <span
-                    v-if="row.reference_no"
-                    class="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600"
-                  >
-                    {{ row.reference_no }}
-                  </span>
                   <span
                     v-if="row.source_system === 'ts' || row.ticket_id"
                     class="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700"

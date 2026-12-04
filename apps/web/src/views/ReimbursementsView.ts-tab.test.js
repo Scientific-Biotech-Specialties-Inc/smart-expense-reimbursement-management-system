@@ -30,16 +30,6 @@ vi.mock("@/stores/auth", () => ({
   useAuthStore: () => authState,
 }));
 
-vi.mock("@/stores/ts", () => ({
-  useTsStore: () => ({
-    tickets: [],
-    ticketsAvailable: true,
-    ticketsError: "",
-    loadingTickets: false,
-    fetchTickets: vi.fn().mockResolvedValue([]),
-  }),
-}));
-
 vi.mock("@/composables/useToast", () => ({
   useToast: () => ({ addToast: vi.fn() }),
 }));
@@ -48,7 +38,7 @@ vi.mock("@/composables/useNotificationDeepLink", () => ({
   useNotificationDeepLink: () => ({ checkDeepLink: vi.fn() }),
 }));
 
-describe("ReimbursementsView — TS Tickets Tab Visibility & Switching", () => {
+describe("ReimbursementsView — Render-Only TS Tabs Visibility", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -66,28 +56,21 @@ describe("ReimbursementsView — TS Tickets Tab Visibility & Switching", () => {
           GrantPayoutModal: true,
           DeleteConfirmModal: true,
           CmsRecurringExpensesPanel: { template: "<div data-testid='cms-panel-stub' />" },
-          TsTicketsPanel: { template: "<div data-testid='ts-panel-stub' />" },
         },
       },
     });
   }
 
-  it("shows Reimbursement Requests and Tickets (TS) tabs to non-admin users, hiding Recurring Expenses (CMS)", async () => {
+  it("hides Tickets (TS) and Recurring Expenses (CMS) tabs for non-admin users", async () => {
     authState.isAdmin = false;
     const wrapper = mountView();
     await flushPromises();
 
-    const tabs = wrapper.findAll('[role="tab"]');
-    const tabTexts = tabs.map((t) => t.text().trim());
-    expect(tabTexts).toEqual(["Reimbursement Requests", "Tickets (TS)"]);
-    expect(wrapper.find('[data-testid="ts-panel-stub"]').exists()).toBe(false);
-
-    const ticketsTab = tabs.find((t) => t.text().includes("Tickets (TS)"));
-    await ticketsTab.trigger("click");
-    expect(wrapper.find('[data-testid="ts-panel-stub"]').exists()).toBe(true);
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("Tickets (TS)");
   });
 
-  it("shows Recurring Expenses (CMS) tab for admins alongside Tickets (TS)", async () => {
+  it("shows only Reimbursement Requests and Recurring Expenses (CMS) tabs for admins", async () => {
     authState.isAdmin = true;
     const wrapper = mountView();
     await flushPromises();
@@ -96,8 +79,8 @@ describe("ReimbursementsView — TS Tickets Tab Visibility & Switching", () => {
     const tabTexts = tabs.map((t) => t.text().trim());
     expect(tabTexts).toEqual([
       "Reimbursement Requests",
-      "Tickets (TS)",
       "Recurring Expenses (CMS)",
     ]);
+    expect(wrapper.text()).not.toContain("Tickets (TS)");
   });
 });

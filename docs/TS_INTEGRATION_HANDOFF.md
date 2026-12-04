@@ -2,10 +2,10 @@
 
 **Project:** Smart Expense & Reimbursement Management System (SERMS) ↔ Ticketing System (TS)  
 **Client / Partner:** Science Biotech Specialties Inc. (SBSI)  
-**Date:** Nov 21, 2026  
-**Version:** 1.0.0  
+**Date:** Dec 4, 2026  
+**Version:** 1.1.0  
 **Status:** Active Handoff Specification  
-**Last reconciled:** Nov 21, 2026 (Locked SERMS ↔ TS integration contract & cross-team handoff)  
+**Last reconciled:** Dec 4, 2026 (Switched TS submissions to TS-backend-only for Resolved tickets & SERMS render-only UI)  
 **Canonical Spec:** [SERMS.md](SERMS.md) · **Related Docs:** [CHANGELOG.md](CHANGELOG.md) · [DOC_CHANGELOG.md](DOC_CHANGELOG.md) · [index.md](index.md)
 
 ---
@@ -16,22 +16,22 @@
 
 ## 1. Architecture Overview
 
-SBSI field engineers resolve service tickets in **TS** (`ticketing-gateway` + `ticket-service` + `frontend/web`) and submit ticket-linked expense reimbursements into **SERMS** (`serms-api` + `serms-worker`). Conversely, SERMS allows authenticated users to browse TS tickets, link reimbursements to tickets (`ticket_id`, `ticket_number`), and synchronize reimbursement lifecycle outcomes (`pending`, `approved`, `revise`, `rejected`, `granted`) back to TS via pull lookups or optional webhook pushes.
+SBSI field engineers resolve service tickets in **TS** (`ticketing-gateway` + `ticket-service` + `frontend/web`) and submit ticket-linked expense reimbursements **from TS via the TS backend** into **SERMS** (`serms-api` + `serms-worker`). Only the ticket's assigned or delegated engineer can initiate a reimbursement, and only when the ticket is in **`Resolved`** status. SERMS **only renders** TS-submitted claims inside **Reimbursement Requests** (with `From TS` and `Ticket #...` badges, no ticket-browsing tab or manual ticket picker in SERMS) and synchronizes reimbursement lifecycle outcomes (`pending`, `approved`, `revise`, `rejected`, `granted`) back to TS via pull lookups or optional webhook pushes.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Eng as Field Engineer (TS React UI)
+    participant Eng as Assigned / Delegated Engineer (TS React UI)
     participant TSGW as ticketing-gateway (Nginx :80)
     participant TSAPI as ticket-service (Laravel :8000)
     participant SERMS as SERMS API (serms-api :8000)
     participant Supa as Supabase S3 + ocr-pipeline
     participant Worker as SERMS Queue Worker
 
-    Note over Eng,TSAPI: Engineer opens TicketDetailModal / ProofCompletionModal on Pending Evaluation, Resolved, or Closed ticket
+    Note over Eng,TSAPI: Engineer opens TicketDetailModal / ProofCompletionModal on a Resolved ticket assigned/delegated to them
     Eng->>TSGW: POST /api/ticket/tickets/{ticketId}/reimbursements (multipart/form-data)
     TSGW->>TSAPI: Proxy /api/tickets/{ticketId}/reimbursements
-    TSAPI->>TSAPI: Verify TicketAccessService + status in [Pending Evaluation, Resolved, Closed]
+    TSAPI->>TSAPI: Verify assigned/delegated engineer + status === 'Resolved'
     TSAPI->>SERMS: POST /api/internal/ts/reimbursements (X-Internal-Secret)
     SERMS->>Supa: Store receipts (file_hash) + dispatch async DispatchReceiptToAiService
     SERMS-->>TSAPI: 201 Created { reimbursement_id, reference_no, status: "pending", message, data }
@@ -41,10 +41,6 @@ sequenceDiagram
     TSAPI->>SERMS: GET /api/internal/ts/reimbursements/by-ticket/{ticketId} (X-Internal-Secret)
     SERMS-->>TSAPI: 200 OK { reimbursement_id, reference_no, status, history, ... }
     Worker-->>TSAPI: Optional POST {TS_REIMBURSEMENT_STATUS_URL} (X-Internal-Token + X-Internal-Secret)
-
-    Note over SERMS,TSAPI: SERMS user views Tickets (TS) tab or links a ticket in Reimbursement Form
-    SERMS->>TSAPI: GET {TS_API_URL}/internal/tickets (X-Internal-Token + X-Internal-Secret)
-    TSAPI-->>SERMS: 200 OK { data: [...] }
 ```
 
 ### Verified TS & Infrastructure Baseline
@@ -68,8 +64,7 @@ sequenceDiagram
 | Direction | Middleware / Verifier | Headers Sent | Env Secret Source | Failure Status |
 |---|---|---|---|---|
 | **TS → SERMS** (`/api/internal/ts/*`) | SERMS `auth.internal` (`AuthenticateInternalService`) | `X-Internal-Secret: <secret>` | Checks `config('services.ts.internal_secret')` first for `/api/internal/ts*`, then `config('services.cms.internal_secret')` (and `TS_INTERNAL_SECRET` → `INTERNAL_SERVICE_SECRET` env fallbacks), via `hash_equals()` | `401 Unauthorized` |
-| **SERMS → TS** (`{TS_API_URL}/internal/tickets`, `{TS_REIMBURSEMENT_STATUS_URL}`) | TS `internal.token` (`VerifyInternalToken`) | **Both** `X-Internal-Token: <secret>` **and** `X-Internal-Secret: <secret>` | `TS_INTERNAL_SECRET ?: INTERNAL_SERVICE_SECRET` | `401 Unauthorized` |
-| **SERMS Browser → SERMS API** (`/api/serms/ts/tickets` → `/api/ts/tickets`) | SERMS `auth.external` (`AuthenticateWithExternalService`) | `Authorization: Bearer <JWT>` (or `access_token` cookie via `auth-proxy`) | `JWT_SECRET` / `AUTH_SERVICE_URL` | `401 Unauthorized` |
+| **SERMS → TS** (`{TS_REIMBURSEMENT_STATUS_URL}`) | TS `internal.token` (`VerifyInternalToken`) | **Both** `X-Internal-Token: <secret>` **and** `X-Internal-Secret: <secret>` | `TS_INTERNAL_SECRET ?: INTERNAL_SERVICE_SECRET` | `401 Unauthorized` |
 
 ---
 
@@ -222,69 +217,11 @@ sequenceDiagram
 
 ---
 
-### 2.4 Outbound: SERMS Pulls TS Ticket List
+### 2.4 SERMS Render-Only UI & Manual-Linking Lockdown
 
-1. **SERMS Browser → SERMS Backend:** `GET /api/ts/tickets?search=&status=&limit=100` (via Vite/proxy: `GET /api/serms/ts/tickets`)
-   - Middleware: `auth.external` (`401 Unauthorized` if unauthenticated; `403 Forbidden` if denied by auth policy).
-2. **SERMS Backend → TS (`TsClientService`):** `GET {TS_API_URL}/internal/tickets?search=&status=&limit=100`
-   - Headers sent by SERMS:
-     - `X-Internal-Token: <TS_INTERNAL_SECRET or INTERNAL_SERVICE_SECRET>`
-     - `X-Internal-Secret: <TS_INTERNAL_SECRET or INTERNAL_SERVICE_SECRET>`
-     - `Accept: application/json`
-
-#### Expected TS Response (`GET {TS_API_URL}/internal/tickets`)
-
-```json
-{
-  "data": [
-    {
-      "ticket_id": 108,
-      "ticket_number": "TKT-0108",
-      "title": "Analyzer Calibration — St. Luke's QC",
-      "status": "Resolved",
-      "priority": "High",
-      "assignee_name": "Juan Dela Cruz",
-      "assignee_email": "employee@example.com",
-      "department": "Operations",
-      "created_at": "2026-11-20T08:15:00Z",
-      "updated_at": "2026-11-21T10:30:00Z"
-    }
-  ]
-}
-```
-
-#### SERMS Enriched Response (`GET /api/ts/tickets`)
-
-SERMS batch-hydrates linked reimbursements in **one** `whereIn('ticket_id', ...)` query (zero N+1 queries) and returns graceful fallback if TS is offline:
-
-```json
-{
-  "available": true,
-  "data": [
-    {
-      "ticket_id": 108,
-      "ticket_number": "TKT-0108",
-      "title": "Analyzer Calibration — St. Luke's QC",
-      "status": "Resolved",
-      "priority": "High",
-      "assignee_name": "Juan Dela Cruz",
-      "assignee_email": "employee@example.com",
-      "department": "Operations",
-      "created_at": "2026-11-20T08:15:00Z",
-      "updated_at": "2026-11-21T10:30:00Z",
-      "reimbursement": {
-        "reimbursement_id": 42,
-        "reference_no": "RMB-2026-00042",
-        "status": "pending",
-        "amount": 1250,
-        "reimbursement_status": "pending",
-        "reimbursement_amount": 1250
-      }
-    }
-  ]
-}
-```
-When TS is unreachable or unconfigured, SERMS returns `200 OK` with `{ "available": false, "data": [], "error": "..." }` so the SERMS UI displays a non-blocking banner instead of crashing.
+- TS ticket reimbursements enter SERMS **only** via the backend S2S endpoint `POST /api/internal/ts/reimbursements`.
+- SERMS **renders** TS-submitted reimbursements in **Reimbursement Requests** (`ReimbursementsTable.vue` and `ReimbursementDetailsModal.vue`) with `From TS` and `Ticket <ticket_number>` badges, and supports filtering/searching by `ticket_number` and `ticket_id`.
+- SERMS does **not** expose a `Tickets (TS)` tab, a `GET /api/ts/tickets` proxy, or a manual TS ticket dropdown in its reimbursement create/edit forms; user-facing `POST /api/reimbursements` and `PATCH /api/reimbursements/{id}` reject `ticket_id` and `ticket_number` (`prohibited`, HTTP `422`), while preserving existing TS ticket metadata read-only during `revise` edits.
 
 ---
 
@@ -334,9 +271,9 @@ When a TS-linked reimbursement (`source_system === 'ts'` or `ticket_id` is non-e
 1. Confirm `client_max_body_size 30M;` remains enabled (accommodates multi-file <= 2MB receipts comfortably).
 2. Ensure `/api/ticket/*` proxies to `ticket-service` (`/api/*`) and forwards:
    - `Authorization`, `Cookie` (user session/JWT)
-   - `X-Internal-Token`, `X-Internal-Secret` (internal S2S calls when `TS_API_URL` routes via gateway)
+   - `X-Internal-Token`, `X-Internal-Secret` (internal S2S webhook calls to `ticket-service`)
    - Multipart `Content-Type` and `proxy_pass_request_body on`
-3. If `TS_API_URL` targets `ticketing-gateway` directly (e.g. `https://ticketing-gateway.../api/ticket`), confirm `/api/ticket/internal/*` is reachable by SERMS and strictly gated by `VerifyInternalToken` on `ticket-service` (never accessible without valid token).
+3. Confirm `/api/ticket/internal/reimbursements/status` (if webhook push is enabled) is reachable by SERMS and strictly gated by `VerifyInternalToken` on `ticket-service` (never accessible without valid token).
 
 ### 3.2 `services/ticket-service` Backend
 
@@ -376,12 +313,11 @@ When a TS-linked reimbursement (`source_system === 'ts'` or `ticket_id` is non-e
      - `POST /tickets/{ticketId}/reimbursements` → `TicketReimbursementController@store`
      - `GET /tickets/{ticketId}/reimbursement` → `TicketReimbursementController@show`
    - **Internal S2S Routes (`middleware('internal.token')`):**
-     - `GET /internal/tickets` → `InternalTicketController@index`
      - `POST /internal/reimbursements/status` → `InternalTicketController@updateReimbursementStatus`
 
 5. **Controller Rules (`TicketReimbursementController` & `InternalTicketController`):**
-   - **Access Check (`TicketAccessService`):** Verify the authenticated user is the assigned engineer (`tickets.assigned_to`) or a delegated engineer in `ticket_assignments` (and/or allowed supervisor/admin per TS policy). Return `403 Forbidden` otherwise.
-   - **Ticket Status Gate:** Load `tickets` joined with `ticket_statuses`. Require `status_name` in `['Pending Evaluation', 'Resolved', 'Closed']`. Return `422 Unprocessable Entity` if the ticket is `Open`, `In Progress`, or `Discarded`.
+   - **Access Check (Strict Assignee / Delegated Engineer Only):** Verify the authenticated user is the assigned engineer (`tickets.assigned_to`) or a delegated engineer in `ticket_assignments`. **Do not** allow admins, CS staff, or supervisors to submit reimbursements on another engineer's ticket. Return `403 Forbidden` otherwise.
+   - **Ticket Status Gate:** Load `tickets` joined with `ticket_statuses`. Require `status_name === 'Resolved'` (case-insensitive trimmed check). Return `422 Unprocessable Entity` if the ticket is `Open`, `In Progress`, `Pending Evaluation`, `Closed`, or `Discarded`.
    - **Cardinality Guard:** Check local `ticket_reimbursements` (or pull SERMS) — if an active non-rejected reimbursement exists, return it (`200 OK`) or reject duplicate form submit cleanly. Allow fresh submission if latest `status === 'rejected'`.
    - **Validation before Proxy (`422`):**
      - `amount`: required numeric `min:0.01`
@@ -396,16 +332,14 @@ When a TS-linked reimbursement (`source_system === 'ts'` or `ticket_id` is non-e
    - **Status Sync (`show` & `updateReimbursementStatus`):**
      - `show`: fetch latest from SERMS `GET /api/internal/ts/reimbursements/by-ticket/{ticketId}`, update local `ticket_reimbursements` cache, and return `200 OK` (or `404` if none).
      - `updateReimbursementStatus`: validate payload `{ ticket_id, reimbursement_id, reference_no, status, message, rejection_comment, updated_at }`, update `ticket_reimbursements`, and return `200 OK`.
-   - **Ticket Feed (`GET /internal/tickets`):**
-     - Query `tickets` joined with `ticket_statuses` and assignee (`employee-service` / local user cache) filtering optional `search`, `status`, and `limit` (default `100`, max `200`). Return `{ data: [ { ticket_id, ticket_number, title, status, priority, assignee_name, assignee_email, department, created_at, updated_at } ] }`.
 
 ### 3.3 `frontend/web` React UI (`TicketDetailModal.jsx` & `ProofCompletionModal.jsx`)
 
 1. **Visibility & Authorization Rule:**
    - Show the **"Submit Reimbursement"** button/drawer inside `TicketDetailModal.jsx` **only when**:
-     1. The logged-in user is the **assigned engineer** (`assigned_to`) or **delegated engineer** (`ticket_assignments`), AND
-     2. Ticket `status_name` is **`Pending Evaluation`**, **`Resolved`**, or **`Closed`**.
-   - In `ProofCompletionModal.jsx`: after submitting proof of completion (which moves a ticket into `Pending Evaluation` / `Resolved`), display an optional CTA **"Submit Expense Reimbursement"** that opens the reimbursement section/modal for that ticket.
+     1. The logged-in user is the **assigned engineer** (`assigned_to`) or **delegated engineer** (`ticket_assignments`) — never to admins/CS/managers on someone else's ticket, AND
+     2. Ticket `status_name` is strictly **`Resolved`**.
+   - In `ProofCompletionModal.jsx`: only if submitting proof of completion transitions the ticket directly into **`Resolved`** for that assigned/delegated engineer, display an optional CTA **"Submit Expense Reimbursement"** that opens the reimbursement section/modal for that ticket.
 2. **Form Fields & Client Validation:**
    - `amount` (numeric > 0, PHP)
    - `expense_category` (select: `Meals`, `Travel`, `Supplies`, `Accommodation`, `Transportation`, `Others`)
@@ -436,7 +370,6 @@ When a TS-linked reimbursement (`source_system === 'ts'` or `ticket_id` is non-e
 | `INTERNAL_SERVICE_SECRET` | SERMS & TS | `secret` *(local test only!)* | `<32+ byte secretRef from internalEncryptionKey>` |
 | `INTERNAL_TOKEN` | TS | `secret` *(local test only!)* | `<same 32+ byte secretRef>` (already wired in `ticketing.bicep`) |
 | `TS_INTERNAL_SECRET` | SERMS | *(optional; falls back to `INTERNAL_SERVICE_SECRET`)* | Set only if TS rotates `INTERNAL_TOKEN` separately |
-| `TS_API_URL` | SERMS | `https://<tunnel>.trycloudflare.com/api/ticketing/ticket` (via `:5173` auth proxy) or `http://host.docker.internal:8090/api/ticket` | `http://ticket-service/api` (same ACA env) or `https://<ticketing-gateway-fqdn>/api/ticket` |
 | `TS_REIMBURSEMENT_STATUS_URL` | SERMS | `https://<tunnel>.trycloudflare.com/api/ticketing/ticket/internal/reimbursements/status` *(optional)* | `http://ticket-service/api/internal/reimbursements/status` *(optional)* |
 | `TS_SERVICE_TIMEOUT` | SERMS | `10` | `10` |
 | `SERMS_API_URL` | TS | `http://host.docker.internal:8000` or `https://<serms-tunnel>.devtunnels.ms` | `http://serms-api` (same ACA env) or `https://<serms-api-fqdn>` |
@@ -447,7 +380,6 @@ When a TS-linked reimbursement (`source_system === 'ts'` or `ticket_id` is non-e
    - Set:
      ```dotenv
      INTERNAL_SERVICE_SECRET=secret
-     TS_API_URL=https://<ts-tunnel>.trycloudflare.com/api/ticketing/ticket
      TS_REIMBURSEMENT_STATUS_URL=https://<ts-tunnel>.trycloudflare.com/api/ticketing/ticket/internal/reimbursements/status
      TS_SERVICE_TIMEOUT=10
      ```
@@ -460,14 +392,14 @@ When a TS-linked reimbursement (`source_system === 'ts'` or `ticket_id` is non-e
      INTERNAL_SERVICE_SECRET=secret
      SERMS_API_URL=http://host.docker.internal:8000
      ```
-   - Forward port `8000` (SERMS `serms_api`) to TS and port `80` / `8090` (`ticketing-gateway`) to SERMS.
+   - Forward port `8000` (SERMS `serms_api`) to TS and (if using webhook pushes) port `80` / `8090` (`ticketing-gateway`) to SERMS.
 
 ### 4.3 Azure Container Apps Production Deployment (`capstone-azure-infra`)
 
 Reference files in `capstone-azure-infra`:
 - `infra/modules/ticketing.bicep`: already injects `INTERNAL_TOKEN` and `INTERNAL_SERVICE_SECRET` from `internalToken` (`internalEncryptionKey` in `apps.bicep`) across `ticket-service` and all 9 microservices, and `INTERNAL_TOKEN` on `ticketing-gateway`. Add `SERMS_API_URL` to `ticket-service` (e.g. `http://serms-api` when `deploySerms == true` in the same ACA Managed Environment, or the external HTTPS FQDN `https://<serms-api-fqdn>` in cross-subscription Mode 1).
-- `infra/modules/serms.bicep`: add secret `{ name: 'internal-service-secret', value: internalServiceSecret }` (sourced from `internalEncryptionKey` in `apps.bicep`) and inject `INTERNAL_SERVICE_SECRET`, `TS_API_URL`, `TS_REIMBURSEMENT_STATUS_URL`, and `TS_SERVICE_TIMEOUT=10` on **both** `serms-api` and `serms-worker` (`serms-worker` requires these for `UpdateTsReimbursementStatusJob`).
-- If TS runs on a separate student subscription (Mode 1 external), point `TS_API_URL` to `https://<ticketingGatewayFqdn>/api/ticket` (TLS over ACA external ingress).
+- `infra/modules/serms.bicep`: add secret `{ name: 'internal-service-secret', value: internalServiceSecret }` (sourced from `internalEncryptionKey` in `apps.bicep`) and inject `INTERNAL_SERVICE_SECRET`, `TS_REIMBURSEMENT_STATUS_URL`, and `TS_SERVICE_TIMEOUT=10` on **both** `serms-api` and `serms-worker` (`serms-worker` requires these for `UpdateTsReimbursementStatusJob`).
+- If TS runs on a separate student subscription (Mode 1 external), point `TS_REIMBURSEMENT_STATUS_URL` to `https://<ticketingGatewayFqdn>/api/ticket/internal/reimbursements/status` (TLS over ACA external ingress).
 
 ---
 
@@ -532,22 +464,7 @@ SECRET="secret"
      -H "Accept: application/json"
    ```
 
-5. **Verify TS Internal Ticket Feed (called by SERMS `TsClientService`):**
-   ```bash
-   curl -i "$TS_BASE/internal/tickets?limit=20" \
-     -H "X-Internal-Token: $SECRET" \
-     -H "X-Internal-Secret: $SECRET" \
-     -H "Accept: application/json"
-   ```
-
-6. **Verify SERMS User-Facing Proxy (`GET /api/ts/tickets`):**
-   ```bash
-   curl -i "$SERMS_BASE/api/ts/tickets?limit=20" \
-     -H "Authorization: Bearer <USER_JWT>" \
-     -H "Accept: application/json"
-   ```
-
-7. **Simulate Optional Webhook Push to TS (`POST {TS_REIMBURSEMENT_STATUS_URL}`):**
+5. **Simulate Optional Webhook Push to TS (`POST {TS_REIMBURSEMENT_STATUS_URL}`):**
    ```bash
    curl -i -X POST "$TS_BASE/internal/reimbursements/status" \
      -H "X-Internal-Token: $SECRET" \
@@ -573,18 +490,18 @@ SECRET="secret"
 Send the prompt below directly to the TS team or paste it into the TS repository's AI coding agent session:
 
 ````markdown
-Implement the Ticketing System (TS) side of the bi-directional TS ↔ SERMS Reimbursement Integration in `Scientific-Biotech-Specialties-Inc/ticketing` (branch `main`).
+Implement (or update) the Ticketing System (TS) side of the TS ↔ SERMS Reimbursement Integration in `Scientific-Biotech-Specialties-Inc/ticketing` (branch `main`).
 
 ### Verified Repository Context
 - Architecture: Laravel microservices behind `ticketing-gateway` (`nginx.gateway.conf.template`, `client_max_body_size 30M`, proxying `/api/ticket/*` → `ticket-service/api/*`) + React (`frontend/web`).
 - `services/ticket-service/routes/api.php` already defines `internal.token` (`App\Http\Middleware\VerifyInternalToken`) checking `X-Internal-Token` against `INTERNAL_TOKEN`.
 - Azure deployment (`capstone-azure-infra/infra/modules/ticketing.bicep`) sets both `INTERNAL_TOKEN` and `INTERNAL_SERVICE_SECRET` on TS microservices from the same shared secret.
 - `tickets` table uses `ticket_ID` (PK), `ticket_number` (`TKT-0001`), `title`, `assigned_to`, `ticket_status_ID` → `ticket_statuses.status_name` (`Pending Evaluation`, `Resolved`, `Closed`, `In Progress`, `Open`, `Discarded`).
-- `TicketAccessService` checks ticket assignee, delegated `ticket_assignments`, and CS/admin/manager.
+- `TicketAccessService` / ticket assignment tables track `assigned_to` and delegated `ticket_assignments`.
 - React modals: `frontend/web/src/components/employee/TicketDetailModal.jsx` and `ProofCompletionModal.jsx`.
 
 ### Locked SERMS Contract (Already Implemented on SERMS)
-1. **Submit Reimbursement (TS → SERMS):**
+1. **Submit Reimbursement (TS → SERMS, Backend-Only):**
    - `POST {SERMS_API_URL}/api/internal/ts/reimbursements`
    - Headers: `X-Internal-Secret: <INTERNAL_SERVICE_SECRET>`, `Accept: application/json`, `Content-Type: multipart/form-data`
    - Fields: `ticket_id`, `ticket_number`, `employee_email`, `employee_name`, optional `employee_id` (max `64`), `department`, `amount` (>= 0.01), `expense_category` (ID or name, e.g. `Meals`, `Travel`, `Supplies`, `Accommodation`, `Transportation`, `Others`), `description` (or `purpose`, required, **max `255` chars**), `expense_date` (`YYYY-MM-DD`), `receipts[]` (1+ JPEG/JPG/PNG/PDF files, <= 2MB each).
@@ -593,11 +510,9 @@ Implement the Ticketing System (TS) side of the bi-directional TS ↔ SERMS Reim
    - `GET {SERMS_API_URL}/api/internal/ts/reimbursements/by-ticket/{ticketId}`
    - Header: `X-Internal-Secret: <INTERNAL_SERVICE_SECRET>`
    - Returns `200 OK` `{ reimbursement_id, reference_no, status, message, ticket_id, ticket_number, amount (float), rejection_comment, approved_at, updated_at, history }` (where `history` contains `AuditLogService` `audit_trail` entries `{ id, domain, domain_label, action_type, label, tone, actor_name, actor_role, ip_address, comment, changes, created_at }` and `message` uses standard status phrasing such as `"Reimbursement request has been approved."`) or `404` `{ "message": "No reimbursement found for the specified ticket." }` if none exists.
-3. **Pull Tickets List (SERMS → TS):**
-   - SERMS calls `GET {TS_API_URL}/internal/tickets?search=&status=&limit=100` sending **both** `X-Internal-Token` and `X-Internal-Secret`.
-   - Return `200 OK` `{ data: [{ ticket_id, ticket_number, title, status, priority, assignee_name, assignee_email, department, created_at, updated_at }] }`.
-4. **Optional Webhook Push (SERMS → TS):**
+3. **Optional Webhook Push (SERMS → TS):**
    - When SERMS approves, returns for revision (`revise`), terminally rejects (`rejected`), or grants a TS claim, SERMS posts `{ ticket_id, ticket_number, reimbursement_id, reference_no, status, message, rejection_comment, updated_at }` to `TS_REIMBURSEMENT_STATUS_URL` with both `X-Internal-Token` and `X-Internal-Secret`.
+   - Note: SERMS does **not** pull `/internal/tickets` and does **not** allow creating/linking TS reimbursements from the SERMS UI — SERMS only renders TS-submitted claims.
 
 ### Required Changes in TS
 1. **Gateway & Middleware:**
@@ -608,16 +523,15 @@ Implement the Ticketing System (TS) side of the bi-directional TS ↔ SERMS Reim
    - Create `ticket_reimbursements` migration tracking `ticket_ID`, `ticket_number`, `reimbursement_id`, `reference_no`, `status`, `amount`, `expense_category`, `description`, `expense_date`, `message`, `rejection_comment`, `submitted_by_user_id`, `synced_at`.
 3. **API Routes & Controllers (`services/ticket-service`):**
    - User-authenticated routes:
-     - `POST /tickets/{ticketId}/reimbursements`: check `TicketAccessService` (`403` if user is not assigned/delegated engineer), enforce ticket status in `['Pending Evaluation', 'Resolved', 'Closed']` (`422` otherwise), validate fields + `receipts[]` (JPEG/PNG/PDF <= 2MB), block duplicate active submission unless latest status is `'rejected'`, forward `multipart/form-data` to SERMS with `try-catch` logging/error propagation, persist returned `reimbursement_id`, `reference_no`, `status`, `message`, and return JSON to UI.
+     - `POST /tickets/{ticketId}/reimbursements`: strictly authorize **only** the ticket's assigned engineer (`assigned_to`) or delegated engineer (`ticket_assignments`) — return `403` for everyone else including admins/CS/managers; enforce ticket `status_name === 'Resolved'` (`422` for `Open`, `In Progress`, `Pending Evaluation`, `Closed`, `Discarded`); validate fields + `receipts[]` (JPEG/PNG/PDF <= 2MB); block duplicate active submission unless latest status is `'rejected'`; forward `multipart/form-data` to SERMS with `try-catch` logging/error propagation; persist returned `reimbursement_id`, `reference_no`, `status`, `message`; and return JSON to UI.
      - `GET /tickets/{ticketId}/reimbursement`: check `TicketAccessService`, pull latest from SERMS `/api/internal/ts/reimbursements/by-ticket/{ticketId}` (updating local cache), return `200` or `404`.
-   - `internal.token` routes:
-     - `GET /internal/tickets`: return normalized ticket list (`search`, `status`, `limit`) for SERMS.
+   - `internal.token` route:
      - `POST /internal/reimbursements/status`: receive SERMS webhook updates and update `ticket_reimbursements`.
 4. **React Frontend (`frontend/web`):**
-   - In `TicketDetailModal.jsx` (and quick-link in `ProofCompletionModal.jsx` after completion), show a **"Submit Reimbursement"** button/section **only** to the assigned or delegated engineer when ticket status is `Pending Evaluation`, `Resolved`, or `Closed`.
+   - In `TicketDetailModal.jsx` (and quick-link in `ProofCompletionModal.jsx` only when completion moves the ticket into `Resolved`), show the **"Submit Reimbursement"** button/section **only** to the assigned or delegated engineer when ticket status is strictly **`Resolved`** (never on `Pending Evaluation` or `Closed`, and never for admins/other users).
    - Form fields: `amount`, `expense_category`, `description` (purpose), `expense_date`, and multi-file `receipts[]` (JPEG/PNG/PDF, <= 2MB each with client-side validation).
-   - Display linked `reimbursement_id`, `reference_no` (`RMB-YYYY-00000`), accessible non-color-only `status` badge, `message`, `rejection_comment` (if any), and a **Refresh Status** button. Allow resubmitting only when `status === 'rejected'`. Format human-readable dates in Medium Date Format (e.g. `Nov 21, 2026`).
+   - Display linked `reimbursement_id`, `reference_no` (`RMB-YYYY-00000`), accessible non-color-only `status` badge, `message`, `rejection_comment` (if any), and a **Refresh Status** button. Allow resubmitting only when `status === 'rejected'` and the ticket remains `Resolved`. Format human-readable dates in Medium Date Format (e.g. `Nov 21, 2026`).
 5. **Security & Testing:**
    - For local/port-forwarded testing, `INTERNAL_SERVICE_SECRET=secret` / `INTERNAL_TOKEN=secret` may be used temporarily, **never** in production (production MUST rotate to a strong 32+ byte secret).
-   - Add automated backend tests (feature tests covering 401, 403, 422 status gate, multipart proxy, idempotent 200 retry, resubmit after `rejected`, `/internal/tickets`, webhook) and frontend tests, and verify all tests + build pass.
+   - Add automated backend tests (feature tests covering 401, 403 non-assignee/admin rejection, 422 non-Resolved status gate including `Pending Evaluation` and `Closed`, multipart proxy, idempotent 200 retry, resubmit after `rejected`, webhook) and frontend tests, and verify all tests + build pass.
 ````

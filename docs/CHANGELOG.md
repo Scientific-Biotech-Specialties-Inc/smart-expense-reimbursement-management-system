@@ -6,6 +6,14 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
 
 ---
 
+## [Unreleased] - Dec 4, 2026
+
+### Changed
+- **TS Backend-Only Submission & SERMS Render-Only Ticket Reimbursements (`docs/SERMS.md`, `docs/TS_INTEGRATION_HANDOFF.md`, `apps/api`, `apps/web`, `docker-compose.yml`):**
+  - **Canonical & Handoff Specs (`docs/SERMS.md`, `docs/TS_INTEGRATION_HANDOFF.md`):** Restricted TS-side reimbursement submission strictly to `Resolved` tickets (removing `Pending Evaluation` and `Closed`) initiated by the ticket's assigned or delegated engineer via TS backend (`POST /api/internal/ts/reimbursements`), and removed the SERMS ticket-pull contract (`GET /api/ts/tickets` / `GET /internal/tickets`) and SERMS UI creation/linking flows.
+  - **Backend (`apps/api`, `docker-compose.yml`):** Removed `GET /api/ts/tickets`, `TsController`, `TsClientService`, and `TS_API_URL` config/env references while preserving `InternalTsController`, `TsReimbursementImportService`, `UpdateTsReimbursementStatusJob`, and `TS_REIMBURSEMENT_STATUS_URL`; marked `ticket_id` and `ticket_number` as `prohibited` (`422`) in `StoreReimbursementRequest` and `UpdateReimbursementRequest` and stopped writing them in `ReimbursementService` so existing TS links remain read-only on `revise` edits; updated `TsOutboundIntegrationTest.php`.
+  - **Frontend (`apps/web`):** Removed the `Tickets (TS)` tab (`TsTicketsPanel.vue`) from `ReimbursementsView.vue`, removed `<TsTicketSelect>` (`TsTicketSelect.vue`) from `MetaAndAttachments.vue`, removed `?ticket_id=`/`?ticket_number=` query prefill and submission fields from `ReimbursementFormView.vue` and `useReimbursementSubmit.js` (keeping a read-only linked ticket banner in edit/revise mode), removed unused `stores/ts.js`, and kept `From TS` / `Ticket` rendering and filtering intact in `ReimbursementsTable.vue`, `ReimbursementDetailsModal.vue`, and `useReimbursementFilters.js`.
+
 ## [Unreleased] - Nov 26, 2026
 
 ### Changed
