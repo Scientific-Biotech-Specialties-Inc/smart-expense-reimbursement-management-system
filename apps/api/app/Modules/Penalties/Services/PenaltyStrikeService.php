@@ -4,7 +4,6 @@ namespace App\Modules\Penalties\Services;
 
 use App\Modules\AuditLogs\Services\AuditLogService;
 use App\Modules\CashAdvances\Models\CashAdvance;
-use App\Modules\Liquidations\Models\Liquidation;
 use App\Modules\Liquidations\Models\PenaltyRecord;
 use App\Modules\Notifications\Services\NotificationService;
 use App\Modules\Penalties\Exceptions\PenaltyHoldException;
@@ -581,19 +580,6 @@ class PenaltyStrikeService
             ];
         })->values()->all();
 
-        $employees = User::query()
-            ->select(['id', 'name', 'email', 'department'])
-            ->orderBy('name')
-            ->get()
-            ->map(fn (User $emp) => [
-                'id' => (int) $emp->id,
-                'name' => $emp->name,
-                'email' => $emp->email,
-                'department' => $emp->department,
-            ])
-            ->values()
-            ->all();
-
         return [
             'kpis' => [
                 'penalized_count' => $penalizedCount,
@@ -603,7 +589,6 @@ class PenaltyStrikeService
             ],
             'pending_appeals' => $pendingAppealsPayload,
             'standings' => $standings,
-            'employees' => $employees,
         ];
     }
 
@@ -774,69 +759,6 @@ class PenaltyStrikeService
     }
 
     /**
-     * Issue a manual compliance strike against a user's record.
-     */
-    public function issueManualStrike(User $admin, int $userId, string $sourceModule, int $sourceId, string $reason): PenaltyStrike
-    {
-        $targetUser = User::findOrFail($userId);
-        $sourceReference = $this->resolveAndValidateSourceReference($userId, $sourceModule, $sourceId);
-
-        return DB::transaction(function () use ($admin, $targetUser, $sourceModule, $sourceId, $sourceReference, $reason) {
-            $cycle = $this->getCurrentCycle((int) $targetUser->id);
-
-            $exists = PenaltyStrike::where('user_id', $targetUser->id)
-                ->where('cycle_number', $cycle)
-                ->where('source_module', $sourceModule)
-                ->where('source_id', $sourceId)
-                ->where('trigger_type', 'manual_admin')
-                ->exists();
-
-            if ($exists) {
-                throw new ConflictHttpException('A manual strike for this record already exists in the current cycle.');
-            }
-
-            $strike = PenaltyStrike::create([
-                'user_id' => $targetUser->id,
-                'cycle_number' => $cycle,
-                'source_module' => $sourceModule,
-                'source_id' => $sourceId,
-                'source_reference' => $sourceReference,
-                'trigger_type' => 'manual_admin',
-                'reason' => trim($reason),
-                'status' => 'active',
-                'issued_by_id' => $admin->id,
-                'issued_by_name' => $admin->name,
-            ]);
-
-            AuditLogService::log(
-                actorId: (int) $admin->id,
-                actorRole: $admin->role ?? 'admin',
-                actionType: 'PENALTY_STRIKE_ISSUED',
-                entityType: 'penalty_strike',
-                entityId: (int) $strike->id,
-                beforeState: null,
-                afterState: $strike->toArray()
-            );
-
-            $this->safeNotify(function () use ($targetUser, $strike, $admin) {
-                $activeCount = PenaltyStrike::where('user_id', $targetUser->id)->where('status', 'active')->count();
-                NotificationService::notifyUser(
-                    userId: (int) $targetUser->id,
-                    type: 'penalty_strike_issued',
-                    module: 'Penalties',
-                    title: "Compliance Strike Issued ({$activeCount}/3)",
-                    message: "{$admin->name} issued a compliance strike on {$strike->source_reference}: \"{$strike->reason}\"",
-                    recordLink: '/penalties',
-                    recordType: 'penalty_strike',
-                    recordId: (int) $strike->id
-                );
-            });
-
-            return $strike->load('user:id,auth_id,name,email,department');
-        });
-    }
-
-    /**
      * Waive an active strike with mandatory reason.
      */
     public function waiveStrike(User $admin, int $strikeId, string $reason): PenaltyStrike
@@ -969,65 +891,6 @@ class PenaltyStrikeService
         });
     }
 
-    /**
-     * Fetch recent Cash Advances, Liquidations, and Reimbursements for a user (Admin Manual Strike picker).
-     */
-    public function getUserRecordsForPicker(int $userId): array
-    {
-        User::findOrFail($userId);
-
-        $cashAdvances = CashAdvance::where('user_id', $userId)
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->limit(50)
-            ->get()
-            ->map(fn (CashAdvance $ca) => [
-                'id' => (int) $ca->id,
-                'reference_no' => $ca->reference_no,
-                'status' => $ca->status,
-                'amount' => (float) $ca->amount,
-                'created_at' => $ca->created_at?->toIso8601String(),
-            ])
-            ->values()
-            ->all();
-
-        $liquidations = Liquidation::where('user_id', $userId)
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->limit(50)
-            ->get()
-            ->map(fn (Liquidation $liq) => [
-                'id' => (int) $liq->id,
-                'reference_no' => 'LIQ-' . str_pad((string) $liq->id, 3, '0', STR_PAD_LEFT),
-                'status' => $liq->status,
-                'total_expense_amount' => (float) $liq->total_expense_amount,
-                'created_at' => $liq->created_at?->toIso8601String(),
-            ])
-            ->values()
-            ->all();
-
-        $reimbursements = Reimbursement::where('user_id', $userId)
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->limit(50)
-            ->get()
-            ->map(fn (Reimbursement $rmb) => [
-                'id' => (int) $rmb->id,
-                'reference_no' => $rmb->reference_no,
-                'status' => $rmb->status,
-                'amount' => (float) $rmb->amount,
-                'created_at' => $rmb->created_at?->toIso8601String(),
-            ])
-            ->values()
-            ->all();
-
-        return [
-            'cash_advances' => $cashAdvances,
-            'liquidations' => $liquidations,
-            'reimbursements' => $reimbursements,
-        ];
-    }
-
     private function recordAutomaticStrike(
         int $userId,
         int $cycle,
@@ -1078,38 +941,6 @@ class PenaltyStrikeService
 
             return $strike;
         });
-    }
-
-    private function resolveAndValidateSourceReference(int $userId, string $sourceModule, int $sourceId): string
-    {
-        if ($sourceModule === 'cash_advance') {
-            $record = CashAdvance::find($sourceId);
-            if (!$record || (int) $record->user_id !== $userId) {
-                throw ValidationException::withMessages([
-                    'source_id' => ['Selected cash advance does not exist or does not belong to this employee.'],
-                ]);
-            }
-            return $record->reference_no;
-        }
-
-        if ($sourceModule === 'liquidation') {
-            $record = Liquidation::find($sourceId);
-            if (!$record || (int) $record->user_id !== $userId) {
-                throw ValidationException::withMessages([
-                    'source_id' => ['Selected liquidation does not exist or does not belong to this employee.'],
-                ]);
-            }
-            return 'LIQ-' . str_pad((string) $record->id, 3, '0', STR_PAD_LEFT);
-        }
-
-        $record = Reimbursement::find($sourceId);
-        if (!$record || (int) $record->user_id !== $userId) {
-            throw ValidationException::withMessages([
-                'source_id' => ['Selected reimbursement does not exist or does not belong to this employee.'],
-            ]);
-        }
-
-        return $record->reference_no;
     }
 
     private function safeNotify(callable $callback): void
