@@ -9,9 +9,7 @@ import {
   ChevronDown,
   ChevronsUpDown,
   Eye,
-  MapPin,
   Pencil,
-  Ticket,
   Trash2,
 } from "lucide-vue-next";
 import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
@@ -210,60 +208,6 @@ const tableMinWidth = computed(() =>
                   class="block truncate font-medium text-slate-800"
                   :title="row.reportDescription"
                 >{{ row.reportDescription }}</span>
-                <div
-                  v-if="
-                    row.source_system === 'ts' ||
-                    row.ticket_id ||
-                    row.ticket_number ||
-                    row.source_system === 'prs' ||
-                    row.prs_activity_id
-                  "
-                  class="mt-1 flex flex-wrap items-center gap-1.5"
-                >
-                  <span
-                    v-if="row.source_system === 'ts' || row.ticket_id"
-                    class="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700"
-                  >
-                    <Ticket class="w-2.5 h-2.5" aria-hidden="true" />
-                    <span>From TS</span>
-                  </span>
-                  <span
-                    v-if="row.ticket_id || row.ticket_number"
-                    class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700"
-                  >
-                    Ticket {{ row.ticket_number || `#${row.ticket_id}` }}
-                  </span>
-                  <span
-                    v-if="row.source_system === 'prs' || row.prs_activity_id"
-                    class="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-700"
-                  >
-                    <MapPin class="w-2.5 h-2.5" aria-hidden="true" />
-                    <span>From PRS</span>
-                  </span>
-                  <span
-                    v-if="(row.source_system === 'prs' || row.prs_activity_id) && (row.prs_activity_id || row.source_submission_id)"
-                    class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700"
-                  >
-                    Activity #{{ row.prs_activity_id || row.source_submission_id }}
-                  </span>
-                </div>
-                <div
-                  v-if="row.displayStatus === 'pending' && (row.fastTrackEligible || row.vendorAuditRequired)"
-                  class="mt-1 flex flex-wrap items-center gap-1"
-                >
-                  <span
-                    v-if="row.fastTrackEligible"
-                    class="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700"
-                  >
-                    Fast-Track Eligible
-                  </span>
-                  <span
-                    v-else-if="row.vendorAuditRequired"
-                    class="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800"
-                  >
-                    Secondary Audit Required
-                  </span>
-                </div>
                 <span
                   v-if="row.user_comment"
                   class="block truncate text-xs text-slate-400 mt-0.5"

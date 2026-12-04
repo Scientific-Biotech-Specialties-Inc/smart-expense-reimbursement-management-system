@@ -55,7 +55,7 @@ describe("Fast-Track & Secondary Accounting Audit Gate", () => {
     expect(sortedTableRows.value.map((r) => r.id)).toEqual([10]);
   });
 
-  it("renders Fast-Track Eligible and Secondary Audit Required pills in ReimbursementsTable", () => {
+  it("does not render Fast-Track Eligible or Secondary Audit Required pills in ReimbursementsTable", () => {
     const wrapper = mount(ReimbursementsTable, {
       props: {
         isLoading: false,
@@ -101,8 +101,8 @@ describe("Fast-Track & Secondary Accounting Audit Gate", () => {
       },
     });
 
-    expect(wrapper.text()).toContain("Fast-Track Eligible");
-    expect(wrapper.text()).toContain("Secondary Audit Required");
+    expect(wrapper.text()).not.toContain("Fast-Track Eligible");
+    expect(wrapper.text()).not.toContain("Secondary Audit Required");
   });
 
   it("blocks Proceed on DecisionConfirmationModal until secondaryAuditConfirmed is checked", async () => {
