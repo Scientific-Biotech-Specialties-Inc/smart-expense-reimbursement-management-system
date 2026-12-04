@@ -8,6 +8,11 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
 
 ## [Unreleased] - Dec 4, 2026
 
+### Added
+- **Reimbursement Unsigned Payout Automatic Compliance Strike (`docs/SERMS.md`, `apps/api`, `apps/web`):**
+  - Extended `PenaltyStrikeService::syncUserStrikes()` and `syncAllEligibleStrikes()` with automatic trigger `rmb_unsigned_overdue` (`RMB_SIGNING_GRACE_DAYS = 3`): granted Reimbursements (`status = 'granted'`) whose payout has `acknowledged_at IS NULL` strictly `> 3 days` after `payout.granted_at` (falling back to `payout.created_at`) now record a one-time compliance strike uniformly across manual, PRS, and TS claims while keeping payout signing permitted during a 3-strike hold.
+  - Added `rmb_unsigned_overdue` (`Unsigned Reimbursement Payout Overdue`) to `apps/web/src/utils/penaltyFormatters.js`, updated `docs/SERMS.md`, and added PHPUnit (`PenaltyModuleTest.php`) and Vitest (`PenaltiesView.test.js`) test coverage.
+
 ### Changed
 - **TS Backend-Only Submission & SERMS Render-Only Ticket Reimbursements (`docs/SERMS.md`, `docs/TS_INTEGRATION_HANDOFF.md`, `apps/api`, `apps/web`, `docker-compose.yml`):**
   - **Canonical & Handoff Specs (`docs/SERMS.md`, `docs/TS_INTEGRATION_HANDOFF.md`):** Restricted TS-side reimbursement submission strictly to `Resolved` tickets (removing `Pending Evaluation` and `Closed`) initiated by the ticket's assigned or delegated engineer via TS backend (`POST /api/internal/ts/reimbursements`), and removed the SERMS ticket-pull contract (`GET /api/ts/tickets` / `GET /internal/tickets`) and SERMS UI creation/linking flows.

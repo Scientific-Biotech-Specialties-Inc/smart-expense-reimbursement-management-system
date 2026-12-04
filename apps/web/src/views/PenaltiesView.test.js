@@ -238,4 +238,44 @@ describe("PenaltiesView", () => {
 
     expect(wrapper.text()).toContain("No resolved strikes or reviewed appeals on record yet.");
   });
+
+  it("renders rmb_unsigned_overdue reimbursement strike label and deep-link redirect", async () => {
+    apiFetchMock.mockResolvedValueOnce(
+      makeMeResponse({
+        active_strikes_count: 1,
+        standing: "warning",
+        is_penalized: false,
+        active_strikes: [
+          {
+            id: 31,
+            user_id: 5,
+            cycle_number: 1,
+            source_module: "reimbursement",
+            source_id: 88,
+            source_reference: "RMB-2026-00088",
+            trigger_type: "rmb_unsigned_overdue",
+            reason: "Reimbursement RMB-2026-00088 payout remained unsigned 4 days after being granted (limit: 3 days).",
+            status: "active",
+            issued_by_name: "System",
+            redirect_path: "/reimbursements?view=88",
+            created_at: "2026-12-04T10:00:00Z",
+          },
+        ],
+      }),
+    );
+
+    const wrapper = mount(PenaltiesView);
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Unsigned Reimbursement Payout Overdue");
+    expect(wrapper.text()).toContain("Reimbursement");
+    expect(wrapper.text()).toContain("RMB-2026-00088");
+
+    const redirectButtons = wrapper
+      .findAll("button")
+      .filter((b) => b.text().includes("Go to Record"));
+    expect(redirectButtons.length).toBeGreaterThan(0);
+    await redirectButtons[0].trigger("click");
+    expect(pushMock).toHaveBeenCalledWith("/reimbursements?view=88");
+  });
 });

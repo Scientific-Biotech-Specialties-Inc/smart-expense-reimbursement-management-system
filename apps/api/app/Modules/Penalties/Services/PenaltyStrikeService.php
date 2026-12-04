@@ -27,6 +27,7 @@ class PenaltyStrikeService
 {
     public const STRIKE_LIMIT = 3;
     public const CA_SIGNING_GRACE_DAYS = 3;
+    public const RMB_SIGNING_GRACE_DAYS = 3;
 
     /**
      * Compute the user's current active strike cycle number (1-indexed).
@@ -88,7 +89,7 @@ class PenaltyStrikeService
         // Automatic triggers fire once per (user, source_module, source_id, trigger_type)
         // so waived or appeal-reset strikes do not immediately re-trigger for the same incident.
         $existingAutoKeys = PenaltyStrike::where('user_id', $userId)
-            ->whereIn('trigger_type', ['ca_unsigned_overdue', 'liquidation_overdue'])
+            ->whereIn('trigger_type', ['ca_unsigned_overdue', 'liquidation_overdue', 'rmb_unsigned_overdue'])
             ->get(['source_module', 'source_id', 'trigger_type'])
             ->mapWithKeys(fn (PenaltyStrike $s) => ["{$s->source_module}:{$s->source_id}:{$s->trigger_type}" => true])
             ->all();
@@ -168,18 +169,56 @@ class PenaltyStrikeService
             $created++;
         }
 
+        // 3. Unsigned granted Reimbursements strictly > 3 days after payout granted_at
+        $unsignedReimbursements = Reimbursement::with('payout')
+            ->where('user_id', $userId)
+            ->where('status', 'granted')
+            ->whereHas('payout', fn ($q) => $q->whereNull('acknowledged_at'))
+            ->get();
+
+        $rmbSigningCutoff = $referenceDay->copy()->subDays(self::RMB_SIGNING_GRACE_DAYS);
+
+        foreach ($unsignedReimbursements as $reimbursement) {
+            $rawDate = $reimbursement->payout?->granted_at ?? $reimbursement->payout?->created_at;
+            if (!$rawDate) {
+                continue;
+            }
+
+            $grantedDay = Carbon::parse($rawDate)->startOfDay();
+            if (!$grantedDay->lt($rmbSigningCutoff)) {
+                continue;
+            }
+
+            $key = "reimbursement:{$reimbursement->id}:rmb_unsigned_overdue";
+            if (isset($existingAutoKeys[$key])) {
+                continue;
+            }
+
+            $daysUnsigned = (int) $grantedDay->diffInDays($referenceDay, false);
+            $this->recordAutomaticStrike(
+                userId: $userId,
+                cycle: $cycle,
+                sourceModule: 'reimbursement',
+                sourceId: (int) $reimbursement->id,
+                sourceReference: $reimbursement->reference_no,
+                triggerType: 'rmb_unsigned_overdue',
+                reason: "Reimbursement {$reimbursement->reference_no} payout remained unsigned {$daysUnsigned} days after being granted (limit: 3 days)."
+            );
+            $existingAutoKeys[$key] = true;
+            $created++;
+        }
+
         return ['created' => $created];
     }
 
     /**
-     * Synchronize automatic compliance strikes across all users with eligible cash advances.
+     * Synchronize automatic compliance strikes across all users with eligible cash advances or reimbursements.
      *
      * @return array{users_checked: int, strikes_created: int}
      */
     public function syncAllEligibleStrikes(?Carbon $today = null): array
     {
         $referenceDay = ($today ?? Carbon::now())->copy()->startOfDay();
-        $signingCutoff = $referenceDay->copy()->subDays(self::CA_SIGNING_GRACE_DAYS);
 
         $unsignedUserIds = CashAdvance::where('status', 'disbursed')
             ->whereNull('acknowledged_at')
@@ -191,7 +230,13 @@ class PenaltyStrikeService
             ->whereDate('expected_liquidation_date', '<', $referenceDay->toDateString())
             ->pluck('user_id');
 
-        $userIds = $unsignedUserIds->merge($overdueUserIds)
+        $unsignedReimbursementUserIds = Reimbursement::where('status', 'granted')
+            ->whereHas('payout', fn ($q) => $q->whereNull('acknowledged_at'))
+            ->pluck('user_id');
+
+        $userIds = $unsignedUserIds
+            ->merge($overdueUserIds)
+            ->merge($unsignedReimbursementUserIds)
             ->filter()
             ->unique()
             ->values();
