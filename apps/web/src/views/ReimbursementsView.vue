@@ -453,6 +453,7 @@ onBeforeUnmount(() => {
     <ReceiptDetailsModal
       :is-open="!!viewingRecord && receiptDetailsOpen"
       :receipt="selectedReceipt"
+      :reimbursement-status="viewingRecord?.status || ''"
       v-model:reviewer-notes="reviewerNotes"
       :pending-decision-action="
         isReceiptDecisionPending(selectedReceipt)
