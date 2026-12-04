@@ -292,7 +292,7 @@ describe("DashboardView", () => {
     expect(wrapper.findAll(".mock-line-chart").length).toBe(1);
   });
 
-  it("renders PenaltyStatusBanner for non-admin employees with active strikes and hides it for admins", async () => {
+  it("does not render PenaltyStatusBanner on the employee or admin dashboard", async () => {
     const auth = useAuthStore();
     auth.user = { id: 1, name: "Employee", email: "employee@example.com", is_admin: false };
 
@@ -306,8 +306,8 @@ describe("DashboardView", () => {
     receiptsStore.fetchAll = vi.fn().mockResolvedValue([]);
 
     const penaltyStore = usePenaltyStore();
-    penaltyStore.activeStrikesCount = 1;
-    penaltyStore.standing = "warning";
+    penaltyStore.activeStrikesCount = 3;
+    penaltyStore.standing = "penalized";
     penaltyStore.fetchMyPenalties = vi.fn().mockResolvedValue({});
 
     const employeeWrapper = mount(DashboardView, {
@@ -319,7 +319,7 @@ describe("DashboardView", () => {
         },
       },
     });
-    expect(employeeWrapper.find('[data-testid="dashboard-penalty-banner"]').exists()).toBe(true);
+    expect(employeeWrapper.find('[data-testid="dashboard-penalty-banner"]').exists()).toBe(false);
 
     auth.user = { id: 2, name: "Admin", email: "admin@example.com", is_admin: true };
     const adminWrapper = mount(DashboardView, {
@@ -361,7 +361,6 @@ describe("DashboardView", () => {
       global: {
         stubs: {
           SkeletonLoader: true,
-          PenaltyStatusBanner: true,
         },
       },
     });
