@@ -95,7 +95,7 @@ function resolveEmployeeName(item) {
   );
 }
 
-function normalizePayoutRow(item, type) {
+export function normalizePayoutRow(item, type) {
   const isCashAdvance = type === "cash_advance";
   const payout = item.payout || {};
   const disbursement = item.disbursement || {};
