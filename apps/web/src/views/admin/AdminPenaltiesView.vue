@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, onMounted } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { useAuthStore } from "@/stores/auth";
 import { usePenaltyStore } from "@/stores/penalty";
 import { useToast } from "@/composables/useToast";
@@ -10,13 +10,11 @@ import BaseModal from "@/components/base/BaseModal.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
 import SkeletonLoader from "@/components/base/SkeletonLoader.vue";
 import {
-  formatPhpAmount,
   formatMediumDate,
   formatSourceModule,
   formatTriggerType,
 } from "@/utils/penaltyFormatters";
 import {
-  Plus,
   Search,
   Eye,
   ShieldOff,
@@ -45,26 +43,6 @@ const reviewModalOpen = ref(false);
 const selectedAppeal = ref(null);
 const reviewComment = ref("");
 const reviewCommentError = ref("");
-
-// Manual Strike Modal
-const manualModalOpen = ref(false);
-const manualForm = ref({
-  user_id: "",
-  source_module: "cash_advance",
-  source_id: "",
-  reason: "",
-});
-const manualErrors = ref({
-  user_id: "",
-  source_id: "",
-  reason: "",
-});
-const userRecords = ref({
-  cash_advances: [],
-  liquidations: [],
-  reimbursements: [],
-});
-const isLoadingRecords = ref(false);
 
 // Waive / Reset Modal
 const actionModalOpen = ref(false);
@@ -144,78 +122,6 @@ const kpis = computed(() => {
   ];
 });
 
-const employeeOptions = computed(() => {
-  const map = new Map();
-  for (const emp of penaltyStore.adminOverview?.employees || []) {
-    const id = emp.id ?? emp.user_id;
-    if (id && !map.has(id)) {
-      map.set(id, {
-        id,
-        name: emp.name || emp.user_name || `User #${id}`,
-        email: emp.email || "",
-      });
-    }
-  }
-  for (const row of penaltyStore.adminOverview?.standings || []) {
-    const id = row.user_id ?? row.id;
-    if (id && !map.has(id)) {
-      map.set(id, {
-        id,
-        name: row.name || row.user_name || `User #${id}`,
-        email: row.email || "",
-      });
-    }
-  }
-  for (const appeal of penaltyStore.adminOverview?.pending_appeals || []) {
-    const id = appeal.user_id ?? appeal.user?.id;
-    if (id && !map.has(id)) {
-      map.set(id, {
-        id,
-        name: appeal.user?.name || appeal.user_name || `User #${id}`,
-        email: appeal.user?.email || "",
-      });
-    }
-  }
-  return Array.from(map.values());
-});
-
-const moduleRecordOptions = computed(() => {
-  if (manualForm.value.source_module === "cash_advance") {
-    return userRecords.value.cash_advances || [];
-  }
-  if (manualForm.value.source_module === "liquidation") {
-    return userRecords.value.liquidations || [];
-  }
-  return userRecords.value.reimbursements || [];
-});
-
-watch(
-  () => manualForm.value.user_id,
-  async (newUserId) => {
-    manualForm.value.source_id = "";
-    if (!newUserId) {
-      userRecords.value = { cash_advances: [], liquidations: [], reimbursements: [] };
-      return;
-    }
-    isLoadingRecords.value = true;
-    try {
-      userRecords.value = await penaltyStore.fetchUserRecords(newUserId);
-    } catch (err) {
-      addToast({ type: "error", message: err?.message || "Could not load employee records." });
-      userRecords.value = { cash_advances: [], liquidations: [], reimbursements: [] };
-    } finally {
-      isLoadingRecords.value = false;
-    }
-  },
-);
-
-watch(
-  () => manualForm.value.source_module,
-  () => {
-    manualForm.value.source_id = "";
-  },
-);
-
 function isPdfAppeal(appeal) {
   if (!appeal) return false;
   const mime = String(appeal.letter_mime_type || "").toLowerCase();
@@ -266,55 +172,6 @@ async function submitReview(decision) {
   }
 }
 
-function openManualStrikeModal(preselectedUserId = "") {
-  manualForm.value = {
-    user_id: preselectedUserId ? String(preselectedUserId) : "",
-    source_module: "cash_advance",
-    source_id: "",
-    reason: "",
-  };
-  manualErrors.value = { user_id: "", source_id: "", reason: "" };
-  manualModalOpen.value = true;
-}
-
-async function submitManualStrike() {
-  if (penaltyStore.isSubmitting) return;
-  manualErrors.value = { user_id: "", source_id: "", reason: "" };
-
-  if (!manualForm.value.user_id) {
-    manualErrors.value.user_id = "Please select an employee.";
-  }
-  if (!manualForm.value.source_id) {
-    manualErrors.value.source_id = "Please select the linked financial record.";
-  }
-  if (manualForm.value.reason.trim().length < 5) {
-    manualErrors.value.reason = "Please enter a clear compliance reason (at least 5 characters).";
-  }
-
-  if (
-    manualErrors.value.user_id ||
-    manualErrors.value.source_id ||
-    manualErrors.value.reason
-  ) {
-    return;
-  }
-
-  try {
-    await penaltyStore.issueManualStrike({
-      user_id: Number(manualForm.value.user_id),
-      source_module: manualForm.value.source_module,
-      source_id: Number(manualForm.value.source_id),
-      reason: manualForm.value.reason.trim(),
-    });
-    manualModalOpen.value = false;
-    addToast({ type: "success", message: "Manual compliance strike issued." });
-    await loadAdminData();
-  } catch (err) {
-    manualErrors.value.reason = err?.message || "Failed to issue manual strike.";
-    addToast({ type: "error", message: manualErrors.value.reason });
-  }
-}
-
 function openActionModal(mode, target) {
   actionMode.value = mode;
   actionTarget.value = target;
@@ -349,13 +206,6 @@ async function submitWaiveOrReset() {
     addToast({ type: "error", message: actionReasonError.value });
   }
 }
-
-function formatRecordOptionLabel(rec) {
-  const ref = rec.reference_no || `#${rec.id}`;
-  const amt = formatPhpAmount(rec.amount ?? rec.total_expense_amount ?? 0);
-  const date = formatMediumDate(rec.created_at);
-  return `${ref} | ${amt} | ${rec.status || ""} (${date})`;
-}
 </script>
 
 <template>
@@ -378,19 +228,9 @@ function formatRecordOptionLabel(rec) {
       :skeleton-count="4"
     />
 
-    <!-- Filter Tabs & Primary Action -->
+    <!-- Filter Tabs -->
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <BaseFilterTabs v-model="activeTab" :tabs="TABS" />
-
-      <BaseButton
-        data-testid="open-manual-strike-btn"
-        variant="primary"
-        class="min-h-[42px] px-5 w-full sm:w-fit font-bold whitespace-nowrap"
-        @click="openManualStrikeModal()"
-      >
-        <Plus class="h-4 w-4" aria-hidden="true" />
-        <span>Issue Manual Strike</span>
-      </BaseButton>
     </div>
 
     <!-- TAB 1: PENDING APPEALS -->
@@ -535,9 +375,8 @@ function formatRecordOptionLabel(rec) {
                 {{ row.current_cycle ?? 1 }}
               </td>
               <td class="text-right">
-                <div class="inline-flex items-center gap-2">
+                <div v-if="(row.active_strikes_count ?? 0) > 0" class="inline-flex items-center gap-2">
                   <BaseButton
-                    v-if="(row.active_strikes_count ?? 0) > 0"
                     :data-testid="`reset-user-${row.user_id ?? row.id}`"
                     variant="secondary"
                     size="sm"
@@ -545,13 +384,6 @@ function formatRecordOptionLabel(rec) {
                   >
                     <RotateCcw class="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Reset Strikes</span>
-                  </BaseButton>
-                  <BaseButton
-                    variant="ghost"
-                    size="sm"
-                    @click="openManualStrikeModal(row.user_id ?? row.id)"
-                  >
-                    <span>Issue Strike</span>
                   </BaseButton>
                 </div>
               </td>
@@ -790,115 +622,7 @@ function formatRecordOptionLabel(rec) {
       </div>
     </BaseModal>
 
-    <!-- MODAL 2: MANUAL ISSUE STRIKE -->
-    <BaseModal
-      :is-open="manualModalOpen"
-      max-width-class="max-w-lg"
-      title="Issue Manual Compliance Strike"
-      description="Select an employee, module, and linked financial record to issue a compliance strike."
-      @close="manualModalOpen = false"
-    >
-      <form class="p-6 space-y-4" novalidate @submit.prevent="submitManualStrike">
-        <div class="flex items-start justify-between border-b border-slate-200 pb-3">
-          <h3 class="text-lg font-bold text-slate-800">Issue Manual Strike</h3>
-          <button
-            type="button"
-            aria-label="Close modal"
-            class="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-            @click="manualModalOpen = false"
-          >
-            <X class="h-4 w-4" />
-          </button>
-        </div>
-
-        <div>
-          <label for="manual-user" class="block text-sm font-semibold text-slate-700 mb-1.5">
-            Employee
-          </label>
-          <select
-            id="manual-user"
-            v-model="manualForm.user_id"
-            class="input"
-            :class="{ 'input-error': manualErrors.user_id }"
-          >
-            <option value="">Select employee...</option>
-            <option v-for="emp in employeeOptions" :key="emp.id" :value="String(emp.id)">
-              {{ emp.name }}{{ emp.email ? ` (${emp.email})` : "" }}
-            </option>
-          </select>
-          <p v-if="manualErrors.user_id" role="alert" class="mt-1 text-xs text-red-700">
-            {{ manualErrors.user_id }}
-          </p>
-        </div>
-
-        <div>
-          <label for="manual-module" class="block text-sm font-semibold text-slate-700 mb-1.5">
-            Source Module
-          </label>
-          <select id="manual-module" v-model="manualForm.source_module" class="input">
-            <option value="cash_advance">Cash Advance</option>
-            <option value="liquidation">Liquidation</option>
-            <option value="reimbursement">Reimbursement</option>
-          </select>
-        </div>
-
-        <div>
-          <label for="manual-record" class="block text-sm font-semibold text-slate-700 mb-1.5">
-            Linked Financial Record
-          </label>
-          <select
-            id="manual-record"
-            v-model="manualForm.source_id"
-            class="input"
-            :class="{ 'input-error': manualErrors.source_id }"
-            :disabled="!manualForm.user_id || isLoadingRecords"
-          >
-            <option value="">
-              {{ isLoadingRecords ? "Loading records..." : "Select record..." }}
-            </option>
-            <option v-for="rec in moduleRecordOptions" :key="rec.id" :value="String(rec.id)">
-              {{ formatRecordOptionLabel(rec) }}
-            </option>
-          </select>
-          <p v-if="manualErrors.source_id" role="alert" class="mt-1 text-xs text-red-700">
-            {{ manualErrors.source_id }}
-          </p>
-        </div>
-
-        <div>
-          <label for="manual-reason" class="block text-sm font-semibold text-slate-700 mb-1.5">
-            Compliance Reason
-          </label>
-          <textarea
-            id="manual-reason"
-            v-model="manualForm.reason"
-            rows="3"
-            class="input"
-            :class="{ 'input-error': manualErrors.reason }"
-            placeholder="Describe the policy violation or overdue obligation..."
-          />
-          <p v-if="manualErrors.reason" role="alert" class="mt-1 text-xs text-red-700">
-            {{ manualErrors.reason }}
-          </p>
-        </div>
-
-        <div class="flex items-center justify-end gap-3 border-t border-slate-200 pt-4">
-          <BaseButton variant="secondary" @click="manualModalOpen = false">
-            Cancel
-          </BaseButton>
-          <BaseButton
-            data-testid="submit-manual-strike-btn"
-            type="submit"
-            variant="primary"
-            :loading="penaltyStore.isSubmitting"
-          >
-            Issue Strike
-          </BaseButton>
-        </div>
-      </form>
-    </BaseModal>
-
-    <!-- MODAL 3: WAIVE STRIKE OR RESET USER STRIKES -->
+    <!-- MODAL 2: WAIVE STRIKE OR RESET USER STRIKES -->
     <BaseModal
       :is-open="actionModalOpen"
       max-width-class="max-w-md"
