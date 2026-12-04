@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Modules\CashAdvances\Database\Seeders\SignatureTestingSeeder;
 use App\Modules\CashAdvances\Models\CashAdvance;
+use App\Modules\Penalties\Models\PenaltyStrike;
 use App\Modules\Reimbursements\Models\Reimbursement;
 use App\Modules\Users\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -77,14 +78,36 @@ class SignatureTestingSeederTest extends TestCase
 
         // 5. Granted Reimbursement with Payout ready for Employee Acknowledgement Signature
         $grantedReimbursement = Reimbursement::where('user_id', $employee->id)
-            ->where('status', 'granted')
+            ->where('description', SignatureTestingSeeder::GRANTED_REIMBURSEMENT_DESCRIPTION)
             ->first();
 
         $this->assertNotNull($grantedReimbursement);
+        $this->assertSame('granted', $grantedReimbursement->status);
         $this->assertNotNull($grantedReimbursement->payout);
         $this->assertNotNull($grantedReimbursement->payout->granter_signature);
         $this->assertNull($grantedReimbursement->payout->employee_signature);
         $this->assertNull($grantedReimbursement->payout->acknowledged_at);
+
+        // 6. Overdue-Sign Granted Reimbursement (> 3 days unsigned) with synced compliance strike
+        $overdueSignReimbursement = Reimbursement::where('user_id', $employee->id)
+            ->where('description', SignatureTestingSeeder::OVERDUE_SIGN_REIMBURSEMENT_DESCRIPTION)
+            ->first();
+
+        $this->assertNotNull($overdueSignReimbursement);
+        $this->assertSame('granted', $overdueSignReimbursement->status);
+        $this->assertNotNull($overdueSignReimbursement->payout);
+        $this->assertNotNull($overdueSignReimbursement->payout->granter_signature);
+        $this->assertNull($overdueSignReimbursement->payout->employee_signature);
+        $this->assertNull($overdueSignReimbursement->payout->acknowledged_at);
+        $this->assertTrue($overdueSignReimbursement->payout->granted_at->lt(now()->startOfDay()->subDays(3)));
+
+        $strike = PenaltyStrike::where('user_id', $employee->id)
+            ->where('source_module', 'reimbursement')
+            ->where('source_id', $overdueSignReimbursement->id)
+            ->where('trigger_type', 'rmb_unsigned_overdue')
+            ->first();
+        $this->assertNotNull($strike);
+        $this->assertSame('active', $strike->status);
     }
 
     public function test_it_is_idempotent_and_does_not_duplicate_records(): void
@@ -122,7 +145,13 @@ class SignatureTestingSeederTest extends TestCase
         $grantedCount = Reimbursement::where('user_id', $employee->id)
             ->where('status', 'granted')
             ->count();
-        $this->assertSame(1, $grantedCount);
+        $this->assertSame(2, $grantedCount);
+
+        $overdueSignStrikeCount = PenaltyStrike::where('user_id', $employee->id)
+            ->where('source_module', 'reimbursement')
+            ->where('trigger_type', 'rmb_unsigned_overdue')
+            ->count();
+        $this->assertSame(1, $overdueSignStrikeCount);
     }
 }
 

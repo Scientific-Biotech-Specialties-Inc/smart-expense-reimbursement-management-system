@@ -5,6 +5,7 @@ import { formatAmount, formatDate } from "@/utils/formatters";
 import BaseButton from "@/components/base/BaseButton.vue";
 import BaseModalTabs from "@/components/base/BaseModalTabs.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
+import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
 import MustSignBadge from "@/components/base/MustSignBadge.vue";
 import BaseReceiptImage from "@/components/base/BaseReceiptImage.vue";
 import BaseAuditTrail from "@/components/base/BaseAuditTrail.vue";
@@ -15,6 +16,10 @@ import { useReportExport } from "@/composables/useReportExport";
 import { useHorizontalScroll } from "@/composables/useHorizontalScroll";
 import { useToast } from "@/composables/useToast";
 import { downloadSbsiReportPdf } from "@/utils/sbsiPdfGenerator";
+import {
+  CA_SIGNING_GRACE_DAYS,
+  computeSigningDeadline,
+} from "@/utils/liquidationPenalties";
 import {
   X,
   FileText,
@@ -151,6 +156,19 @@ const canAcknowledgeFromCurrentView = computed(() =>
       !isPayoutAcknowledged(props.viewingRecord),
   ),
 );
+
+const isAwaitingSignature = computed(() =>
+  Boolean(
+    props.viewingRecord &&
+      isGrantedStatus.value &&
+      !isPayoutAcknowledged(props.viewingRecord),
+  ),
+);
+
+const signingDeadline = computed(() => {
+  if (!isAwaitingSignature.value) return null;
+  return computeSigningDeadline(resolvedGrantedAt.value);
+});
 
 function resolveDefaultTab() {
   return canAcknowledgeFromCurrentView.value ? "signatures" : "receipts";
@@ -366,6 +384,13 @@ function categoryName(record) {
               <MustSignBadge
                 v-if="canAcknowledgeFromCurrentView"
                 data-testid="reimbursement-must-sign-badge"
+              />
+              <DaysLeftBadge
+                v-if="signingDeadline"
+                variant="signing"
+                :due-date="signingDeadline"
+                :start-date="resolvedGrantedAt"
+                :total-days="CA_SIGNING_GRACE_DAYS"
               />
               <StatusBadge :status="viewingRecord.status" />
             </div>
