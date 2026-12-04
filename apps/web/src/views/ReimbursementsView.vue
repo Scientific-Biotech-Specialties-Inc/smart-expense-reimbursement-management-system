@@ -10,10 +10,12 @@ import ReimbursementDetailsModal from "@/components/reimbursements/Reimbursement
 import ReceiptDetailsModal from "@/components/reimbursements/ReceiptDetailsModal.vue";
 import DecisionConfirmationModal from "@/components/base/DecisionConfirmationModal.vue";
 import GrantPayoutModal from "@/components/reimbursements/GrantPayoutModal.vue";
+import PayoutDetailsModal from "@/components/payouts/PayoutDetailsModal.vue";
 import DeleteConfirmModal from "@/components/base/DeleteConfirmModal.vue";
 import ReimbursementsTable from "@/components/reimbursements/ReimbursementsTable.vue";
 import CmsRecurringExpensesPanel from "@/components/reimbursements/CmsRecurringExpensesPanel.vue";
 import { formatPeso } from "@/utils/formatters";
+import { normalizePayoutRow } from "@/composables/payouts/usePayoutFilters";
 import {
   useReimbursementFilters,
   normalizeStatus,
@@ -184,9 +186,53 @@ const approvingRecord = computed(() => {
 
 const isDeleteModalOpen = ref(false);
 const deletingRequestId = ref(null);
+const viewingPayoutRecord = ref(null);
+const isAcknowledgeSubmitting = ref(false);
 const newRequestFileInput = ref(null);
 const isDropdownOpen = ref(false);
 const newRequestUploadMode = ref("single");
+
+function openPayoutModal(record) {
+  const targetId = record?.id;
+  const fromStore =
+    targetId !== undefined && targetId !== null
+      ? store.items.find((r) => String(r.id) === String(targetId))
+      : null;
+  const source = fromStore ? { ...fromStore, ...record } : record;
+  closeDetails();
+  viewingPayoutRecord.value = source
+    ? normalizePayoutRow(source, "reimbursement")
+    : null;
+}
+
+function closePayoutModal() {
+  viewingPayoutRecord.value = null;
+}
+
+async function handleAcknowledgePayout(signature) {
+  if (!viewingPayoutRecord.value) return;
+  const target = viewingPayoutRecord.value;
+  const targetId = target.rawId ?? target.id;
+  isAcknowledgeSubmitting.value = true;
+  try {
+    await store.acknowledgePayout(targetId, signature);
+    await store.fetchAll();
+    addToast({ message: "Payout acknowledged successfully!", type: "success" });
+    const updated = store.items.find((r) => String(r.id) === String(targetId));
+    if (updated) {
+      viewingPayoutRecord.value = normalizePayoutRow(updated, "reimbursement");
+    } else {
+      closePayoutModal();
+    }
+  } catch (error) {
+    addToast({
+      message: error.message || "Failed to acknowledge payout",
+      type: "error",
+    });
+  } finally {
+    isAcknowledgeSubmitting.value = false;
+  }
+}
 
 function triggerNewRequestUpload(mode) {
   newRequestUploadMode.value = mode;
@@ -447,6 +493,16 @@ onBeforeUnmount(() => {
       @approve="openApproveModal"
       @grant="openGrantModal"
       @edit="handleEdit"
+      @open-payout="openPayoutModal"
+    />
+
+    <!-- Payout Details Modal (for signing reimbursement acknowledgement) -->
+    <PayoutDetailsModal
+      :record="viewingPayoutRecord"
+      :is-admin="auth.isAdmin"
+      :is-submitting="isAcknowledgeSubmitting"
+      @close="closePayoutModal"
+      @acknowledge="handleAcknowledgePayout"
     />
 
     <!-- ── Single Receipt Details Modal ── -->

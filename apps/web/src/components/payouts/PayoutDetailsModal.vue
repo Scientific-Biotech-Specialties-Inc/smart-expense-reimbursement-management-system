@@ -131,7 +131,7 @@ const showMustSignBadge = computed(() => canSign.value);
 
 const signingDeadline = computed(() => {
   const r = props.record;
-  if (!r || r.acknowledged || r.type !== "cash_advance") {
+  if (!r || r.acknowledged || !["cash_advance", "reimbursement"].includes(r.type)) {
     return null;
   }
   return computeSigningDeadline(r.grantedDate);

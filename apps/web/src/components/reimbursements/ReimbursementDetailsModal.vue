@@ -5,13 +5,21 @@ import { formatAmount, formatDate } from "@/utils/formatters";
 import BaseButton from "@/components/base/BaseButton.vue";
 import BaseModalTabs from "@/components/base/BaseModalTabs.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
+import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
+import MustSignBadge from "@/components/base/MustSignBadge.vue";
 import BaseReceiptImage from "@/components/base/BaseReceiptImage.vue";
 import BaseAuditTrail from "@/components/base/BaseAuditTrail.vue";
+import PayoutSignaturesSection from "@/components/payouts/PayoutSignaturesSection.vue";
 import SbsiReportPreviewModal from "@/components/base/SbsiReportPreviewModal.vue";
+import { isPayoutAcknowledged } from "@/composables/payouts/usePayoutFilters";
 import { useReportExport } from "@/composables/useReportExport";
 import { useHorizontalScroll } from "@/composables/useHorizontalScroll";
 import { useToast } from "@/composables/useToast";
 import { downloadSbsiReportPdf } from "@/utils/sbsiPdfGenerator";
+import {
+  CA_SIGNING_GRACE_DAYS,
+  computeSigningDeadline,
+} from "@/utils/liquidationPenalties";
 import {
   X,
   FileText,
@@ -20,6 +28,7 @@ import {
   MapPin,
   Ticket,
   Wallet,
+  PenTool,
 } from "lucide-vue-next";
 
 const props = defineProps({
@@ -40,19 +49,138 @@ const emit = defineEmits([
   "approve",
   "grant",
   "edit",
+  "open-payout",
 ]);
 
 const auth = useAuthStore();
 const { isExporting, exportReport } = useReportExport();
 const { addToast } = useToast();
 const previewReportOpen = ref(false);
-const activeTab = ref("receipts");
+
+const isOwnSubmission = computed(() => {
+  const currentUserId = auth.user?.id;
+  const ownerId =
+    props.viewingRecord?.user?.id ??
+    props.viewingRecord?.user_id ??
+    props.viewingRecord?.userId ??
+    props.viewingRecord?.submitted_by;
+
+  return (
+    currentUserId !== null &&
+    currentUserId !== undefined &&
+    ownerId !== null &&
+    ownerId !== undefined &&
+    String(currentUserId) === String(ownerId)
+  );
+});
+
+const payoutMeta = computed(() => props.viewingRecord?.payout || null);
+
+const resolvedPayoutMethod = computed(() => {
+  const method =
+    payoutMeta.value?.payout_method ||
+    props.viewingRecord?.payout_method ||
+    props.viewingRecord?.payoutMethod ||
+    null;
+  const other =
+    payoutMeta.value?.payout_method_other ||
+    props.viewingRecord?.payout_method_other ||
+    null;
+  if (method && String(method).toLowerCase() === "other" && other) {
+    return other;
+  }
+  return method;
+});
+
+const resolvedGrantedBy = computed(
+  () =>
+    payoutMeta.value?.granted_by ||
+    props.viewingRecord?.granted_by ||
+    null,
+);
+
+const resolvedGrantedAt = computed(
+  () =>
+    payoutMeta.value?.granted_at ||
+    props.viewingRecord?.granted_at ||
+    props.viewingRecord?.grantedDate ||
+    null,
+);
+
+const resolvedGranterSignature = computed(
+  () =>
+    payoutMeta.value?.granter_signature ||
+    props.viewingRecord?.granter_signature ||
+    props.viewingRecord?.granterSignature ||
+    null,
+);
+
+const resolvedEmployeeSignature = computed(
+  () =>
+    payoutMeta.value?.employee_signature ||
+    props.viewingRecord?.employee_signature ||
+    props.viewingRecord?.signatureImage ||
+    props.viewingRecord?.signature ||
+    null,
+);
+
+const resolvedAcknowledgedAt = computed(
+  () =>
+    payoutMeta.value?.acknowledged_at ||
+    props.viewingRecord?.acknowledged_at ||
+    props.viewingRecord?.acknowledgedAt ||
+    null,
+);
+
+const isGrantedStatus = computed(
+  () => normalizeStatus(props.viewingRecord?.status) === "granted",
+);
+
+const showSignatureSection = computed(
+  () =>
+    Boolean(
+      resolvedEmployeeSignature.value ||
+        resolvedAcknowledgedAt.value ||
+        resolvedPayoutMethod.value ||
+        resolvedGrantedBy.value ||
+        resolvedGranterSignature.value ||
+        isGrantedStatus.value,
+    ) && Boolean(isOwnSubmission.value || auth.isAdmin),
+);
+
+const canAcknowledgeFromCurrentView = computed(() =>
+  Boolean(
+    props.viewingRecord &&
+      isOwnSubmission.value &&
+      isGrantedStatus.value &&
+      !isPayoutAcknowledged(props.viewingRecord),
+  ),
+);
+
+const isAwaitingSignature = computed(() =>
+  Boolean(
+    props.viewingRecord &&
+      isGrantedStatus.value &&
+      !isPayoutAcknowledged(props.viewingRecord),
+  ),
+);
+
+const signingDeadline = computed(() => {
+  if (!isAwaitingSignature.value) return null;
+  return computeSigningDeadline(resolvedGrantedAt.value);
+});
+
+function resolveDefaultTab() {
+  return canAcknowledgeFromCurrentView.value ? "signatures" : "receipts";
+}
+
+const activeTab = ref(resolveDefaultTab());
 
 watch(
   () => props.viewingRecord,
   () => {
     previewReportOpen.value = false;
-    activeTab.value = "receipts";
+    activeTab.value = resolveDefaultTab();
   },
 );
 
@@ -99,6 +227,7 @@ const modalTabs = computed(() => [
     count: activeReceiptItems.value.length,
   },
   { key: "report", label: "Report Attachment" },
+  { key: "signatures", label: "Signatures" },
   {
     key: "audit",
     label: "Audit Trail",
@@ -127,23 +256,6 @@ const reviewerNoteText = computed(() =>
       "",
   ).trim(),
 );
-
-const isOwnSubmission = computed(() => {
-  const currentUserId = auth.user?.id;
-  const ownerId =
-    props.viewingRecord?.user?.id ??
-    props.viewingRecord?.user_id ??
-    props.viewingRecord?.userId ??
-    props.viewingRecord?.submitted_by;
-
-  return (
-    currentUserId !== null &&
-    currentUserId !== undefined &&
-    ownerId !== null &&
-    ownerId !== undefined &&
-    String(currentUserId) === String(ownerId)
-  );
-});
 
 function normalizeStatus(status) {
   const normalized = String(status || "").toLowerCase();
@@ -268,7 +380,20 @@ function categoryName(record) {
                 </span>
               </div>
             </div>
-            <StatusBadge :status="viewingRecord.status" />
+            <div class="flex flex-wrap items-center justify-end gap-2 shrink-0">
+              <MustSignBadge
+                v-if="canAcknowledgeFromCurrentView"
+                data-testid="reimbursement-must-sign-badge"
+              />
+              <DaysLeftBadge
+                v-if="signingDeadline"
+                variant="signing"
+                :due-date="signingDeadline"
+                :start-date="resolvedGrantedAt"
+                :total-days="CA_SIGNING_GRACE_DAYS"
+              />
+              <StatusBadge :status="viewingRecord.status" />
+            </div>
           </div>
         </div>
 
@@ -868,6 +993,36 @@ function categoryName(record) {
                 </div>
               </div>
 
+              <!-- Panel: Signatures -->
+              <div
+                v-else-if="activeTab === 'signatures'"
+                data-testid="modal-panel-signatures"
+                class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"
+              >
+                <PayoutSignaturesSection
+                  v-if="isOwnSubmission || auth.isAdmin"
+                  :is-disbursed="showSignatureSection"
+                  :payout-method="resolvedPayoutMethod || ''"
+                  :granted-by="resolvedGrantedBy || ''"
+                  :granted-at="resolvedGrantedAt || ''"
+                  :granter-signature="resolvedGranterSignature || ''"
+                  :employee-signature="resolvedEmployeeSignature || ''"
+                  :acknowledged-at="resolvedAcknowledgedAt || ''"
+                  :amount="viewingRecord.amount || 0"
+                  :currency="viewingRecord.currency || 'PHP'"
+                  :can-acknowledge="canAcknowledgeFromCurrentView"
+                  :is-admin="auth.isAdmin"
+                  certify-label="reimbursement"
+                  empty-message="Signatures and payout details will appear once the reimbursement is granted."
+                />
+                <div
+                  v-else
+                  class="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-6 text-center text-sm text-slate-500"
+                >
+                  Signatures and payout details will appear once the reimbursement is granted.
+                </div>
+              </div>
+
               <!-- Panel: Audit Trail -->
               <div v-else-if="activeTab === 'audit'">
                 <BaseAuditTrail
@@ -1141,6 +1296,27 @@ function categoryName(record) {
           >
             Edit & Resubmit
           </button>
+        </footer>
+
+        <!-- Footer Actions (Owner: Granted → Acknowledge Payout) -->
+        <footer
+          v-if="viewingRecord && canAcknowledgeFromCurrentView"
+          data-testid="reimbursement-acknowledge-footer"
+          class="px-6 py-4 border-t border-slate-100 shrink-0 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p class="text-sm text-slate-600 text-center sm:text-left">
+            Payout granted. Sign to acknowledge receipt.
+          </p>
+          <BaseButton
+            data-testid="open-payout-acknowledge-btn"
+            variant="primary"
+            type="button"
+            class="sm:w-auto"
+            @click="emit('open-payout', viewingRecord)"
+          >
+            <PenTool class="w-4 h-4" />
+            <span>Acknowledge</span>
+          </BaseButton>
         </footer>
       </div>
     </div>

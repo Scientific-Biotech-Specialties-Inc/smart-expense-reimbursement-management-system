@@ -4,6 +4,7 @@ namespace App\Modules\CashAdvances\Database\Seeders;
 
 use App\Modules\CashAdvances\Models\CashAdvance;
 use App\Modules\CashAdvances\Models\CashAdvanceApprovalAction;
+use App\Modules\Penalties\Services\PenaltyStrikeService;
 use App\Modules\Reimbursements\Models\ExpenseCategory;
 use App\Modules\Reimbursements\Models\Payout;
 use App\Modules\Reimbursements\Models\Reimbursement;
@@ -18,6 +19,7 @@ use Illuminate\Database\Seeder;
  *   3. Cash Advance in 'signed' status (ready for liquidation submission).
  *   4. Reimbursement in 'approved' status (ready for admin payout grant with granter signature).
  *   5. Reimbursement in 'granted' status with Payout (ready for employee payout acknowledgement signature).
+ *   6. Reimbursement in 'granted' status with overdue unsigned Payout (> 3 days past granted_at) + synced compliance strike.
  *
  * Run explicitly:
  *   php artisan db:seed --class="App\Modules\CashAdvances\Database\Seeders\SignatureTestingSeeder"
@@ -26,6 +28,8 @@ class SignatureTestingSeeder extends Seeder
 {
     public const EMPLOYEE_EMAIL = 'employee@example.com';
     public const ADMIN_EMAIL = 'sum@sbsi.com';
+    public const GRANTED_REIMBURSEMENT_DESCRIPTION = 'Field Site Internet & SIM Supplies (Granted — Ready for Employee Signature)';
+    public const OVERDUE_SIGN_REIMBURSEMENT_DESCRIPTION = 'Regional Client Follow-Up & Toll Fees (Granted — Overdue Signature)';
 
     public const DEMO_SIGNATURE_EMPLOYEE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAWgAAAB4CAYAAADfRGj6AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAEt0lEQVR4nO3dTXLjNhAGUCY15/DeZ/D55wzZ5yLOIqWKzJASJRJAd+O9lWtqLAIg8bEF/nhZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIDw/hjdgCw+Pr++bz///ddv4wY09+foBmRwH84AvQjoNwhsoAcB/YQwBkYR0ABBudj1wNaFQRcLgV5U0ABBqQB3PKqUVdFADypogKAE9AYVMhCBgH7DfWi7DQ9oRUCvqJ6BKAQ0QFAqxDuvVs+qbaAlFTTwkOss4/wa3YAoVMPw0/2cuP1sbvSlgj7B3RxUtXc8f3x+fTvW+xHQi+oZ7q0DeGtOCOo+hNFyPqAFPBUcDeat33XctzF9BS1c61PpPXcknG///kpwc870AU1tt+DwlXzf0XBe/5+tl4gZ42tNXTFeWT2rxOPxdfyxd4L56Ged/Tz+pYKmnHUlp9L7vyvDee/3jfN5057hrq54VdAxPAseld714fzs81ttZwbTDliLQI0Y0h+fX99R2tLa0eCZNaRbB/Oz7fXYZjVTDlarII0W0NHa09I7fZ0pQHqH86Nt995+Ztagi1pPisprge+eiPbuRLiybRGMDOfb9lwHeM90Z7HWVWWEqnXdhtETtKWrxrtilRdxv1uffs10g1I9oPe2H3GyntGqP1WCOvr+FtTHTLXE0SM8o75AqdJX+ZbhU+EpuejhvCyeSDwq3I5rqVd1O6qKPrrd0VX+GT3DJ1s1nSGY92Qb616mGYCeoTQiAGf4azARTny9t31UhjYeIah/mqbjvSd3hhNCpkk9+oQSOTgy7ccjrE//Z4oOZ6hoR20nw+QeHc57bbmJcLfOyHa0Iqgnu0hYzRXBFfni4bN3aowQ5cJW9XBeFhcSl2WCCnrkBM92S1+kMMwQQKOq6Qxj00Kkby+9lO7cstQN6MqPq2cLoF7tzTYurcwU1CU7dTM6bLKGaJT3NmSadK1DQzj/NMv6dKnOrEWY7FmXIUYEQoT9dVaLoBbO+6oHdYlObIky2a9sx8hbBVtvM8r+usJVIS2Yj6u67JG+A3siTfgr2jLDWnqLzx/TGtUHpeWIs37K5S8za7aThqt1ftFqofQu68zrT4uLe3dmpdVmY7cixbQVz5MEmW55mxbZguhI9X0bGPCc+UOgChhtnbF49gR+nNFiETrU097QS2c2VJyiaOKiEF29snDiH3q6ciTcTOOC9tKHQiRJ3/Ft81V7FNPgplnSh0Q0QOg4vuaj7RVED328TnPX17nNWWWODKFWiXrOzzWYSycnzMm7CkT0FVkPNHsrUsLZzinxITJFGqP2pqpH1uqP3YLvamgg8gezsuy/ZBA1r5ABOknT8ZgW7c5Yx+eceELzlNBD1YxnJelVl9glNQBXTXcAJYleUBntXUycYIB1tIGdKXqOXv7gTZ+jW7ArIQy8EzKkKhUPQPsSbvEAVBduupT9QzMQgUNAAAAAEArLrIBYbz6Ny6vEPlmAw+qQCIjAoxxBDSlCDAqCVva04YAI7LIyw0jGIwVAUZkAmwu4Xe2wOQVAoxKrEFPRoBBHgJ6RYABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACT+wenE9wo2dR9ZgAAAABJRU5ErkJggg==';
     public const DEMO_SIGNATURE_ADMIN = self::DEMO_SIGNATURE_EMPLOYEE;
@@ -72,6 +76,12 @@ class SignatureTestingSeeder extends Seeder
         $this->seedSignedCashAdvance($employee, $admin);
         $this->seedApprovedReimbursement($employee, $admin, $category);
         $this->seedGrantedPayoutReimbursement($employee, $admin, $category);
+        $this->seedOverdueSignReimbursement($employee, $admin, $category);
+
+        $syncResult = app(PenaltyStrikeService::class)->syncUserStrikes($employee->id);
+        if ($syncResult['created'] > 0) {
+            $this->info("Synced {$syncResult['created']} compliance strike(s) for {$employee->email}.");
+        }
     }
 
     /**
@@ -380,63 +390,114 @@ class SignatureTestingSeeder extends Seeder
      */
     private function seedGrantedPayoutReimbursement(User $employee, User $admin, ExpenseCategory $category): void
     {
-        $description = 'Field Site Internet & SIM Supplies (Granted — Ready for Employee Signature)';
+        $this->upsertGrantedPayoutReimbursement(
+            employee: $employee,
+            admin: $admin,
+            category: $category,
+            description: self::GRANTED_REIMBURSEMENT_DESCRIPTION,
+            userComment: 'Purchased high-speed field backup modem and data packs.',
+            amount: 2400.00,
+            requestDaysAgo: 5,
+            approvedDaysAgo: 3,
+            grantedDaysAgo: 1,
+            label: 'Granted Reimbursement'
+        );
+    }
+
+    /**
+     * Reimbursement granted more than 3 days ago with an unsigned payout (triggers rmb_unsigned_overdue strike).
+     */
+    private function seedOverdueSignReimbursement(User $employee, User $admin, ExpenseCategory $category): void
+    {
+        $this->upsertGrantedPayoutReimbursement(
+            employee: $employee,
+            admin: $admin,
+            category: $category,
+            description: self::OVERDUE_SIGN_REIMBURSEMENT_DESCRIPTION,
+            userComment: 'Tollway, parking, and regional client follow-up expenses.',
+            amount: 1950.00,
+            requestDaysAgo: 10,
+            approvedDaysAgo: 8,
+            grantedDaysAgo: 6,
+            label: 'Overdue-Sign Granted Reimbursement'
+        );
+    }
+
+    /**
+     * Create or reset a granted reimbursement and its unsigned payout record.
+     */
+    private function upsertGrantedPayoutReimbursement(
+        User $employee,
+        User $admin,
+        ExpenseCategory $category,
+        string $description,
+        string $userComment,
+        float $amount,
+        int $requestDaysAgo,
+        int $approvedDaysAgo,
+        int $grantedDaysAgo,
+        string $label
+    ): void {
         $reimbursement = Reimbursement::where('user_id', $employee->id)->where('description', $description)->first();
+        $requestDate = Carbon::today()->subDays($requestDaysAgo);
+        $approvedAt = Carbon::now()->subDays($approvedDaysAgo);
+        $grantedAt = Carbon::now()->subDays($grantedDaysAgo);
 
         if (! $reimbursement) {
             $reimbursement = Reimbursement::create([
                 'user_id' => $employee->id,
                 'description' => $description,
-                'user_comment' => 'Purchased high-speed field backup modem and data packs.',
+                'user_comment' => $userComment,
                 'expense_category_id' => $category->id,
-                'amount' => 2400.00,
-                'date' => Carbon::today()->subDays(5),
+                'amount' => $amount,
+                'date' => $requestDate,
                 'status' => 'granted',
                 'submitted_by_name' => $employee->name,
                 'approved_by' => $admin->name,
-                'approved_at' => Carbon::now()->subDays(3),
+                'approved_at' => $approvedAt,
                 'is_request' => true,
             ]);
 
             Payout::create([
                 'reimbursement_id' => $reimbursement->id,
-                'request_date' => Carbon::today()->subDays(5),
-                'approved_at' => Carbon::now()->subDays(3),
-                'granted_at' => Carbon::now()->subDays(1),
+                'request_date' => $requestDate,
+                'approved_at' => $approvedAt,
+                'granted_at' => $grantedAt,
                 'approved_by' => $admin->name,
                 'granted_by' => $admin->name,
                 'payout_method' => 'Cash',
-                'amount' => 2400.00,
+                'amount' => $amount,
                 'granter_signature' => self::DEMO_SIGNATURE_ADMIN,
                 'employee_signature' => null,
                 'acknowledged_at' => null,
             ]);
 
-            $this->info("Created Granted Reimbursement #{$reimbursement->id} with Payout awaiting employee signature.");
+            $this->info("Created {$label} #{$reimbursement->id} with Payout awaiting employee signature.");
         } else {
             $reimbursement->forceFill([
                 'status' => 'granted',
+                'date' => $requestDate,
                 'approved_by' => $admin->name,
-                'approved_at' => Carbon::now()->subDays(3),
+                'approved_at' => $approvedAt,
             ])->save();
 
             Payout::updateOrCreate(
                 ['reimbursement_id' => $reimbursement->id],
                 [
-                    'request_date' => Carbon::today()->subDays(5),
-                    'approved_at' => Carbon::now()->subDays(3),
-                    'granted_at' => Carbon::now()->subDays(1),
+                    'request_date' => $requestDate,
+                    'approved_at' => $approvedAt,
+                    'granted_at' => $grantedAt,
                     'approved_by' => $admin->name,
                     'granted_by' => $admin->name,
                     'payout_method' => 'Cash',
-                    'amount' => 2400.00,
+                    'amount' => $amount,
                     'granter_signature' => self::DEMO_SIGNATURE_ADMIN,
                     'employee_signature' => null,
                     'acknowledged_at' => null,
                 ]
             );
 
-            $this->info("Reset Granted Reimbursement #{$reimbursement->id} awaiting employee signature.");
+            $this->info("Reset {$label} #{$reimbursement->id} awaiting employee signature.");
         }
     }
 
