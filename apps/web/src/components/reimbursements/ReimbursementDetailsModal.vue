@@ -191,6 +191,14 @@ function categoryName(record) {
         <div class="px-6 pt-8 pb-4 border-b border-slate-100 shrink-0">
           <div class="flex items-start justify-between gap-4">
             <div>
+              <p
+                data-testid="reimbursement-ref-number"
+                class="text-[11px] text-slate-400 uppercase tracking-wide mb-1"
+              >
+                Reimbursement Ref #{{
+                  viewingRecord.reference_no || viewingRecord.id
+                }}
+              </p>
               <div class="flex flex-wrap items-center gap-2.5">
                 <h2 class="text-2xl font-bold text-slate-800">
                   {{

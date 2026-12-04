@@ -708,7 +708,9 @@ describe("ReimbursementDetailsModal — Edit & Resubmit button for revised reimb
         },
       });
 
-      expect(wrapper.text()).not.toContain("RMB-2026-00042");
+      expect(wrapper.find('[data-testid="reimbursement-ref-number"]').text()).toBe(
+        "Reimbursement Ref #RMB-2026-00042",
+      );
       expect(wrapper.text()).toContain("From TS");
       expect(wrapper.text()).toContain("Ticket TKT-0077");
       expect(wrapper.text()).toContain("Linked Support Ticket (TS)");

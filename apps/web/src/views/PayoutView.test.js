@@ -292,8 +292,10 @@ describe("PayoutView (G2-048 to G2-052)", () => {
     expect(rows.map((r) => r.id)).toEqual([102, 101]);
 
     const text = wrapper.text();
-    expect(text).toContain("#101");
-    expect(text).toContain("#102");
+    expect(text).toContain("Office Supplies");
+    expect(text).toContain("Client Dinner");
+    expect(text).not.toContain("#101");
+    expect(text).not.toContain("#102");
     expect(text).not.toContain("#103");
     expect(text).not.toContain("#104");
     expect(text).not.toContain("#105");
@@ -525,9 +527,10 @@ describe("PayoutView (G2-048 to G2-052)", () => {
       ]);
 
       const text = wrapper.text();
-      expect(text).toContain("#201");
-      expect(text).toContain("#202");
+      expect(text).not.toContain("#201");
+      expect(text).not.toContain("#202");
       expect(text).toContain("Field Audit Travel");
+      expect(text).toContain("Site Inspection Cash");
       expect(text).toContain("Bank Transfer");
       expect(text).not.toContain("#203");
       expect(text).not.toContain("#204");

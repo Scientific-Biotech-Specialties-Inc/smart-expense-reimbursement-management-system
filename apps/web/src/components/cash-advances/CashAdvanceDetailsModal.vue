@@ -763,8 +763,11 @@ async function confirmAcknowledge() {
         <div class="px-6 pt-8 pb-4 border-b border-slate-100 shrink-0">
           <div class="flex items-start justify-between gap-4 pr-6">
             <div>
-              <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-1">
-                Cash Advance Ref #{{ record.id }}
+              <p
+                data-testid="cash-advance-ref-number"
+                class="text-[11px] text-slate-400 uppercase tracking-wide mb-1"
+              >
+                Cash Advance Ref #{{ record.reference_no || record.id }}
               </p>
               <div class="flex flex-wrap items-center gap-2.5">
                 <h2 class="text-2xl font-bold text-slate-800">
