@@ -611,7 +611,7 @@ describe("ReimbursementDetailsModal — Edit & Resubmit button for revised reimb
   });
 
   describe("Fast-Track & Secondary Accounting Audit Badges", () => {
-    it("displays [Fast-Track Eligible] badge when fast_track_eligible is true", () => {
+    it("displays Accredited Vendor badge when fast_track_eligible is true", () => {
       const wrapper = mount(ReimbursementDetailsModal, {
         props: {
           viewingRecord: {
@@ -631,7 +631,7 @@ describe("ReimbursementDetailsModal — Edit & Resubmit button for revised reimb
         },
       });
 
-      expect(wrapper.text()).toContain("[Fast-Track Eligible]");
+      expect(wrapper.text()).toContain("Accredited Vendor");
     });
 
     it("displays Secondary Accounting Audit Required warning before audit confirmation and Completed card after", () => {
