@@ -240,7 +240,7 @@ describe("ReimbursementFormView — revise submit button stays disabled until ch
     expect(btn.attributes("disabled")).toBeDefined();
 
     // Edit user comment
-    const commentBox = wrapper.find("textarea");
+    const commentBox = wrapper.find('textarea:not([data-testid="receipt-notes-input"])');
     await commentBox.setValue("Updated explanation per admin feedback");
     await flushPromises();
     expect(btn.attributes("disabled")).toBeUndefined();

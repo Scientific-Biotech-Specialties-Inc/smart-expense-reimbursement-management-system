@@ -296,7 +296,8 @@ describe("Revision workflow edge cases (manual markers, submit bypass, signature
     expect(submitBtn().attributes("disabled")).toBeDefined();
 
     // Edit comment -> enabled -> switch to manual without file -> disabled
-    await wrapper.find("textarea").setValue("Updated comment");
+    const commentBox = wrapper.find('textarea:not([data-testid="receipt-notes-input"])');
+    await commentBox.setValue("Updated comment");
     await flushPromises();
     expect(submitBtn().attributes("disabled")).toBeUndefined();
 
@@ -306,7 +307,7 @@ describe("Revision workflow edge cases (manual markers, submit bypass, signature
 
     // Switch back to template + revert comment -> disabled
     await wrapper.find('[data-testid="mode-template"]').trigger("click");
-    await wrapper.find("textarea").setValue("Initial comment");
+    await commentBox.setValue("Initial comment");
     await flushPromises();
     expect(submitBtn().attributes("disabled")).toBeDefined();
   });
