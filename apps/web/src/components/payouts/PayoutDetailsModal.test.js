@@ -202,7 +202,8 @@ describe("PayoutDetailsModal", () => {
 
     expect(wrapper.findComponent({ name: "BaseSignaturePad" }).exists()).toBe(false);
     expect(wrapper.find('[data-testid="acknowledge-payout-btn"]').exists()).toBe(false);
-    expect(wrapper.text()).toContain("Awaiting Acknowledgement");
+    expect(wrapper.text()).toContain("No employee signature recorded.");
+    expect(wrapper.text()).not.toContain("Awaiting Acknowledgement");
   });
 
   it("allows an admin to sign and acknowledge when the payout belongs to their own submission", async () => {

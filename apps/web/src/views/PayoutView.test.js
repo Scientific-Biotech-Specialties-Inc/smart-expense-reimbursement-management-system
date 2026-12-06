@@ -503,7 +503,8 @@ describe("PayoutView (G2-048 to G2-052)", () => {
     const modal = wrapper.findComponent(PayoutDetailsModal);
     expect(modal.findComponent({ name: "BaseSignaturePad" }).exists()).toBe(false);
     expect(modal.find('[data-testid="acknowledge-payout-btn"]').exists()).toBe(false);
-    expect(modal.text()).toContain("Awaiting Acknowledgement");
+    expect(modal.text()).toContain("No employee signature recorded.");
+    expect(modal.text()).not.toContain("Awaiting Acknowledgement");
     expect(modal.text()).toContain("Finance Manager"); // Approved By
     expect(modal.text()).toContain("Cashier Jane"); // Granted By
   });
@@ -672,7 +673,8 @@ describe("PayoutView (G2-048 to G2-052)", () => {
       expect(modal.findComponent({ name: "BaseSignaturePad" }).exists()).toBe(false);
       expect(modal.find('[data-testid="acknowledge-payout-btn"]').exists()).toBe(false);
       expect(modal.text()).toContain("Cash Advance");
-      expect(modal.text()).toContain("Awaiting Acknowledgement");
+      expect(modal.text()).toContain("No employee signature recorded.");
+      expect(modal.text()).not.toContain("Awaiting Acknowledgement");
     });
 
     it("combines loading state from cashAdvanceStore and supports cash_advance deep linking", async () => {
