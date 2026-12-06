@@ -5,7 +5,7 @@ import { useAuthStore } from "@/stores/auth";
 import BaseButton from "@/components/base/BaseButton.vue";
 import BaseSignaturePad from "@/components/base/BaseSignaturePad.vue";
 import { formatAmount, formatDate } from "@/utils/formatters";
-import { Wallet, AlertTriangle, Eye, EyeOff, X } from "lucide-vue-next";
+import { Eye, EyeOff, X } from "lucide-vue-next";
 
 const auth = getActivePinia() ? useAuthStore() : null;
 
@@ -122,23 +122,19 @@ function handleConfirm() {
         @click.stop
       >
         <!-- Modal Header -->
-        <div class="border-b border-slate-100 bg-slate-50/80 px-6 py-4 flex items-center justify-between">
-          <div class="flex items-center gap-3">
-            <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-200">
-              <Wallet class="w-5 h-5" />
-            </div>
-            <div>
-              <h3 class="font-heading text-base font-bold text-slate-800">
-                {{ isConfirmStep ? confirmTitle : title }}
-              </h3>
-              <p class="text-[11px] text-slate-500 font-medium">
-                Ref #{{ record?.id }} &bull; {{ formatAmount(record?.amount || 0, record?.currency || 'PHP') }}
-              </p>
-            </div>
+        <div class="border-b border-slate-200 bg-emerald-50/80 px-6 py-4 flex items-center justify-between gap-4">
+          <div>
+            <h3 class="font-heading text-lg font-bold tracking-tight text-emerald-700">
+              {{ isConfirmStep ? confirmTitle : title }}
+            </h3>
+            <p class="text-xs text-emerald-700/80 font-medium mt-0.5">
+              Ref #{{ record?.id }} &bull; {{ formatAmount(record?.amount || 0, record?.currency || 'PHP') }}
+            </p>
           </div>
           <button
             type="button"
-            class="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition-colors"
+            class="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-200/60 transition-colors"
+            aria-label="Close modal"
             @click="handleClose"
           >
             <X class="w-4 h-4" />
@@ -146,7 +142,7 @@ function handleConfirm() {
         </div>
 
     <!-- Modal Body -->
-    <div class="p-6 flex flex-col gap-5 max-h-[80vh] overflow-y-auto">
+    <div class="px-6 pt-4 pb-5 flex flex-col gap-4 max-h-[80vh] overflow-y-auto">
       <!-- Step 1: Payout Details & Signature Form -->
       <template v-if="!isConfirmStep">
         <!-- Auto-filled Read-Only Grid (G2-044, G2-045) -->
@@ -256,32 +252,32 @@ function handleConfirm() {
 
       <!-- Step 2: Handover Confirmation & Password (G2-046 Task 3) -->
       <template v-else>
-        <div class="rounded-xl border border-amber-200 bg-amber-50/70 p-4 space-y-2 text-left">
-          <div class="flex items-center gap-2 text-amber-700 font-bold text-sm">
-            <AlertTriangle class="w-4 h-4 shrink-0" />
-            <span>Has the money been handed to the employee?</span>
-          </div>
+        <div class="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-1 text-left">
+          <p class="text-sm font-semibold text-amber-900">
+            Has the money been handed to the employee?
+          </p>
           <p class="text-xs text-slate-600 leading-relaxed">
-            Please confirm that {{ formatAmount(record?.amount || 0, record?.currency || 'PHP') }} has been physically or digitally handed over to the employee. Once submitted, this payout will be marked as Granted and locked for audit.
+            Confirm handover of {{ formatAmount(record?.amount || 0, record?.currency || 'PHP') }}. Once submitted, this payout is marked Granted and locked for audit.
           </p>
         </div>
 
-        <div class="input-wrapper">
-          <label class="input-label mb-1 block">
-            Confirm Password <span class="text-danger">*</span>
+        <div class="space-y-1.5">
+          <label class="block text-xs font-medium text-slate-700">
+            Password
           </label>
           <div class="relative">
             <input
               :type="showPassword ? 'text' : 'password'"
               v-model="password"
               class="input w-full pr-10"
-              placeholder="Enter your current password"
+              placeholder="Enter your password"
               autocomplete="current-password"
               @keyup.enter="handleConfirm"
             />
             <button
               type="button"
               class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
+              :aria-label="showPassword ? 'Hide password' : 'Show password'"
               tabindex="-1"
               @click="showPassword = !showPassword"
             >

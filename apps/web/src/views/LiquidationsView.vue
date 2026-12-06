@@ -1938,12 +1938,12 @@ onMounted(async () => {
       :title="revertingId ? 'Revert Settlement to Pending' : 'Liquidation Settlement Audit'"
       :description="
         approvingId
-          ? 'Are you sure you want to approve this liquidation settlement? This will mark the cash advance as settled.'
+          ? 'Enter your password to approve and settle this liquidation.'
           : revertingId
-            ? 'Are you sure you want to revert this liquidation settlement back to Pending status? Please verify your identity by entering your password.'
+            ? 'Enter your password to revert this settlement to Pending.'
             : revisionAction === 'revise'
-              ? 'Please provide instructions to request revision of this liquidation settlement.'
-              : 'Please provide a comment to authorize rejecting this liquidation settlement.'
+              ? 'Enter your password to request revision for this liquidation.'
+              : 'Enter your password to reject this liquidation.'
       "
       v-model:password="confirmPassword"
       v-model:comment="rejectionComment"
