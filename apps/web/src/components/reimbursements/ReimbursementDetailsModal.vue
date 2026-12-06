@@ -29,6 +29,7 @@ import {
   Ticket,
   Wallet,
   PenTool,
+  RotateCcw,
 } from "lucide-vue-next";
 
 const props = defineProps({
@@ -48,6 +49,7 @@ const emit = defineEmits([
   "reject",
   "approve",
   "grant",
+  "revert",
   "edit",
   "open-payout",
 ]);
@@ -1236,7 +1238,9 @@ function categoryName(record) {
             <div class="w-full sm:w-auto">
               <select
                 @change="
-                  emit('reject', viewingRecord.id, $event.target.value);
+                  $event.target.value === 'revert'
+                    ? emit('revert', viewingRecord.id)
+                    : emit('reject', viewingRecord.id, $event.target.value);
                   $event.target.value = '';
                 "
                 class="w-full sm:w-auto py-2.5 px-4 border border-slate-200 text-slate-700 text-sm font-medium rounded-lg bg-white hover:bg-slate-50 transition-colors text-center cursor-pointer"
@@ -1245,6 +1249,12 @@ function categoryName(record) {
                 <option value="" disabled selected>Actions ▾</option>
                 <option value="revise">Request Revision</option>
                 <option value="reject">Reject</option>
+                <option
+                  v-if="normalizeStatus(viewingRecord.status) === 'revise'"
+                  value="revert"
+                >
+                  Revert to Pending
+                </option>
               </select>
             </div>
             <button
@@ -1256,22 +1266,58 @@ function categoryName(record) {
           </template>
         </footer>
 
-        <!-- Footer Actions (Admin: Approved → Grant) -->
+        <!-- Footer Actions (Admin: Approved → Grant / Revert) -->
         <footer
           v-if="
             auth.isAdmin &&
             viewingRecord &&
             normalizeStatus(viewingRecord.status) === 'approved'
           "
-          class="px-6 py-4 border-t border-slate-100 shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-end"
+          class="px-6 py-4 border-t border-slate-100 shrink-0 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end"
         >
-          <button
+          <template v-if="!isOwnSubmission">
+            <BaseButton
+              data-testid="revert-reimbursement-btn"
+              variant="secondary"
+              type="button"
+              class="w-full sm:w-auto"
+              @click="emit('revert', viewingRecord.id)"
+            >
+              <RotateCcw class="w-4 h-4" />
+              <span>Revert to Pending</span>
+            </BaseButton>
+            <button
+              class="w-full sm:w-auto px-5 py-2.5 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors shadow-sm flex items-center justify-center gap-2"
+              @click="emit('grant', viewingRecord.id)"
+            >
+              <Wallet class="w-4 h-4" /> Grant Claim
+            </button>
+          </template>
+          <p v-else class="text-sm text-danger text-center sm:text-right">
+            You cannot process your own request.
+          </p>
+        </footer>
+
+        <!-- Footer Actions (Admin: Rejected → Revert to Pending) -->
+        <footer
+          v-if="
+            auth.isAdmin &&
+            viewingRecord &&
+            normalizeStatus(viewingRecord.status) === 'rejected'
+          "
+          class="px-6 py-4 border-t border-slate-100 shrink-0 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end"
+        >
+          <BaseButton
             v-if="!isOwnSubmission"
-            class="w-full sm:w-auto px-5 py-2.5 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors shadow-sm flex items-center justify-center gap-2"
-            @click="emit('grant', viewingRecord.id)"
+            data-testid="revert-reimbursement-btn"
+            variant="secondary"
+            type="button"
+            class="w-full sm:w-auto"
+            @click="emit('revert', viewingRecord.id)"
           >
-            <Wallet class="w-4 h-4" /> Grant Claim
-          </button>
+            <RotateCcw class="w-4 h-4" />
+            <span>Revert to Pending</span>
+          </BaseButton>
           <p v-else class="text-sm text-danger text-center sm:text-right">
             You cannot process your own request.
           </p>

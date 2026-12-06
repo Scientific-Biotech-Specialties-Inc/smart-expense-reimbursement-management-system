@@ -339,16 +339,26 @@ class ReimbursementLogicTest extends TestCase
             'last_name' => 'User',
         ]);
 
-        $response = $this->withHeaders([
+        $notesResponse = $this->withHeaders([
             'Authorization' => 'Bearer ' . $token,
         ])->patchJson("/api/reimbursements/{$reimbursement->id}", [
-            'status' => 'approved',
             'admin_notes' => 'Looks good.'
         ]);
 
-        $response->assertStatus(200);
-        $this->assertEquals('approved', $response->json('data.status'));
-        $this->assertEquals('Looks good.', $response->json('data.admin_notes'));
+        $notesResponse->assertStatus(200);
+        $this->assertEquals('pending', $notesResponse->json('data.status'));
+        $this->assertEquals('Looks good.', $notesResponse->json('data.admin_notes'));
+
+        $bypassResponse = $this->withHeaders([
+            'Authorization' => 'Bearer ' . $token,
+        ])->patchJson("/api/reimbursements/{$reimbursement->id}", [
+            'status' => 'approved',
+            'admin_notes' => 'Bypass attempt'
+        ]);
+
+        $bypassResponse->assertStatus(403);
+        $reimbursement->refresh();
+        $this->assertEquals('pending', $reimbursement->status);
     }
 
     public function test_detail_panel_returns_accurate_data(): void

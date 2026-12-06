@@ -67,6 +67,7 @@ describe("DecisionConfirmationModal", () => {
   it.each([
     ["reject", "bg-red-50/80"],
     ["revise", "bg-yellow-50/80"],
+    ["revert", "bg-amber-50/80"],
     ["approve", "bg-emerald-50/80"],
     ["grant", "bg-emerald-50/80"],
     ["disburse", "bg-slate-50/80"],
@@ -82,6 +83,41 @@ describe("DecisionConfirmationModal", () => {
 
     const header = wrapper.find(".border-b.border-slate-200");
     expect(header.classes()).toContain(expectedBgClass);
+  });
+
+  it("enforces 2-step reason (10-255 chars) and password flow for revert mode", async () => {
+    setActivePinia(createPinia());
+    const wrapper = mount(DecisionConfirmationModal, {
+      props: {
+        isOpen: true,
+        mode: "revert",
+        comment: "  short  ",
+        password: "",
+      },
+      global: { stubs },
+    });
+
+    expect(wrapper.text()).toContain("Revert Request to Pending");
+    const nextBtn = wrapper.findAll("button").find((b) => b.text().includes("Confirm Revert"));
+    expect(nextBtn).toBeDefined();
+    expect(nextBtn.attributes("disabled")).toBeDefined();
+
+    await wrapper.setProps({ comment: "Reverting approved claim to inspect VAT breakdown" });
+    expect(nextBtn.attributes("disabled")).toBeUndefined();
+
+    await nextBtn.trigger("click");
+    expect(wrapper.text()).toContain("Confirm Revert to Pending");
+    expect(wrapper.text()).toContain("Revert Reason");
+    expect(wrapper.text()).toContain("Reverting approved claim to inspect VAT breakdown");
+
+    const proceedBtn = wrapper.findAll("button").find((b) => b.text().includes("Proceed"));
+    expect(proceedBtn.attributes("disabled")).toBeDefined();
+
+    await wrapper.setProps({ password: "secret-password" });
+    expect(proceedBtn.attributes("disabled")).toBeUndefined();
+
+    await proceedBtn.trigger("click");
+    expect(wrapper.emitted("confirm")).toHaveLength(1);
   });
 
   it("keeps reject icon and title while closing even if parent resets mode to revise", async () => {

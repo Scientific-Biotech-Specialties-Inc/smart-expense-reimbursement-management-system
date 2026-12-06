@@ -97,4 +97,16 @@ class CashAdvancePolicy
     {
         return $cashAdvance->user_id === $user->id;
     }
+
+    /**
+     * Determine whether the user can revert the cash advance back to pending.
+     */
+    public function revert(User $user, CashAdvance $cashAdvance): bool
+    {
+        if (!$user->can('serms.cash_advances.manage')) {
+            return false;
+        }
+
+        return (int) $cashAdvance->user_id !== (int) $user->id;
+    }
 }

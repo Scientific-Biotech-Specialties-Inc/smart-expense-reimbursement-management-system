@@ -6,6 +6,7 @@ export function useReimbursementDecisions(store, addToast, viewingRecord) {
   const approvingId = ref(null);
   const rejectingId = ref(null);
   const grantingId = ref(null);
+  const revertingId = ref(null);
   const rejectionComment = ref("");
   const confirmPassword = ref("");
   const secondaryAuditConfirmed = ref(false);
@@ -19,13 +20,16 @@ export function useReimbursementDecisions(store, addToast, viewingRecord) {
     return store.items.find((item) => String(item.id) === String(id)) || null;
   }
 
-  function isOwnSubmission() {
+  function isOwnSubmission(targetId = null) {
+    const record = targetId !== null && targetId !== undefined
+      ? getTargetRecord(targetId)
+      : viewingRecord.value;
     const currentUserId = auth.user?.id;
     const ownerId =
-      viewingRecord.value?.user?.id ??
-      viewingRecord.value?.user_id ??
-      viewingRecord.value?.userId ??
-      viewingRecord.value?.submitted_by;
+      record?.user?.id ??
+      record?.user_id ??
+      record?.userId ??
+      record?.submitted_by;
 
     return (
       currentUserId !== null &&
@@ -37,7 +41,7 @@ export function useReimbursementDecisions(store, addToast, viewingRecord) {
   }
 
   function openApproveModal(id) {
-    if (isOwnSubmission()) {
+    if (isOwnSubmission(id)) {
       addToast({
         message: "You cannot process your own request.",
         type: "error",
@@ -100,7 +104,7 @@ export function useReimbursementDecisions(store, addToast, viewingRecord) {
   const revisionAction = ref("revise"); // 'revise' | 'reject'
 
   function openRejectModal(id, action = "revise") {
-    if (isOwnSubmission()) {
+    if (isOwnSubmission(id)) {
       addToast({
         message: "You cannot process your own request.",
         type: "error",
@@ -178,7 +182,7 @@ export function useReimbursementDecisions(store, addToast, viewingRecord) {
   }
 
   function openGrantModal(id) {
-    if (isOwnSubmission()) {
+    if (isOwnSubmission(id)) {
       addToast({
         message: "You cannot process your own request.",
         type: "error",
@@ -217,10 +221,81 @@ export function useReimbursementDecisions(store, addToast, viewingRecord) {
     }
   }
 
+  function openRevertModal(id) {
+    if (isOwnSubmission(id)) {
+      addToast({
+        message: "You cannot process your own request.",
+        type: "error",
+      });
+      return;
+    }
+
+    revertingId.value = id;
+    rejectionComment.value = "";
+    confirmPassword.value = "";
+  }
+
+  function cancelRevert() {
+    revertingId.value = null;
+    rejectionComment.value = "";
+    confirmPassword.value = "";
+  }
+
+  async function confirmRevert() {
+    if (!revertingId.value || isReviewSubmitting.value) return;
+    const trimmedReason = (rejectionComment.value || "").trim();
+    if (!confirmPassword.value?.trim()) {
+      addToast({
+        message: "Password is required to revert this request.",
+        type: "error",
+      });
+      return;
+    }
+    if (trimmedReason.length < 10) {
+      addToast({
+        message: "Revert reason must be at least 10 characters.",
+        type: "error",
+      });
+      return;
+    }
+    if (trimmedReason.length > 255) {
+      addToast({
+        message: "Revert reason cannot exceed 255 characters.",
+        type: "error",
+      });
+      return;
+    }
+
+    isReviewSubmitting.value = true;
+    try {
+      const updated = await store.revert(
+        revertingId.value,
+        trimmedReason,
+        confirmPassword.value,
+      );
+      if (viewingRecord.value?.id === revertingId.value) {
+        viewingRecord.value = updated;
+      }
+      addToast({
+        message: "Reimbursement reverted to pending.",
+        type: "success",
+      });
+      cancelRevert();
+    } catch (e) {
+      addToast({
+        message: e.message || "Error reverting reimbursement",
+        type: "error",
+      });
+    } finally {
+      isReviewSubmitting.value = false;
+    }
+  }
+
   return {
     approvingId,
     rejectingId,
     grantingId,
+    revertingId,
     revisionAction,
     rejectionComment,
     confirmPassword,
@@ -236,5 +311,8 @@ export function useReimbursementDecisions(store, addToast, viewingRecord) {
     openGrantModal,
     cancelGrant,
     confirmGrant,
+    openRevertModal,
+    cancelRevert,
+    confirmRevert,
   };
 }

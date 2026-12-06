@@ -22,6 +22,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 > **Note for AI Subagents & Developers:** Always consult this file when you need chronological historical context, previous architectural pivots, or design rationale before modifying codebase features or documentation guides.
 
+## [Unreleased] - Dec 6, 2026
+
+### Added
+- **Admin "Revert to Pending" Specification (`docs/SERMS.md`, `apps/api`, `apps/web`):**
+  - Documented the Admin **Revert to Pending** workflow in `docs/SERMS.md` (§4.2, §6.1, §6.4) across Reimbursements, Cash Advances, and Liquidations, including eligible source statuses, `revision_count` decrement rules, Liquidation balance restoration with immutable `penalties`, `403` self-revert & `409` active-replacement conflict guards, passwordless `PATCH /api/reimbursements/{id}` status lockdown, `CLAIM_REVERTED` / `CASH_ADVANCE_REVERTED` / `LIQUIDATION_REVERTED` audit actions, employee notifications, `DB::afterCommit()` `PRS`/`TS` status syncs, and the two-step `DecisionConfirmationModal.vue` (`mode="revert"`) UI across table and modal actions.
+
 ## [Unreleased] - Dec 4, 2026
 
 ### Changed

@@ -35,6 +35,7 @@ import {
   Eye,
   MapPin,
   PenTool,
+  RotateCcw,
 } from "lucide-vue-next";
 
 const props = defineProps({
@@ -621,7 +622,7 @@ async function downloadDocument() {
 function requestConfirmation(action) {
   if (
     isOwnSubmission.value &&
-    ["approve", "revise", "reject", "disburse"].includes(action)
+    ["approve", "revise", "reject", "disburse", "revert"].includes(action)
   ) {
     addToast({
       message: "You cannot process your own request.",
@@ -701,10 +702,19 @@ async function confirmAdminDecision() {
         confirmationAction.value,
         adminPassword.value,
       );
+    } else if (confirmationAction.value === "revert") {
+      await store.revertRequest(
+        id,
+        adminReviewNotes.value.trim(),
+        adminPassword.value,
+      );
     }
 
     addToast({
-      message: `Request successfully ${confirmationAction.value}d`,
+      message:
+        confirmationAction.value === "revert"
+          ? "Cash advance reverted to pending."
+          : `Request successfully ${confirmationAction.value}d`,
       type: "success",
     });
     adminPassword.value = "";
@@ -1050,7 +1060,7 @@ async function confirmAdminDecision() {
             <span>{{ isExporting ? "Exporting..." : "Export Report" }}</span>
           </BaseButton>
 
-          <template v-if="['pending', 'revise', 'approved'].includes(record.status)">
+          <template v-if="['pending', 'revise', 'approved', 'rejected'].includes(normalizeStatus(record.status))">
             <p
               v-if="isOwnSubmission"
               class="text-sm text-danger text-center sm:text-right"
@@ -1061,7 +1071,7 @@ async function confirmAdminDecision() {
               v-else
               class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end"
             >
-              <template v-if="['pending', 'revise'].includes(record.status)">
+              <template v-if="['pending', 'revise'].includes(normalizeStatus(record.status))">
                 <div class="w-full sm:w-auto">
                   <select
                     class="w-full sm:w-auto py-2.5 px-4 border border-slate-200 text-slate-700 text-sm font-medium rounded-lg bg-white hover:bg-slate-50 transition-colors text-center cursor-pointer"
@@ -1074,6 +1084,12 @@ async function confirmAdminDecision() {
                     <option value="" disabled selected>Actions ▾</option>
                     <option value="revise">Request Revision</option>
                     <option value="reject">Reject</option>
+                    <option
+                      v-if="normalizeStatus(record.status) === 'revise'"
+                      value="revert"
+                    >
+                      Revert to Pending
+                    </option>
                   </select>
                 </div>
                 <button
@@ -1085,7 +1101,18 @@ async function confirmAdminDecision() {
                   Approve
                 </button>
               </template>
-              <template v-if="record.status === 'approved'">
+              <template v-if="normalizeStatus(record.status) === 'approved'">
+                <BaseButton
+                  v-if="!record.disbursement"
+                  data-testid="revert-cash-advance-btn"
+                  variant="secondary"
+                  type="button"
+                  class="w-full sm:w-auto"
+                  @click="requestConfirmation('revert')"
+                >
+                  <RotateCcw class="w-4 h-4" />
+                  <span>Revert to Pending</span>
+                </BaseButton>
                 <button
                   class="w-full sm:w-auto py-2.5 px-5 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors shadow-sm flex items-center justify-center gap-2"
                   type="button"
@@ -1094,6 +1121,19 @@ async function confirmAdminDecision() {
                   <Wallet class="w-4 h-4" />
                   Disburse
                 </button>
+              </template>
+              <template v-if="normalizeStatus(record.status) === 'rejected'">
+                <BaseButton
+                  v-if="!record.disbursement"
+                  data-testid="revert-cash-advance-btn"
+                  variant="secondary"
+                  type="button"
+                  class="w-full sm:w-auto"
+                  @click="requestConfirmation('revert')"
+                >
+                  <RotateCcw class="w-4 h-4" />
+                  <span>Revert to Pending</span>
+                </BaseButton>
               </template>
             </div>
           </template>

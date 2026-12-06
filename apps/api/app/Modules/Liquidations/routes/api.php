@@ -11,6 +11,7 @@ Route::middleware(['auth.external', 'throttle:serms-api'])->group(function () {
     Route::post('/receipts/{id}/retry-ocr', [LiquidationController::class, 'retryOcr'])->middleware('throttle:serms-exports-ocr');
     Route::get('/{id}', [LiquidationController::class, 'show']);
     Route::post('/{id}/audit', [LiquidationController::class, 'audit'])->middleware('throttle:serms-password');
+    Route::post('/{id}/revert', [LiquidationController::class, 'revert'])->middleware('throttle:serms-password');
     Route::put('/{id}', [LiquidationController::class, 'update']);
     Route::delete('/{id}', [LiquidationController::class, 'destroy'])->middleware('throttle:serms-password');
 });

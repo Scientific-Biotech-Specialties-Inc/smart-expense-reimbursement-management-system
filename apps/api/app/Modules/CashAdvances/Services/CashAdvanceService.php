@@ -12,12 +12,14 @@ use App\Modules\Notifications\Services\NotificationService;
 use App\Modules\Penalties\Services\PenaltyStrikeService;
 use App\Modules\Users\Models\User;
 use App\Modules\Shared\Services\PasswordVerificationService;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use App\Modules\AuditLogs\Services\AuditLogService;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class CashAdvanceService
 {
@@ -265,6 +267,13 @@ class CashAdvanceService
                 ]);
             }
 
+            $lockedAdvance = CashAdvance::where('id', $advance->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedAdvance->status !== 'approved' || $lockedAdvance->disbursement()->exists()) {
+                throw new ConflictHttpException('Conflict. Cash advance is not in an approved state.');
+            }
+            $advance = $lockedAdvance;
+
             $payoutMethod = $data['payout_method'] ?? $data['channel'] ?? 'Cash';
             $payoutMethodOther = $data['payout_method_other'] ?? null;
             $channel = $data['channel'] ?? ($payoutMethod === 'Other' && $payoutMethodOther ? $payoutMethodOther : $payoutMethod);
@@ -477,6 +486,77 @@ class CashAdvanceService
             $this->dispatchPrsStatusUpdate($advance);
 
             return $advance;
+        });
+    }
+
+    /**
+     * Revert an approved, revise, or rejected cash advance back to pending status.
+     */
+    public function revertAdvance(CashAdvance $advance, User $user, string $reason, string $password, Request $requestContext): CashAdvance
+    {
+        return DB::transaction(function () use ($advance, $user, $reason, $password, $requestContext) {
+            $locked = CashAdvance::where('id', $advance->id)->lockForUpdate()->firstOrFail();
+
+            if ((int) $locked->user_id === (int) $user->id) {
+                throw new AuthorizationException('Conflict. Self-revert is strictly prohibited.');
+            }
+
+            $fromStatus = strtolower((string) $locked->status);
+            if ($locked->disbursement()->exists() || !in_array($fromStatus, ['approved', 'revise', 'rejected'], true)) {
+                throw new ConflictHttpException('Only approved, revise, or rejected cash advances (prior to disbursement) can be reverted to pending.');
+            }
+
+            if (!PasswordVerificationService::verify($requestContext, $password)) {
+                throw ValidationException::withMessages([
+                    'password' => ['Invalid password. Please try again.'],
+                ]);
+            }
+
+            $beforeState = $locked->toArray();
+            $currentCount = (int) ($locked->revision_count ?? 0);
+            $newCount = in_array($fromStatus, ['revise', 'rejected'], true)
+                ? max(0, $currentCount - 1)
+                : $currentCount;
+
+            $locked->update([
+                'status' => 'pending',
+                'revision_count' => $newCount,
+            ]);
+
+            CashAdvanceStatusHistory::create([
+                'cash_advance_id' => $locked->id,
+                'from_status' => $fromStatus,
+                'to_status' => 'pending',
+                'changed_by' => $user->id,
+            ]);
+
+            $afterState = array_merge($locked->fresh()->toArray(), ['comment' => $reason]);
+
+            AuditLogService::log(
+                actorId: $user->id,
+                actorRole: $user->role ?? 'admin',
+                actionType: 'CASH_ADVANCE_REVERTED',
+                entityType: 'cash_advance',
+                entityId: $locked->id,
+                beforeState: $beforeState,
+                afterState: $afterState,
+                ipAddress: $requestContext->ip()
+            );
+
+            NotificationService::notifyUser(
+                userId: $locked->user_id,
+                type: 'cash_advance_reverted',
+                module: 'Cash Advance',
+                title: 'Cash Advance Reverted to Pending',
+                message: "Your cash advance request of " . NotificationService::formatPeso($locked->amount) . " was reverted to Pending by {$user->name}. Reason: \"{$reason}\"",
+                recordLink: "/cash-advances?view={$locked->id}",
+                recordType: 'cash_advance',
+                recordId: $locked->id
+            );
+
+            $this->dispatchPrsStatusUpdate($locked, $reason);
+
+            return $locked;
         });
     }
 

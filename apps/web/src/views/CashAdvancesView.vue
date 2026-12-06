@@ -6,6 +6,7 @@ import { useAuthStore } from "@/stores/auth";
 import { useToast } from "@/composables/useToast";
 import { useCashAdvanceList } from "@/composables/useCashAdvanceList";
 import DeleteConfirmModal from "@/components/base/DeleteConfirmModal.vue";
+import DecisionConfirmationModal from "@/components/base/DecisionConfirmationModal.vue";
 
 import BaseKpiGrid from "@/components/base/BaseKpiGrid.vue";
 import BaseUtilityToolbar from "@/components/base/BaseUtilityToolbar.vue";
@@ -201,6 +202,76 @@ const kpis = computed(() => {
 
 const isDeleteModalOpen = ref(false);
 const deletingRequestId = ref(null);
+const revertingRecord = ref(null);
+const revertReason = ref("");
+const revertPassword = ref("");
+const isRevertSubmitting = ref(false);
+
+function openTableRevertModal(row) {
+  const ownerId = row?.userId ?? row?.user_id ?? row?.requester?.id;
+  if (
+    auth.user?.id !== null &&
+    auth.user?.id !== undefined &&
+    ownerId !== null &&
+    ownerId !== undefined &&
+    String(auth.user.id) === String(ownerId)
+  ) {
+    addToast({
+      message: "You cannot process your own request.",
+      type: "error",
+    });
+    return;
+  }
+  revertingRecord.value = row;
+  revertReason.value = "";
+  revertPassword.value = "";
+}
+
+function closeTableRevertModal() {
+  revertingRecord.value = null;
+  revertReason.value = "";
+  revertPassword.value = "";
+}
+
+async function confirmTableRevert() {
+  if (!revertingRecord.value || isRevertSubmitting.value) return;
+  const trimmedReason = (revertReason.value || "").trim();
+  if (!revertPassword.value?.trim()) {
+    addToast({
+      message: "Password is required to confirm this action.",
+      type: "error",
+    });
+    return;
+  }
+  if (trimmedReason.length < 10) {
+    addToast({
+      message: "Revert reason must be at least 10 characters.",
+      type: "error",
+    });
+    return;
+  }
+
+  isRevertSubmitting.value = true;
+  try {
+    await store.revertRequest(
+      revertingRecord.value.id,
+      trimmedReason,
+      revertPassword.value,
+    );
+    addToast({
+      message: "Cash advance reverted to pending.",
+      type: "success",
+    });
+    closeTableRevertModal();
+  } catch (error) {
+    addToast({
+      message: error.message || "Failed to revert cash advance.",
+      type: "error",
+    });
+  } finally {
+    isRevertSubmitting.value = false;
+  }
+}
 
 function handleEdit(row) {
   router.push({ name: "CashAdvanceEdit", params: { id: row.id } });
@@ -290,6 +361,7 @@ async function confirmDelete(password) {
       @view="openDetails"
       @edit="handleEdit"
       @delete="handleDelete"
+      @revert="openTableRevertModal"
     />
 
     <!-- Cash Advance Details Modal -->
@@ -315,6 +387,18 @@ async function confirmDelete(password) {
       title="Delete Cash Advance Request"
       message="Are you sure you want to delete this pending cash advance request? This action cannot be undone."
       @confirm="confirmDelete"
+    />
+
+    <!-- Table-Level Admin Revert Confirmation Modal -->
+    <DecisionConfirmationModal
+      v-if="auth.isAdmin"
+      :is-open="!!revertingRecord"
+      mode="revert"
+      :is-submitting="isRevertSubmitting"
+      v-model:password="revertPassword"
+      v-model:comment="revertReason"
+      @close="closeTableRevertModal"
+      @confirm="confirmTableRevert"
     />
   </div>
 </template>

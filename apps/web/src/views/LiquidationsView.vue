@@ -42,7 +42,10 @@ import {
 } from "@/composables/useCurrencyRates";
 import { formatPeso, formatDate, truncateText } from "@/utils/formatters";
 import { numberOrZero } from "@/utils/numbers";
-import { getRequiredActionLabel } from "@/utils/requestActionIndicator";
+import {
+  getRequiredActionLabel,
+  canAdminRevertRequest,
+} from "@/utils/requestActionIndicator";
 import {
   computePenaltyDaysPastGrace,
   isLiquidationOverdue,
@@ -63,6 +66,7 @@ import {
   FilePieChart,
   Pencil,
   Plus,
+  RotateCcw,
   Trash2,
   Upload,
   Wallet,
@@ -139,16 +143,20 @@ const reviewingCase = ref(null);
 const {
   approvingId,
   rejectingId,
+  revertingId,
   revisionAction,
   confirmPassword,
   rejectionComment,
   isReviewSubmitting,
   openApproveModal,
   openRejectModal,
+  openRevertModal,
   cancelApprove,
   cancelReject,
+  cancelRevert,
   confirmApprove,
   confirmReject,
+  confirmRevert,
 } = useLiquidationDecisions(
   liqStore,
   addToast,
@@ -590,6 +598,7 @@ const sourceCases = computed(() => {
       shortfallExplanation: item.shortfall_explanation || "",
       adminNote: item.admin_note || "",
       revision_count: item.revision_count ?? 0,
+      rawStatus: String(item.status || "").toLowerCase(),
       cash_advance: item.cash_advance || null,
       audit_trail: item.audit_trail || item.cash_advance?.audit_trail || [],
       status_history:
@@ -1225,7 +1234,7 @@ function getEmployeeAdvanceActionLabel(row) {
 }
 
 function getActions(row) {
-  const status = String(row.status || "").toLowerCase();
+  const status = String(row.rawStatus || row.status || "").toLowerCase();
   const isRevise = status === "revise";
   return [
     {
@@ -1239,6 +1248,15 @@ function getActions(row) {
       icon: Eye,
       visible: true,
       handler: () => openReview(row),
+    },
+    {
+      label: "Revert to Pending",
+      icon: RotateCcw,
+      visible: canAdminRevertRequest(row, "liquidation", {
+        isAdmin: auth.isAdmin,
+        currentUserId: auth.user?.id ?? null,
+      }),
+      handler: () => openRevertModal(row),
     },
     {
       label: "Delete",
@@ -1889,6 +1907,7 @@ onMounted(async () => {
       @view-receipt="viewReceiptDetails"
       @reject="(action) => openRejectModal(action || 'revise')"
       @approve="openApproveModal"
+      @revert="() => openRevertModal()"
     />
 
     <LiquidationReceiptModal
@@ -1906,22 +1925,42 @@ onMounted(async () => {
     <!-- Audit Confirmation Modal -->
     <DecisionConfirmationModal
       v-if="auth.isAdmin"
-      :is-open="!!approvingId || !!rejectingId"
-      :mode="approvingId ? 'approve' : revisionAction || 'revise'"
+      :is-open="!!approvingId || !!rejectingId || !!revertingId"
+      :mode="
+        approvingId
+          ? 'approve'
+          : revertingId
+            ? 'revert'
+            : revisionAction || 'revise'
+      "
       :is-submitting="isReviewSubmitting"
       :min-comment-length="10"
-      title="Liquidation Settlement Audit"
+      :title="revertingId ? 'Revert Settlement to Pending' : 'Liquidation Settlement Audit'"
       :description="
         approvingId
           ? 'Are you sure you want to approve this liquidation settlement? This will mark the cash advance as settled.'
-          : revisionAction === 'revise'
-            ? 'Please provide instructions to request revision of this liquidation settlement.'
-            : 'Please provide a comment to authorize rejecting this liquidation settlement.'
+          : revertingId
+            ? 'Are you sure you want to revert this liquidation settlement back to Pending status? Please verify your identity by entering your password.'
+            : revisionAction === 'revise'
+              ? 'Please provide instructions to request revision of this liquidation settlement.'
+              : 'Please provide a comment to authorize rejecting this liquidation settlement.'
       "
       v-model:password="confirmPassword"
       v-model:comment="rejectionComment"
-      @close="approvingId ? cancelApprove() : cancelReject()"
-      @confirm="approvingId ? confirmApprove() : confirmReject()"
+      @close="
+        approvingId
+          ? cancelApprove()
+          : revertingId
+            ? cancelRevert()
+            : cancelReject()
+      "
+      @confirm="
+        approvingId
+          ? confirmApprove()
+          : revertingId
+            ? confirmRevert()
+            : confirmReject()
+      "
     />
     <BaseKpiGrid
       v-if="!auth.isAdmin"

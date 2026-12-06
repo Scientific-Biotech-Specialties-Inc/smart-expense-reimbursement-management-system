@@ -159,6 +159,7 @@ const {
   approvingId,
   rejectingId,
   grantingId,
+  revertingId,
   revisionAction,
   rejectionComment,
   confirmPassword,
@@ -174,6 +175,9 @@ const {
   openGrantModal,
   cancelGrant,
   confirmGrant,
+  openRevertModal,
+  cancelRevert,
+  confirmRevert,
 } = useReimbursementDecisions(store, addToast, viewingRecord);
 
 const approvingRecord = computed(() => {
@@ -480,6 +484,7 @@ onBeforeUnmount(() => {
       @view-details="openDetails"
       @edit-request="handleEdit"
       @delete-request="handleDelete"
+      @revert-request="(row) => openRevertModal(row.id)"
     />
     </template>
 
@@ -492,6 +497,7 @@ onBeforeUnmount(() => {
       @reject="(id, action) => openRejectModal(id, action || 'revise')"
       @approve="openApproveModal"
       @grant="openGrantModal"
+      @revert="openRevertModal"
       @edit="handleEdit"
       @open-payout="openPayoutModal"
     />
@@ -525,10 +531,10 @@ onBeforeUnmount(() => {
       @confirm-decision="confirmReceiptDecision"
     />
 
-    <!-- Approve / Revise / Reject Confirmation Modal -->
+    <!-- Approve / Revise / Reject / Revert Confirmation Modal -->
     <DecisionConfirmationModal
-      :is-open="!!approvingId || !!rejectingId"
-      :mode="approvingId ? 'approve' : (revisionAction || 'revise')"
+      :is-open="!!approvingId || !!rejectingId || !!revertingId"
+      :mode="approvingId ? 'approve' : revertingId ? 'revert' : (revisionAction || 'revise')"
       :is-submitting="isReviewSubmitting"
       :fast-track-eligible="Boolean(approvingRecord?.fast_track_eligible)"
       :requires-secondary-audit="Boolean(approvingRecord?.vendor_audit_required)"
@@ -537,8 +543,8 @@ onBeforeUnmount(() => {
       v-model:comment="rejectionComment"
       v-model:secondary-audit-confirmed="secondaryAuditConfirmed"
       v-model:secondary-audit-note="secondaryAuditNote"
-      @close="approvingId ? cancelApprove() : cancelReject()"
-      @confirm="approvingId ? confirmApprove() : confirmReject()"
+      @close="approvingId ? cancelApprove() : revertingId ? cancelRevert() : cancelReject()"
+      @confirm="approvingId ? confirmApprove() : revertingId ? confirmRevert() : confirmReject()"
     />
 
     <!-- Grant Reimbursement Payout Modal (G2-043 to G2-046) -->

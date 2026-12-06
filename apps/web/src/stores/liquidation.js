@@ -185,6 +185,36 @@ export const useLiquidationStore = defineStore('liquidation', () => {
   }
 
   /**
+   * Revert a revise, rejected, or liquidated settlement back to pending.
+   */
+  async function revertSettlement(id, reason, password) {
+    try {
+      const body = await withEncryptedPassword(password, { reason });
+      const response = await apiFetch(`/api/serms/liquidations/${id}/revert`, {
+        method: 'POST',
+        credentials: 'include',
+        body: JSON.stringify(body),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        const errMsg =
+          errorData.errors?.password?.[0] ||
+          errorData.errors?.reason?.[0] ||
+          errorData.message ||
+          'Failed to revert liquidation';
+        throw new Error(errMsg);
+      }
+
+      const result = await response.json();
+      return upsertSettlement(result.data);
+    } catch (err) {
+      console.error('Failed to revert liquidation', err);
+      throw err;
+    }
+  }
+
+  /**
    * Update a pending/rejected liquidation settlement (employee self-edit).
    */
   async function updateSettlement(id, payload) {
@@ -281,6 +311,7 @@ export const useLiquidationStore = defineStore('liquidation', () => {
     fetchSettlements,
     submitSettlement,
     auditSettlement,
+    revertSettlement,
     updateSettlement,
     deleteSettlement
   }

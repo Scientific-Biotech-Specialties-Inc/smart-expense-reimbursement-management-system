@@ -11,6 +11,7 @@ Route::middleware(['auth.external', 'throttle:serms-api'])->group(function () {
     Route::post('/{id}/approve', [CashAdvanceController::class, 'approve'])->middleware('throttle:serms-password');
     Route::post('/{id}/reject', [CashAdvanceController::class, 'reject'])->middleware('throttle:serms-password');
     Route::post('/{id}/disburse', [CashAdvanceController::class, 'disburse'])->middleware('throttle:serms-password');
+    Route::post('/{id}/revert', [CashAdvanceController::class, 'revert'])->middleware('throttle:serms-password');
     Route::post('/{id}/acknowledge', [CashAdvanceController::class, 'acknowledge']);
     Route::put('/{id}', [CashAdvanceController::class, 'update']);
     Route::delete('/{id}', [CashAdvanceController::class, 'destroy'])->middleware('throttle:serms-password');
