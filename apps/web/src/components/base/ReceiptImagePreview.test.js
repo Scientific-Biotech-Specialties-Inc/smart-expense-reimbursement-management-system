@@ -63,15 +63,22 @@ describe("ReceiptImagePreview", () => {
     expect(wrapperNoRemove.find("button").exists()).toBe(false);
   });
 
-  it("displays processing overlay when isProcessing is true", () => {
+  it("displays blocking processing overlay and disables zoom preview when isProcessing is true", async () => {
     const wrapper = mount(ReceiptImagePreview, {
       props: {
         src: "https://example.com/receipt.jpg",
         isProcessing: true,
+        enableZoom: true,
       },
     });
 
-    expect(wrapper.text()).toContain("Extracting OCR Data...");
+    expect(wrapper.find('[data-testid="receipt-image-processing-label"]').text()).toContain(
+      "Extracting OCR Data...",
+    );
+
+    const imageFrame = wrapper.find(".aspect-\\[3\\/4\\]");
+    await imageFrame.trigger("click");
+    expect(wrapper.findComponent(ImagePreviewModal).exists()).toBe(false);
   });
 
   it("opens ImagePreviewModal when image frame is clicked and enableZoom is true", async () => {

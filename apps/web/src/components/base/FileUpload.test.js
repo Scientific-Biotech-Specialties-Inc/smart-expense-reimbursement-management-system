@@ -363,3 +363,70 @@ describe("FileUpload — Liquidation smart multi-receipt split", () => {
     wrapper.unmount();
   });
 });
+
+describe("FileUpload — Image-only receipt restriction", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.clearAllMocks();
+    vi.stubGlobal("URL", {
+      createObjectURL: vi.fn(() => "blob:liq-img"),
+      revokeObjectURL: vi.fn(),
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("configures file input and helper text for JPG and PNG images only", () => {
+    const { wrapper } = mountFileUpload();
+    const input = wrapper.find('input[type="file"]');
+
+    expect(input.attributes("accept")).toBe("image/jpeg,image/png");
+    expect(wrapper.text()).toContain("Supports: JPG, PNG (Max 2MB per file)");
+    expect(wrapper.text()).not.toContain("PDF");
+    wrapper.unmount();
+  });
+
+  it("rejects PDF and other non-image files without calling OCR scan", async () => {
+    const { wrapper, receipts, fileUpload } = mountFileUpload();
+    const pdfFile = new File(["%PDF-1.4"], "receipt.pdf", {
+      type: "application/pdf",
+    });
+    const docFile = new File(["hello"], "notes.docx", {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+
+    fileUpload.vm.processFiles([pdfFile, docFile], "multi");
+    await flushPromises();
+    await nextTick();
+
+    expect(receipts.value).toHaveLength(0);
+    expect(apiFetchMock).not.toHaveBeenCalled();
+
+    const uploadErrors = fileUpload.emitted("upload-error") || [];
+    expect(uploadErrors).toHaveLength(2);
+    expect(uploadErrors[0][0].type).toBe("invalid-type");
+    expect(uploadErrors[1][0].type).toBe("invalid-type");
+    expect(wrapper.text()).toContain("Only JPG and PNG images are allowed.");
+    wrapper.unmount();
+  });
+
+  it("filters out non-image files on drag-and-drop without opening multi-drop modal", async () => {
+    const { wrapper, receipts, fileUpload } = mountFileUpload();
+    const dropzone = wrapper.find("div.border-dashed");
+    const pdf1 = new File(["%PDF-1"], "a.pdf", { type: "application/pdf" });
+    const pdf2 = new File(["%PDF-2"], "b.pdf", { type: "application/pdf" });
+
+    await dropzone.trigger("drop", {
+      dataTransfer: { files: [pdf1, pdf2] },
+    });
+    await flushPromises();
+
+    expect(receipts.value).toHaveLength(0);
+    expect(apiFetchMock).not.toHaveBeenCalled();
+    expect(fileUpload.emitted("upload-error")).toHaveLength(2);
+    wrapper.unmount();
+  });
+});

@@ -452,6 +452,7 @@ onMounted(async () => {
             ...extractReceiptFxSnapshot(r, r.currency || ""),
             tin: r.tin,
             invoiceNumber: r.invoice_number,
+            notes: r.notes || "",
             location: r.location || "",
             category: r.category?.name || data.expense_category?.name || "",
             categoryId: r.expense_category_id || data.expense_category_id || null,

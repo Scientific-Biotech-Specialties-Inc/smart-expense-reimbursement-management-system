@@ -10,6 +10,7 @@ use App\Modules\Reimbursements\Models\Receipt;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Http\UploadedFile;
 use Carbon\Carbon;
 
 class LiquidationLogicTest extends TestCase
@@ -456,5 +457,75 @@ class LiquidationLogicTest extends TestCase
                 'vendor_name' => 'Rejected Liq Vendor',
             ]);
         }
+    }
+
+    public function test_scan_rejects_pdf_and_non_image_files_for_liquidation_receipts(): void
+    {
+        $token = $this->generateMockToken([
+            'email' => $this->employee->email,
+            'role' => $this->employee->role,
+            'first_name' => 'John',
+            'last_name' => 'Employee',
+        ]);
+
+        $pdf = UploadedFile::fake()->create('receipt.pdf', 100, 'application/pdf');
+        $txt = UploadedFile::fake()->create('notes.txt', 10, 'text/plain');
+
+        foreach ([$pdf, $txt] as $file) {
+            $response = $this->withHeaders([
+                'Authorization' => 'Bearer ' . $token,
+            ])->postJson('/api/liquidations/scan', [
+                'files' => [$file],
+            ]);
+
+            $response->assertStatus(422);
+            $response->assertJsonValidationErrors(['files.0']);
+        }
+    }
+
+    public function test_submit_liquidation_persists_per_receipt_notes(): void
+    {
+        $receipt = Receipt::create([
+            'uploaded_by' => $this->employee->id,
+            'file_path' => 'receipts/test_notes.png',
+            'file_hash' => hash('sha256', 'test_notes_receipt'),
+            'file_type' => 'png',
+            'file_size_bytes' => 512,
+            'vendor_name' => 'Coffee Shop',
+            'total_amount' => 5000.00,
+        ]);
+
+        $token = $this->generateMockToken([
+            'email' => $this->employee->email,
+            'role' => $this->employee->role,
+            'first_name' => 'John',
+            'last_name' => 'Employee',
+        ]);
+
+        $response = $this->withHeaders([
+            'Authorization' => 'Bearer ' . $token,
+        ])->postJson('/api/liquidations', [
+            'cash_advance_id' => $this->cashAdvance->id,
+            'receipts' => [
+                [
+                    'id' => $receipt->id,
+                    'vendor_name' => 'Coffee Shop',
+                    'transaction_date' => '2026-06-12',
+                    'total_amount' => 5000.00,
+                    'vat_amount' => 535.71,
+                    'tin' => '123-456-789-000',
+                    'invoice_number' => 'INV-NOTES-1',
+                    'notes' => 'Client meeting refreshments in Cebu',
+                ],
+            ],
+            'total_expense_amount' => 5000.00,
+        ]);
+
+        $response->assertStatus(210);
+
+        $this->assertDatabaseHas('receipts', [
+            'id' => $receipt->id,
+            'notes' => 'Client meeting refreshments in Cebu',
+        ]);
     }
 }

@@ -3,7 +3,7 @@
  * Unified receipt preview card used across Reimbursement and Cash Advance Liquidation views
  * for both Employee and Admin roles.
  */
-import { Eye } from "lucide-vue-next";
+import { Eye, Pencil, Trash2 } from "lucide-vue-next";
 import { formatAmount } from "@/utils/formatters";
 import BaseReceiptImage from "@/components/base/BaseReceiptImage.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
@@ -61,9 +61,17 @@ defineProps({
     type: Boolean,
     default: false,
   },
+  actionLabel: {
+    type: String,
+    default: "Details",
+  },
+  allowRemove: {
+    type: Boolean,
+    default: false,
+  },
 });
 
-defineEmits(["details"]);
+defineEmits(["details", "remove"]);
 </script>
 
 <template>
@@ -121,16 +129,39 @@ defineEmits(["details"]);
         {{ phpConversionLabel }}
       </p>
 
-      <button
-        type="button"
-        class="mt-auto w-full py-2 bg-slate-50 text-slate-600 text-xs font-medium rounded-lg hover:bg-slate-100 transition-colors duration-150 ease-out flex items-center justify-center gap-1.5"
-        :class="isProcessing ? 'opacity-50 cursor-not-allowed' : ''"
-        :disabled="isProcessing"
-        @click="$emit('details')"
-      >
-        <Eye v-if="!isProcessing" class="w-3.5 h-3.5" aria-hidden="true" />
-        {{ isProcessing ? "Processing..." : "Details" }}
-      </button>
+      <div class="mt-auto flex items-center gap-2">
+        <button
+          type="button"
+          class="flex-1 min-h-[36px] py-2 bg-slate-50 text-slate-600 text-xs font-medium rounded-lg hover:bg-slate-100 transition-colors duration-150 ease-out flex items-center justify-center gap-1.5"
+          :class="isProcessing ? 'opacity-50 cursor-not-allowed' : ''"
+          :disabled="isProcessing"
+          @click="$emit('details')"
+        >
+          <Pencil
+            v-if="!isProcessing && actionLabel === 'Edit'"
+            class="w-3.5 h-3.5"
+            aria-hidden="true"
+          />
+          <Eye
+            v-else-if="!isProcessing"
+            class="w-3.5 h-3.5"
+            aria-hidden="true"
+          />
+          {{ isProcessing ? "Processing..." : actionLabel }}
+        </button>
+
+        <button
+          v-if="allowRemove"
+          type="button"
+          data-testid="receipt-card-remove-btn"
+          aria-label="Remove receipt"
+          title="Remove receipt"
+          class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-red-100 bg-red-50/70 text-red-600 hover:bg-red-100 transition-colors duration-150 ease-out"
+          @click="$emit('remove')"
+        >
+          <Trash2 class="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      </div>
     </div>
   </article>
 </template>

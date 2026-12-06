@@ -113,6 +113,7 @@ class LiquidationController extends Controller
                 'location' => $receiptData['location'] ?? $receipt->location ?? null,
                 'currency' => $receiptData['currency'] ?? $receipt->currency ?? 'PHP',
                 'vat_classification' => $receiptData['vat_classification'] ?? $receiptData['vatClassification'] ?? $receipt->vat_classification ?? 'vat',
+                'notes' => array_key_exists('notes', $receiptData) ? $receiptData['notes'] : $receipt->notes,
                 'status' => 'pending', // Awaiting admin audit
             ], $receipt);
 
@@ -218,7 +219,7 @@ class LiquidationController extends Controller
     {
         $request->validate([
             'files' => 'required|array|min:1',
-            'files.*' => 'required|file|mimes:jpeg,png,pdf|max:2048',
+            'files.*' => 'required|file|mimes:jpeg,jpg,png|max:2048',
         ]);
 
         $files = $request->file('files');
