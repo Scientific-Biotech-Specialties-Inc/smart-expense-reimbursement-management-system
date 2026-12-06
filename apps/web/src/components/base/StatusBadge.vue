@@ -154,7 +154,7 @@ const statusConfig = {
     low: 'bg-emerald-50/70 text-emerald-700',
   },
   'awaiting-acknowledgement': {
-    label: 'Awaiting Acknowledgement',
+    label: 'Awaiting',
     high: 'bg-amber-500 text-white',
     medium: 'bg-amber-50 text-amber-700 border border-amber-300',
     low: 'bg-amber-50/70 text-amber-700',

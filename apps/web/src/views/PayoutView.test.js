@@ -531,7 +531,7 @@ describe("PayoutView (G2-048 to G2-052)", () => {
       expect(text).not.toContain("#202");
       expect(text).toContain("Field Audit Travel");
       expect(text).toContain("Site Inspection Cash");
-      expect(text).toContain("Bank Transfer");
+      expect(rows[0].payoutMethod).toBe("Bank Transfer");
       expect(text).not.toContain("#203");
       expect(text).not.toContain("#204");
 
@@ -760,6 +760,34 @@ describe("PayoutView (G2-048 to G2-052)", () => {
       const adminWrapper = mount(PayoutView);
       await flushPromises();
       expect(adminWrapper.findAll('[data-testid="action-pending-indicator"]')).toHaveLength(0);
+    });
+
+    it("applies explicit table min-width and column widths without sticky positioning on the Action column or a Payout Method column", () => {
+      authState.isAdmin = false;
+      const empWrapper = mount(PayoutView);
+      const empTable = empWrapper.find("table");
+      expect(empTable.classes()).toContain("min-w-[990px]");
+      expect(empWrapper.findAll("thead th").map((th) => th.text().trim())).not.toContain(
+        "Payout Method",
+      );
+
+      authState.isAdmin = true;
+      const adminWrapper = mount(PayoutView);
+      const adminTable = adminWrapper.find("table");
+      expect(adminTable.classes()).toContain("min-w-[1150px]");
+
+      const headers = adminWrapper.findAll("thead th");
+      expect(headers).toHaveLength(7);
+      expect(headers.map((th) => th.text().trim())).not.toContain("Payout Method");
+      expect(headers[5].classes()).toContain("w-[240px]");
+      expect(headers[6].classes()).toContain("w-[112px]");
+      expect(headers[6].classes()).not.toContain("sticky");
+
+      const firstRowCells = adminWrapper.find("tbody tr").findAll("td");
+      expect(firstRowCells).toHaveLength(7);
+      expect(firstRowCells[5].text().trim()).toBe("Awaiting");
+      expect(firstRowCells[6].classes()).not.toContain("sticky");
+      expect(firstRowCells[6].find("button").classes()).not.toContain("sticky");
     });
   });
 });

@@ -30,31 +30,76 @@ const statusFilters = ["All", "Acknowledged", "Awaiting Acknowledgement"];
 
 const employeePayoutColumns = [
   { key: "description", sortKey: "description", label: "Description" },
-  { key: "typeLabel", sortKey: "typeLabel", label: "Type" },
-  { key: "amount", label: "Amount", align: "right" },
-  { key: "payoutMethod", label: "Payout Method" },
-  { key: "grantedDate", label: "Granted Date" },
+  {
+    key: "typeLabel",
+    sortKey: "typeLabel",
+    label: "Type",
+    widthClass: "w-[156px]",
+  },
+  {
+    key: "amount",
+    label: "Amount",
+    align: "right",
+    widthClass: "w-[136px]",
+  },
+  {
+    key: "grantedDate",
+    label: "Granted Date",
+    widthClass: "w-[156px]",
+  },
   {
     key: "acknowledgementStatus",
     label: "Acknowledgement Status",
     align: "center",
+    widthClass: "w-[240px]",
   },
-  { key: "action", sortKey: "id", label: "Action", align: "center" },
+  {
+    key: "action",
+    sortKey: "id",
+    label: "Action",
+    align: "center",
+    widthClass: "w-[112px]",
+  },
 ];
 
 const adminPayoutColumns = [
   { key: "description", sortKey: "description", label: "Description" },
-  { key: "typeLabel", sortKey: "typeLabel", label: "Type" },
-  { key: "employeeName", sortKey: "employeeName", label: "Employee" },
-  { key: "amount", label: "Amount", align: "right" },
-  { key: "payoutMethod", label: "Payout Method" },
-  { key: "grantedDate", label: "Granted Date" },
+  {
+    key: "typeLabel",
+    sortKey: "typeLabel",
+    label: "Type",
+    widthClass: "w-[156px]",
+  },
+  {
+    key: "employeeName",
+    sortKey: "employeeName",
+    label: "Employee",
+    widthClass: "w-[164px]",
+  },
+  {
+    key: "amount",
+    label: "Amount",
+    align: "right",
+    widthClass: "w-[136px]",
+  },
+  {
+    key: "grantedDate",
+    label: "Granted Date",
+    widthClass: "w-[156px]",
+  },
   {
     key: "acknowledgementStatus",
     label: "Acknowledgement Status",
     align: "center",
+    widthClass: "w-[240px]",
   },
-  { key: "action", sortKey: "id", label: "Action", align: "center" },
+  {
+    key: "action",
+    sortKey: "id",
+    label: "Action",
+    align: "center",
+    widthClass: "w-[112px]",
+  },
 ];
 
 const payoutColumns = computed(() =>
