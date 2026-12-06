@@ -1,8 +1,10 @@
 <script setup>
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { formatDate } from "@/utils/formatters";
 import { extractReceiptFxSnapshot } from "@/composables/useCurrencyRates";
+import BaseButton from "@/components/base/BaseButton.vue";
 import BaseReceiptDetailModal from "@/components/base/BaseReceiptDetailModal.vue";
+import DecisionConfirmationModal from "@/components/base/DecisionConfirmationModal.vue";
 import { CheckCircle, XCircle } from "lucide-vue-next";
 
 const props = defineProps({
@@ -14,6 +16,35 @@ const props = defineProps({
 });
 
 const emit = defineEmits(["close", "request-decision", "cancel-decision", "confirm-decision"]);
+
+const rejectionReason = ref("");
+
+watch(
+  () => [props.pendingDecision, props.receipt?.id],
+  ([decision]) => {
+    if (decision === "rejected") {
+      rejectionReason.value = props.receipt?.notes || "";
+    } else {
+      rejectionReason.value = "";
+    }
+  },
+);
+
+const isConfirmationModalOpen = computed(
+  () => Boolean(props.isOpen && props.receipt && props.pendingDecision),
+);
+
+const confirmationMode = computed(() =>
+  props.pendingDecision === "accepted" ? "approve" : "reject",
+);
+
+function handleConfirmDecision() {
+  if (props.pendingDecision === "rejected") {
+    emit("confirm-decision", { reason: rejectionReason.value.trim() });
+    return;
+  }
+  emit("confirm-decision", {});
+}
 
 /** Normalize to shared shape */
 const normalizedReceipt = computed(() => {
@@ -46,32 +77,52 @@ const normalizedReceipt = computed(() => {
   >
     <template #actions>
       <div v-if="!isReviewingOwnLiquidation">
-        <!-- Pending Confirmation -->
-        <div v-if="pendingDecision" class="flex items-center justify-between gap-3 p-3 rounded-lg bg-slate-50 border border-slate-200">
-          <p class="text-sm text-slate-700 capitalize">{{ pendingDecision }} this receipt?</p>
-          <div class="flex gap-2 shrink-0">
-            <button class="px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-100" @click="emit('cancel-decision')">Cancel</button>
-            <button class="px-3 py-1.5 text-xs font-medium bg-primary text-white rounded-lg hover:bg-primary/90" @click="emit('confirm-decision')">Confirm</button>
-          </div>
+        <div v-if="receipt?.notes" class="mb-3">
+          <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-1">Reviewer Notes</p>
+          <p class="text-sm text-slate-700">{{ receipt.notes }}</p>
         </div>
 
         <!-- Decision Buttons -->
-        <div v-else class="flex items-center justify-end gap-2">
-          <button
-            class="px-4 py-2 border border-red-200 text-red-600 text-xs font-medium rounded-lg hover:bg-red-50 flex items-center justify-center gap-1.5 transition-colors"
+        <div class="flex items-center justify-end gap-2">
+          <BaseButton
+            variant="secondary"
+            size="sm"
+            class="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 px-4 min-h-9"
             @click="emit('request-decision', 'rejected')"
           >
             <XCircle class="w-3.5 h-3.5" /> Reject
-          </button>
-          <button
-            class="px-5 py-2 bg-primary text-white text-xs font-medium rounded-lg hover:bg-primary/90 flex items-center justify-center gap-1.5 transition-colors shadow-sm"
+          </BaseButton>
+          <BaseButton
+            variant="primary"
+            size="sm"
+            class="px-5 min-h-9 shadow-sm"
             @click="emit('request-decision', 'accepted')"
           >
             <CheckCircle class="w-3.5 h-3.5" /> Accept
-          </button>
+          </BaseButton>
         </div>
       </div>
       <p v-else class="text-xs text-danger">You cannot process your own liquidation.</p>
     </template>
   </BaseReceiptDetailModal>
+
+  <DecisionConfirmationModal
+    :is-open="isConfirmationModalOpen"
+    :mode="confirmationMode"
+    :require-password="false"
+    z-index-class="z-[70]"
+    :title="confirmationMode === 'approve' ? 'Accept Receipt' : 'Reject Receipt'"
+    :description="
+      confirmationMode === 'approve'
+        ? 'Confirm accepting this receipt for this liquidation settlement?'
+        : 'Provide a reason for rejecting this receipt. Rejecting a receipt also rejects the liquidation settlement.'
+    "
+    :confirm-label="
+      confirmationMode === 'approve' ? 'Accept Receipt' : 'Reject Receipt'
+    "
+    comment-placeholder="Explain why this receipt is being rejected (min. 10 characters)..."
+    v-model:comment="rejectionReason"
+    @close="emit('cancel-decision')"
+    @confirm="handleConfirmDecision"
+  />
 </template>

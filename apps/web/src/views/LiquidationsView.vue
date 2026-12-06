@@ -1685,9 +1685,14 @@ function closeReceiptDetails() {
   pendingReceiptDecision.value = "";
 }
 
-function setReceiptDecision(receiptId, decision) {
+function setReceiptDecision(receiptId, decision, notes = "") {
   const receipt = reviewReceipts.value.find((item) => item.id === receiptId);
-  if (receipt) receipt.decision = decision;
+  if (receipt) {
+    receipt.decision = decision;
+    if (decision === "rejected" && notes) {
+      receipt.notes = notes;
+    }
+  }
 }
 
 function requestReceiptDecision(decision) {
@@ -1708,10 +1713,12 @@ function cancelReceiptDecision() {
   pendingReceiptDecision.value = "";
 }
 
-function confirmReceiptDecision() {
+function confirmReceiptDecision(payload = {}) {
   if (!selectedReceipt.value || !pendingReceiptDecision.value) return;
-  setReceiptDecision(selectedReceipt.value.id, pendingReceiptDecision.value);
-  if (pendingReceiptDecision.value === "rejected") {
+  const reason = String(payload?.reason || "").trim();
+  const decision = pendingReceiptDecision.value;
+  setReceiptDecision(selectedReceipt.value.id, decision, reason);
+  if (decision === "rejected") {
     pendingReceiptDecision.value = "";
     receiptDetailsOpen.value = false;
     addToast({
@@ -1720,7 +1727,7 @@ function confirmReceiptDecision() {
         "Rejecting a receipt also rejects the entire liquidation settlement.",
       type: "danger",
     });
-    openRejectModal();
+    openRejectModal("revise", reason);
     return;
   }
   pendingReceiptDecision.value = "";
