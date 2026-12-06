@@ -78,6 +78,14 @@ function isActive(path) {
   return route.path === path || route.path.startsWith(path + "/");
 }
 
+function toggleSidebar() {
+  if (mobileOpen.value) {
+    mobileOpen.value = false;
+  } else {
+    sidebarOpen.value = !sidebarOpen.value;
+  }
+}
+
 async function logout() {
   auth.logout();
 }
@@ -107,36 +115,56 @@ async function logout() {
       ]"
     >
       <!-- Branding & Subsystem Lockup -->
-      <RouterLink
-        to="/dashboard"
-        data-testid="sidebar-brand-link"
+      <div
         :class="[
-          'flex items-center px-4 py-4 border-b border-white/10 min-h-[70px] cursor-pointer transition-opacity hover:opacity-90 outline-none focus:outline-none',
-          sidebarOpen ? 'justify-start gap-3' : 'justify-center',
+          'flex border-b border-white/10 min-h-[70px]',
+          sidebarOpen
+            ? 'flex-row items-center justify-between gap-2 px-3 py-3'
+            : 'flex-col items-center justify-center gap-2 px-2 py-3',
         ]"
-        title="Dashboard"
-        @click="mobileOpen = false"
       >
-        <img
-          :src="sidebarOpen ? sbsiLogo : sbsiLogoShort"
-          alt="SBSI"
+        <RouterLink
+          to="/dashboard"
+          data-testid="sidebar-brand-link"
           :class="[
-            'object-contain transition-all duration-300 ease-out',
-            sidebarOpen ? 'h-9 w-auto max-w-[140px]' : 'h-8 w-8',
+            'flex items-center min-w-0 cursor-pointer transition-opacity hover:opacity-90 outline-none focus:outline-none',
+            sidebarOpen ? 'justify-start gap-2.5 flex-1' : 'justify-center',
           ]"
-        />
-        <div v-if="sidebarOpen" class="flex flex-col leading-tight">
-          <span class="font-sans font-bold text-xs text-white uppercase tracking-wider">
-            SMART EXPENSE
-          </span>
-          <span class="font-sans font-bold text-xs text-white uppercase tracking-wider">
-            REIMBURSEMENT
-          </span>
-          <span class="font-sans font-normal text-[9px] text-white/70 uppercase tracking-normal mt-0.5">
-            MANAGEMENT SYSTEM
-          </span>
-        </div>
-      </RouterLink>
+          title="Dashboard"
+          @click="mobileOpen = false"
+        >
+          <img
+            :src="sidebarOpen ? sbsiLogo : sbsiLogoShort"
+            alt="SBSI"
+            :class="[
+              'object-contain transition-all duration-300 ease-out flex-shrink-0',
+              sidebarOpen ? 'h-8 w-auto max-w-[100px]' : 'h-8 w-8',
+            ]"
+          />
+          <div v-if="sidebarOpen" class="flex flex-col leading-tight min-w-0">
+            <span class="font-sans font-bold text-xs text-white uppercase tracking-wider truncate">
+              SMART EXPENSE
+            </span>
+            <span class="font-sans font-bold text-xs text-white uppercase tracking-wider truncate">
+              REIMBURSEMENT
+            </span>
+            <span class="font-sans font-normal text-[9px] text-white/70 uppercase tracking-normal mt-0.5 truncate">
+              MANAGEMENT SYSTEM
+            </span>
+          </div>
+        </RouterLink>
+
+        <button
+          type="button"
+          data-testid="sidebar-toggle-btn"
+          class="p-1.5 text-white/70 hover:text-white rounded-lg hover:bg-white/10 transition-colors flex-shrink-0"
+          title="Toggle Sidebar"
+          aria-label="Toggle Sidebar"
+          @click="toggleSidebar"
+        >
+          <PanelLeft class="w-5 h-5" />
+        </button>
+      </div>
 
       <!-- Navigation Links -->
       <nav class="flex-1 px-3 py-4 overflow-y-auto scrollbar-thin space-y-1">
@@ -186,6 +214,7 @@ async function logout() {
       <div class="p-3 border-t border-white/10">
         <button
           type="button"
+          data-testid="sidebar-logout-btn"
           :class="[
             'w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-white hover:bg-white/10 transition-colors duration-150',
             sidebarOpen ? 'justify-start' : 'justify-center px-0',
@@ -210,18 +239,21 @@ async function logout() {
       <header
         class="flex items-center justify-between px-4 lg:px-6 py-3 bg-white/90 border-b border-slate-100 shadow-sm backdrop-blur-md z-10 min-h-[70px]"
       >
-        <!-- Left Section: Sidebar Toggle & Page Title -->
+        <!-- Left Section: Mobile Sidebar Toggle & Page Title -->
         <div class="flex items-center gap-4">
           <button
             v-if="!hideSidebar"
-            class="p-2 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors"
+            type="button"
+            data-testid="mobile-sidebar-toggle-btn"
+            class="lg:hidden p-2 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors"
             title="Toggle Sidebar"
-            @click="sidebarOpen = !sidebarOpen; mobileOpen = !mobileOpen"
+            aria-label="Toggle Sidebar"
+            @click="mobileOpen = !mobileOpen; sidebarOpen = true"
           >
             <PanelLeft class="w-5 h-5" />
           </button>
 
-          <div v-if="!hideSidebar" class="h-6 w-px bg-slate-200 hidden sm:block" />
+          <div v-if="!hideSidebar" class="h-6 w-px bg-slate-200 hidden sm:block lg:hidden" />
 
           <h1 class="font-sans font-bold text-lg text-slate-700 tracking-tight">
             {{ pageTitle }}
