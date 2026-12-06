@@ -46,6 +46,9 @@ const hasEmployeeColumn = computed(() =>
     (col) => col.key === "employeeName" || col.key === "employee",
   ),
 );
+const tableMinWidth = computed(() =>
+  hasEmployeeColumn.value ? "min-w-[1150px]" : "min-w-[990px]",
+);
 
 function isSorted(column) {
   return props.sortKey === (column.sortKey || column.key);
@@ -96,14 +99,19 @@ function getRequiredAction(row) {
       </span>
     </div>
     <div class="overflow-x-auto">
-      <table class="w-full min-w-full text-left border-collapse table-fixed">
+      <table
+        class="w-full text-left border-collapse table-fixed"
+        :class="tableMinWidth"
+      >
         <thead>
           <tr class="border-b border-slate-200 bg-slate-50">
             <th
               v-for="column in columns"
               :key="column.key"
-              class="px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em]"
+              class="py-4 text-[11px] font-bold uppercase tracking-[0.08em] whitespace-nowrap"
               :class="[
+                column.paddingClass || 'px-5',
+                column.widthClass,
                 column.align === 'right'
                   ? 'text-right'
                   : column.align === 'center'
@@ -116,10 +124,10 @@ function getRequiredAction(row) {
                 class="inline-flex items-center gap-1.5 transition-colors hover:text-accent"
                 :class="
                   column.align === 'right'
-                    ? 'justify-end'
+                    ? 'justify-end text-right'
                     : column.align === 'center'
-                      ? 'justify-center'
-                      : 'justify-start'
+                      ? 'justify-center text-center'
+                      : 'justify-start text-left'
                 "
                 type="button"
                 @click="handleToggleSort(column)"
@@ -188,17 +196,15 @@ function getRequiredAction(row) {
                 v-if="hasEmployeeColumn"
                 class="px-5 py-5 text-sm font-medium text-slate-700"
               >
-                {{ row.employeeName || "Employee" }}
-              </td>
-              <td class="px-5 py-5 text-sm font-bold text-right text-primary">
-                {{ formatAmount(row.amount, row.currency || "PHP") }}
-              </td>
-              <td class="px-5 py-5">
                 <span
-                  class="inline-flex rounded-full bg-slate-100 px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-600"
+                  class="block truncate"
+                  :title="row.employeeName || 'Employee'"
                 >
-                  {{ row.payoutMethod }}
+                  {{ row.employeeName || "Employee" }}
                 </span>
+              </td>
+              <td class="px-5 py-5 text-sm font-bold text-right tabular-nums text-primary">
+                {{ formatAmount(row.amount, row.currency || "PHP") }}
               </td>
               <td class="px-5 py-5 text-sm truncate text-slate-500">
                 {{ formatDate(row.grantedDate) }}
