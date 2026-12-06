@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from "vue";
-import { X, ShieldCheck, Eye, FileText, Download, RotateCcw } from "lucide-vue-next";
+import { X, ShieldCheck, Eye, FileText, Download, Pencil, RotateCcw, XCircle } from "lucide-vue-next";
 import { formatPeso, formatDate } from "@/utils/formatters";
 import {
   isLiquidationOverdue,
@@ -8,6 +8,7 @@ import {
 } from "@/utils/liquidationPenalties";
 import { downloadSbsiReportPdf } from "@/utils/sbsiPdfGenerator";
 import BaseButton from "@/components/base/BaseButton.vue";
+import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
 import BaseModalTabs from "@/components/base/BaseModalTabs.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
 import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
@@ -245,6 +246,28 @@ const isCaseOverdue = computed(() =>
 function handleRoadmapNavigate(payload) {
   emit("navigate", payload);
 }
+
+const adminFooterActions = computed(() => [
+  {
+    label: "Request Revision",
+    icon: Pencil,
+    visible: true,
+    handler: () => emit("reject", "revise"),
+  },
+  {
+    label: "Reject",
+    icon: XCircle,
+    visible: true,
+    variant: "danger",
+    handler: () => emit("reject", "reject"),
+  },
+  {
+    label: "Revert to Pending",
+    icon: RotateCcw,
+    visible: rawLiquidationStatus.value === "revise",
+    handler: () => emit("revert"),
+  },
+]);
 </script>
 
 <template>
@@ -612,32 +635,23 @@ function handleRoadmapNavigate(payload) {
             >
               You cannot process your own liquidation settlement.
             </p>
-            <div class="flex gap-2">
-              <select
-                @change="
-                  $event.target.value === 'revert'
-                    ? $emit('revert')
-                    : $emit('reject', $event.target.value);
-                  $event.target.value = '';
-                "
-                class="flex-1 sm:flex-none py-2.5 px-4 border border-slate-200 text-slate-700 text-sm font-medium rounded-lg bg-white hover:bg-slate-50 transition-colors text-center"
-                :disabled="isReviewingOwnLiquidation"
-                value=""
-              >
-                <option value="" disabled selected>Actions ▾</option>
-                <option value="revise">Request Revision</option>
-                <option value="reject">Reject</option>
-                <option v-if="rawLiquidationStatus === 'revise'" value="revert">
-                  Revert to Pending
-                </option>
-              </select>
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
+              <div class="w-full sm:w-auto">
+                <ActionDropdownMenu
+                  label="Actions"
+                  side="top"
+                  align="end"
+                  :disabled="isReviewingOwnLiquidation"
+                  :actions="adminFooterActions"
+                />
+              </div>
               <button
-                class="flex-1 sm:flex-none py-2.5 px-5 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
+                class="w-full sm:w-auto py-2.5 px-5 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors shadow-sm flex items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60"
                 type="button"
                 :disabled="isReviewingOwnLiquidation"
                 @click="$emit('approve')"
               >
-                <ShieldCheck class="w-4 h-4 inline-block mr-1" />
+                <ShieldCheck class="w-4 h-4" />
                 Approve
               </button>
             </div>

@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mount } from "@vue/test-utils";
 import ReimbursementDetailsModal from "./ReimbursementDetailsModal.vue";
+import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
 import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
 import SbsiReportPreviewModal from "@/components/base/SbsiReportPreviewModal.vue";
 import * as pdfGen from "@/utils/sbsiPdfGenerator";
@@ -472,7 +473,7 @@ describe("ReimbursementDetailsModal — Edit & Resubmit button for revised reimb
   });
 
   describe("Admin Modal Button Sizing Guardrails", () => {
-    it("sizes Actions select and Approve Claim button intrinsically with sm:justify-end (no flex-1)", () => {
+    it("renders ActionDropdownMenu (same as Cash Advance) and Approve Claim button intrinsically with sm:justify-end", () => {
       authState.isAdmin = true;
       authState.user = { id: "admin-1", name: "Admin User" };
 
@@ -503,8 +504,69 @@ describe("ReimbursementDetailsModal — Edit & Resubmit button for revised reimb
       expect(approveBtn.classes()).not.toContain("flex-1");
       expect(approveBtn.classes()).toContain("px-5");
 
-      const selectWrapper = wrapper.find("select").element.parentElement;
-      expect(selectWrapper.classList.contains("flex-1")).toBe(false);
+      const actionsMenu = wrapper.findComponent(ActionDropdownMenu);
+      expect(actionsMenu.exists()).toBe(true);
+      expect(actionsMenu.props("label")).toBe("Actions");
+      expect(actionsMenu.props("side")).toBe("top");
+      expect(actionsMenu.props("align")).toBe("end");
+      expect(wrapper.find("select").exists()).toBe(false);
+
+      const actionsTrigger = actionsMenu.find('button[title="Actions"]');
+      expect(actionsTrigger.exists()).toBe(true);
+      expect(actionsTrigger.text()).toContain("Actions");
+      expect(actionsTrigger.element.parentElement.classList.contains("flex-1")).toBe(false);
+    });
+
+    it("wires Request Revision, Reject, and conditional Revert to Pending through ActionDropdownMenu", () => {
+      authState.isAdmin = true;
+      authState.user = { id: "admin-1", name: "Admin User" };
+
+      const mountWithStatus = (status) =>
+        mount(ReimbursementDetailsModal, {
+          props: {
+            viewingRecord: {
+              id: 205,
+              status,
+              user: { id: "user-2", name: "Employee" },
+              amount: 1000,
+              receipts: [],
+            },
+          },
+          global: {
+            stubs: {
+              StatusBadge: true,
+              BaseReceiptImage: true,
+            },
+          },
+        });
+
+      const pendingWrapper = mountWithStatus("pending");
+      const pendingVisible = pendingWrapper
+        .findComponent(ActionDropdownMenu)
+        .props("actions")
+        .filter((a) => a.visible !== false);
+      expect(pendingVisible.map((a) => a.label)).toEqual(["Request Revision", "Reject"]);
+      expect(pendingVisible.find((a) => a.label === "Reject").variant).toBe("danger");
+
+      pendingVisible.find((a) => a.label === "Request Revision").handler();
+      expect(pendingWrapper.emitted("reject")?.[0]).toEqual([205, "revise"]);
+
+      pendingVisible.find((a) => a.label === "Reject").handler();
+      expect(pendingWrapper.emitted("reject")?.[1]).toEqual([205, "reject"]);
+
+      const reviseWrapper = mountWithStatus("revise");
+      const reviseVisible = reviseWrapper
+        .findComponent(ActionDropdownMenu)
+        .props("actions")
+        .filter((a) => a.visible !== false);
+      expect(reviseVisible.map((a) => a.label)).toEqual([
+        "Request Revision",
+        "Reject",
+        "Revert to Pending",
+      ]);
+
+      reviseVisible.find((a) => a.label === "Revert to Pending").handler();
+      expect(reviseWrapper.emitted("revert")?.[0]).toEqual([205]);
     });
 
     it("sizes Grant Claim button intrinsically with sm:w-auto and px-5 in approved state", () => {

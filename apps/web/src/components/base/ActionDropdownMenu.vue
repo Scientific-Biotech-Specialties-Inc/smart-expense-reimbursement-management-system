@@ -15,6 +15,7 @@ import { cn } from "@/utils/cn";
  * @prop {String} label — Optional text label for a labeled button trigger (defaults to icon-only trigger)
  * @prop {String} side — Preferred popover side ('bottom' | 'top' | 'left' | 'right')
  * @prop {String} align — Preferred popover alignment ('start' | 'center' | 'end')
+ * @prop {Boolean} disabled — Disables the trigger button and prevents opening the menu
  * @prop {Boolean} showIndicator — Shows a red dot on the top-right when a user action is required
  * @prop {String} indicatorLabel — Accessible label & tooltip for the action-required indicator
  */
@@ -36,6 +37,10 @@ defineProps({
     type: String,
     default: "end",
   },
+  disabled: {
+    type: Boolean,
+    default: false,
+  },
   showIndicator: {
     type: Boolean,
     default: false,
@@ -54,13 +59,14 @@ function handleAction(action) {
 
 <template>
   <DropdownMenu>
-    <DropdownMenuTrigger as-child>
+    <DropdownMenuTrigger as-child :disabled="disabled">
       <button
         type="button"
+        :disabled="disabled"
         :class="
           label
-            ? 'group relative inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white py-2.5 px-4 text-sm font-medium text-slate-700 transition-colors duration-150 ease-out hover:border-[#2E85D8]/40 hover:bg-[#EFF6FF] hover:text-[#2E85D8] focus:outline-none focus:ring-2 focus:ring-[#2E85D8]/20'
-            : 'relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-colors duration-150 ease-out hover:border-[#2E85D8]/40 hover:bg-[#EFF6FF] hover:text-[#2E85D8] focus:outline-none focus:ring-2 focus:ring-[#2E85D8]/20'
+            ? 'group relative inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white py-2.5 px-4 text-sm font-medium text-slate-700 transition-colors duration-150 ease-out enabled:hover:border-[#2E85D8]/40 enabled:hover:bg-[#EFF6FF] enabled:hover:text-[#2E85D8] focus:outline-none focus:ring-2 focus:ring-[#2E85D8]/20 disabled:cursor-not-allowed disabled:opacity-60'
+            : 'relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-colors duration-150 ease-out enabled:hover:border-[#2E85D8]/40 enabled:hover:bg-[#EFF6FF] enabled:hover:text-[#2E85D8] focus:outline-none focus:ring-2 focus:ring-[#2E85D8]/20 disabled:cursor-not-allowed disabled:opacity-60'
         "
         :title="label || 'Actions'"
         :aria-label="

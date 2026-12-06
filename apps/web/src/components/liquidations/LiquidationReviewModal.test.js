@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import LiquidationReviewModal from "./LiquidationReviewModal.vue";
+import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
 import LiquidationSettlementForm from "./LiquidationSettlementForm.vue";
 import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
@@ -569,5 +570,71 @@ describe("LiquidationReviewModal Header Chipsets", () => {
 
     await wrapper.setProps({ isReviewingOwnLiquidation: true });
     expect(wrapper.find('[data-testid="revert-liquidation-btn"]').exists()).toBe(false);
+  });
+
+  it("renders ActionDropdownMenu (same as Cash Advance), wires actions, and disables it on own liquidation", async () => {
+    const mountModal = (rawStatus, isOwn = false) =>
+      mount(LiquidationReviewModal, {
+        props: {
+          isOpen: true,
+          reviewingCase: {
+            id: "LIQ-402",
+            rawStatus,
+            status: rawStatus === "revise" ? "Needs Revision" : "Under Review",
+            cashAdvanceAmount: 3000,
+            outstandingBalance: 500,
+            requestorName: "Juan Dela Cruz",
+            audit_trail: [],
+          },
+          reviewStatus: rawStatus,
+          reviewOutstandingBalance: 500,
+          isReviewingOwnLiquidation: isOwn,
+          getFileUrl: () => "",
+        },
+        global: {
+          stubs: {
+            UnifiedRoadmapStepper: true,
+            BaseReceiptImage: true,
+          },
+        },
+      });
+
+    const pendingWrapper = mountModal("under-review");
+    expect(pendingWrapper.find("select").exists()).toBe(false);
+
+    const actionsMenu = pendingWrapper.findComponent(ActionDropdownMenu);
+    expect(actionsMenu.exists()).toBe(true);
+    expect(actionsMenu.props("label")).toBe("Actions");
+    expect(actionsMenu.props("side")).toBe("top");
+    expect(actionsMenu.props("align")).toBe("end");
+    expect(actionsMenu.props("disabled")).toBe(false);
+
+    const pendingVisible = actionsMenu.props("actions").filter((a) => a.visible !== false);
+    expect(pendingVisible.map((a) => a.label)).toEqual(["Request Revision", "Reject"]);
+    expect(pendingVisible.find((a) => a.label === "Reject").variant).toBe("danger");
+
+    pendingVisible.find((a) => a.label === "Request Revision").handler();
+    expect(pendingWrapper.emitted("reject")?.[0]).toEqual(["revise"]);
+
+    pendingVisible.find((a) => a.label === "Reject").handler();
+    expect(pendingWrapper.emitted("reject")?.[1]).toEqual(["reject"]);
+
+    const reviseWrapper = mountModal("revise");
+    const reviseVisible = reviseWrapper
+      .findComponent(ActionDropdownMenu)
+      .props("actions")
+      .filter((a) => a.visible !== false);
+    expect(reviseVisible.map((a) => a.label)).toEqual([
+      "Request Revision",
+      "Reject",
+      "Revert to Pending",
+    ]);
+
+    reviseVisible.find((a) => a.label === "Revert to Pending").handler();
+    expect(reviseWrapper.emitted("revert")).toHaveLength(1);
+
+    const ownWrapper = mountModal("under-review", true);
+    expect(ownWrapper.findComponent(ActionDropdownMenu).props("disabled")).toBe(true);
+    expect(ownWrapper.find('button[title="Actions"]').attributes("disabled")).toBeDefined();
   });
 });

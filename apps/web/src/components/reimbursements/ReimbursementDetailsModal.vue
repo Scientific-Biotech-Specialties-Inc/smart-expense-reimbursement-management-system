@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { useAuthStore } from "@/stores/auth";
 import { formatAmount, formatDate } from "@/utils/formatters";
 import BaseButton from "@/components/base/BaseButton.vue";
+import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
 import BaseModalTabs from "@/components/base/BaseModalTabs.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
 import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
@@ -29,7 +30,9 @@ import {
   Ticket,
   Wallet,
   PenTool,
+  Pencil,
   RotateCcw,
+  XCircle,
 } from "lucide-vue-next";
 
 const props = defineProps({
@@ -278,6 +281,28 @@ function categoryName(record) {
     "Uncategorized"
   );
 }
+
+const adminFooterActions = computed(() => [
+  {
+    label: "Request Revision",
+    icon: Pencil,
+    visible: true,
+    handler: () => emit("reject", props.viewingRecord?.id, "revise"),
+  },
+  {
+    label: "Reject",
+    icon: XCircle,
+    visible: true,
+    variant: "danger",
+    handler: () => emit("reject", props.viewingRecord?.id, "reject"),
+  },
+  {
+    label: "Revert to Pending",
+    icon: RotateCcw,
+    visible: normalizeStatus(props.viewingRecord?.status) === "revise",
+    handler: () => emit("revert", props.viewingRecord?.id),
+  },
+]);
 </script>
 
 <template>
@@ -1234,26 +1259,12 @@ function categoryName(record) {
           </p>
           <template v-else>
             <div class="w-full sm:w-auto">
-              <select
-                @change="
-                  $event.target.value === 'revert'
-                    ? emit('revert', viewingRecord.id)
-                    : emit('reject', viewingRecord.id, $event.target.value);
-                  $event.target.value = '';
-                "
-                class="w-full sm:w-auto py-2.5 px-4 border border-slate-200 text-slate-700 text-sm font-medium rounded-lg bg-white hover:bg-slate-50 transition-colors text-center cursor-pointer"
-                value=""
-              >
-                <option value="" disabled selected>Actions ▾</option>
-                <option value="revise">Request Revision</option>
-                <option value="reject">Reject</option>
-                <option
-                  v-if="normalizeStatus(viewingRecord.status) === 'revise'"
-                  value="revert"
-                >
-                  Revert to Pending
-                </option>
-              </select>
+              <ActionDropdownMenu
+                label="Actions"
+                side="top"
+                align="end"
+                :actions="adminFooterActions"
+              />
             </div>
             <button
               class="w-full sm:w-auto px-5 py-2.5 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors shadow-sm flex items-center justify-center gap-2"
