@@ -56,9 +56,42 @@ describe('AppLayout Navigation Chrome', () => {
     const wrapper = mount(AppLayout, {
       global: { plugins: [router] }
     })
-    const logoutBtn = wrapper.find('aside button')
+    const logoutBtn = wrapper.find('[data-testid="sidebar-logout-btn"]')
     expect(logoutBtn.exists()).toBe(true)
     expect(logoutBtn.text()).toContain('Logout')
+  })
+
+  it('renders toggle button inside sidebar and collapses/expands sidebar on click', async () => {
+    const wrapper = mount(AppLayout, {
+      global: { plugins: [router] }
+    })
+    const aside = wrapper.find('aside')
+    const toggleBtn = aside.find('[data-testid="sidebar-toggle-btn"]')
+    expect(toggleBtn.exists()).toBe(true)
+    expect(aside.classes()).toContain('w-[260px]')
+
+    await toggleBtn.trigger('click')
+    expect(aside.classes()).toContain('w-[70px]')
+
+    await toggleBtn.trigger('click')
+    expect(aside.classes()).toContain('w-[260px]')
+  })
+
+  it('keeps a mobile-only toggle in the header to open the off-canvas drawer', async () => {
+    const wrapper = mount(AppLayout, {
+      global: { plugins: [router] }
+    })
+    const headerToggle = wrapper.find('header [data-testid="mobile-sidebar-toggle-btn"]')
+    const aside = wrapper.find('aside')
+    expect(headerToggle.exists()).toBe(true)
+    expect(headerToggle.classes()).toContain('lg:hidden')
+    expect(aside.classes()).toContain('-translate-x-full')
+
+    await headerToggle.trigger('click')
+    expect(aside.classes()).toContain('translate-x-0')
+
+    await aside.find('[data-testid="sidebar-toggle-btn"]').trigger('click')
+    expect(aside.classes()).toContain('-translate-x-full')
   })
 
   it('handles notification count badge rendering and caps at 99+', async () => {
