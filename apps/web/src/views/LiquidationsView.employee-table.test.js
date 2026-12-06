@@ -169,11 +169,11 @@ describe("LiquidationsView — Employee table plumbing", () => {
     const wrapper = mountView();
     expect(wrapper.vm.employeeLiquidationColumns.map((c) => c.key)).toEqual([
       "purpose",
+      "status",
       "date",
       "dueDate",
       "amount",
       "balance",
-      "status",
       "actions",
     ]);
   });
@@ -244,23 +244,23 @@ describe("LiquidationsView — Employee table plumbing", () => {
     expect(table.exists()).toBe(true);
     expect(table.props("columns").map((c) => c.key)).toEqual([
       "purpose",
+      "status",
       "date",
       "dueDate",
       "amount",
       "balance",
-      "status",
       "actions",
     ]);
     expect(table.props("rows")).toHaveLength(10);
 
     const headers = wrapper.findAll("thead th").map((th) => th.text());
     expect(headers).toEqual([
-      "Purpose",
+      "Description",
+      "Status",
       "Date Issued",
       "Due Date",
       "Amount",
       "Balance",
-      "Status",
       "Action",
     ]);
 

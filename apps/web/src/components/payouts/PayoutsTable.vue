@@ -108,7 +108,7 @@ function getRequiredAction(row) {
             <th
               v-for="column in columns"
               :key="column.key"
-              class="py-4 text-[11px] font-bold uppercase tracking-[0.08em] whitespace-nowrap"
+              class="py-4 text-[11px] font-bold uppercase tracking-[0.08em] whitespace-normal leading-tight"
               :class="[
                 column.paddingClass || 'px-5',
                 column.widthClass,
@@ -132,16 +132,19 @@ function getRequiredAction(row) {
                 type="button"
                 @click="handleToggleSort(column)"
               >
-                <span>{{ column.label }}</span>
+                <span class="leading-tight">{{ column.label }}</span>
                 <ChevronUp
                   v-if="isSorted(column) && sortDirection === 'asc'"
-                  class="h-3.5 w-3.5"
+                  class="h-3.5 w-3.5 shrink-0"
                 />
                 <ChevronDown
                   v-else-if="isSorted(column)"
-                  class="h-3.5 w-3.5"
+                  class="h-3.5 w-3.5 shrink-0"
                 />
-                <ChevronsUpDown v-else class="h-3.5 w-3.5 text-slate-300" />
+                <ChevronsUpDown
+                  v-else
+                  class="h-3.5 w-3.5 shrink-0 text-slate-300"
+                />
               </button>
             </th>
           </tr>
@@ -184,14 +187,6 @@ function getRequiredAction(row) {
                   {{ row.description || row.typeLabel || "—" }}
                 </span>
               </td>
-              <td v-if="hasTypeColumn" class="px-5 py-5">
-                <span
-                  class="inline-flex whitespace-nowrap rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wide"
-                  :class="getPayoutTypeBadgeClass(row)"
-                >
-                  {{ getPayoutTypeLabel(row) }}
-                </span>
-              </td>
               <td
                 v-if="hasEmployeeColumn"
                 class="px-5 py-5 text-sm font-medium text-slate-700"
@@ -203,14 +198,22 @@ function getRequiredAction(row) {
                   {{ row.employeeName || "Employee" }}
                 </span>
               </td>
-              <td class="px-5 py-5 text-sm font-bold text-right tabular-nums text-primary">
-                {{ formatAmount(row.amount, row.currency || "PHP") }}
+              <td class="px-5 py-5 text-center">
+                <StatusBadge :status="row.acknowledgementStatus" />
               </td>
               <td class="px-5 py-5 text-sm truncate text-slate-500">
                 {{ formatDate(row.grantedDate) }}
               </td>
-              <td class="px-5 py-5 text-center">
-                <StatusBadge :status="row.acknowledgementStatus" />
+              <td class="px-5 py-5 text-sm font-bold text-right tabular-nums text-primary">
+                {{ formatAmount(row.amount, row.currency || "PHP") }}
+              </td>
+              <td v-if="hasTypeColumn" class="px-5 py-5">
+                <span
+                  class="inline-flex whitespace-nowrap rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wide"
+                  :class="getPayoutTypeBadgeClass(row)"
+                >
+                  {{ getPayoutTypeLabel(row) }}
+                </span>
               </td>
               <td class="px-5 py-5 text-center">
                 <ActionDropdownMenu
