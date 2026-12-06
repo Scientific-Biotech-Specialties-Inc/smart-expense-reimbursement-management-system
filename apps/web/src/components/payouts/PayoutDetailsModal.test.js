@@ -363,7 +363,7 @@ describe("PayoutDetailsModal", () => {
     expect(auditPanel.element.style.display).toBe("none");
   });
 
-  it("enforces unified vertical layout order (Roadmap -> Tabs -> Notes -> Summary) and handles Notes & Summary content", async () => {
+  it("enforces unified vertical layout order (Roadmap -> Summary -> Notes -> Tabs) and handles Notes & Summary content", async () => {
     const wrapper = mount(PayoutDetailsModal, {
       props: {
         record: {
@@ -389,9 +389,9 @@ describe("PayoutDetailsModal", () => {
     const summaryIdx = html.indexOf('data-testid="modal-summary-section"');
 
     expect(roadmapIdx).toBeGreaterThan(-1);
-    expect(tabsIdx).toBeGreaterThan(roadmapIdx);
-    expect(notesIdx).toBeGreaterThan(tabsIdx);
-    expect(summaryIdx).toBeGreaterThan(notesIdx);
+    expect(summaryIdx).toBeGreaterThan(roadmapIdx);
+    expect(notesIdx).toBeGreaterThan(summaryIdx);
+    expect(tabsIdx).toBeGreaterThan(notesIdx);
 
     const notesSection = wrapper.find('[data-testid="modal-notes-section"]');
     expect(notesSection.text()).toContain("Released via petty cash box #2");

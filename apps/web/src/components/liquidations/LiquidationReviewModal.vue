@@ -314,8 +314,128 @@ function handleRoadmapNavigate(payload) {
             @navigate="handleRoadmapNavigate"
           />
 
+          <!-- Summary Section -->
+          <section
+            data-testid="modal-summary-section"
+            class="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5 space-y-4"
+          >
+            <h3 class="text-sm font-semibold text-slate-800">
+              Liquidation Summary
+            </h3>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
+              <div>
+                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
+                  Employee Name
+                </p>
+                <p class="text-sm font-medium text-slate-700">
+                  {{ reviewingCase.requestorName || "--" }}
+                </p>
+              </div>
+              <div v-if="reviewPurpose">
+                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
+                  Purpose
+                </p>
+                <p class="text-sm font-medium text-slate-700">
+                  {{ reviewPurpose }}
+                </p>
+              </div>
+              <div>
+                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
+                  Advance Date
+                </p>
+                <p class="text-sm text-slate-700">
+                  {{ formatDateOnly(reviewingCase.dateOfAdvances || roadmapCashAdvance?.date) }}
+                </p>
+              </div>
+              <div>
+                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
+                  Due Date
+                </p>
+                <p class="text-sm text-slate-700">
+                  {{ formatDateOnly(reviewingCase.dueDate || roadmapCashAdvance?.expected_liquidation_date) }}
+                </p>
+              </div>
+            </div>
+
+            <div class="pt-3 border-t border-slate-200 space-y-2.5">
+              <div class="flex items-center justify-between gap-3">
+                <span class="text-sm text-slate-600">Cash Advance Amount</span>
+                <span class="text-sm font-semibold text-slate-700">
+                  {{ formatPeso(reviewingCase.cashAdvanceAmount || 0) }}
+                </span>
+              </div>
+              <div
+                v-if="reviewPenaltyTotal > 0"
+                class="flex items-center justify-between gap-3"
+              >
+                <span class="text-sm text-slate-600">Overdue Penalty</span>
+                <span class="text-sm font-semibold text-danger">
+                  +{{ formatPeso(reviewPenaltyTotal) }}
+                </span>
+              </div>
+              <div class="flex items-center justify-between gap-3">
+                <span class="text-sm text-slate-600">
+                  {{ reviewPenaltyTotal > 0 ? "Total Balance (incl. Penalty)" : "Total Balance" }}
+                </span>
+                <span class="text-sm font-semibold text-slate-800">
+                  {{ formatPeso(reviewTotalAdvanceBalance) }}
+                </span>
+              </div>
+              <div class="flex items-center justify-between gap-3">
+                <span class="text-sm text-slate-600">Accepted Receipts Total</span>
+                <span class="text-sm font-semibold text-primary">
+                  {{ formatPeso(acceptedReviewTotal) }}
+                </span>
+              </div>
+              <div class="flex items-center justify-between gap-3 pt-2 border-t border-slate-200">
+                <span class="text-sm font-medium text-slate-700">Outstanding Balance</span>
+                <span class="text-base font-bold text-primary">
+                  {{ formatPeso(reviewOutstandingBalance) }}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Reviewer Note / Explanation Section -->
+          <section
+            data-testid="modal-notes-section"
+            class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3"
+          >
+            <h3 class="text-sm font-semibold text-slate-800">
+              Reviewer Note / Explanation
+            </h3>
+
+            <template v-if="applicantExplanation || reviewerAdminNote">
+              <div v-if="applicantExplanation" class="space-y-1">
+                <p class="text-[11px] text-slate-400 uppercase tracking-wide">
+                  Applicant Explanation
+                </p>
+                <p class="text-sm leading-relaxed text-slate-700">
+                  {{ applicantExplanation }}
+                </p>
+              </div>
+              <div
+                v-if="reviewerAdminNote"
+                class="space-y-1"
+                :class="{ 'pt-2.5 border-t border-slate-100': applicantExplanation }"
+              >
+                <p class="text-[11px] text-slate-400 uppercase tracking-wide">
+                  Admin Notes
+                </p>
+                <p class="text-sm leading-relaxed text-slate-700">
+                  {{ reviewerAdminNote }}
+                </p>
+              </div>
+            </template>
+
+            <p v-else class="text-sm italic text-slate-400">
+              No notes provided
+            </p>
+          </section>
+
           <!-- Tabs + Active Panel -->
-          <div class="space-y-4">
+          <div class="space-y-4 pt-4 border-t border-slate-100">
             <BaseModalTabs v-model="activeTab" :tabs="modalTabs" />
 
             <!-- Receipts Tab -->
@@ -474,126 +594,6 @@ function handleRoadmapNavigate(payload) {
               />
             </div>
           </div>
-
-          <!-- Reviewer Note / Explanation Section -->
-          <section
-            data-testid="modal-notes-section"
-            class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3"
-          >
-            <h3 class="text-sm font-semibold text-slate-800">
-              Reviewer Note / Explanation
-            </h3>
-
-            <template v-if="applicantExplanation || reviewerAdminNote">
-              <div v-if="applicantExplanation" class="space-y-1">
-                <p class="text-[11px] text-slate-400 uppercase tracking-wide">
-                  Applicant Explanation
-                </p>
-                <p class="text-sm leading-relaxed text-slate-700">
-                  {{ applicantExplanation }}
-                </p>
-              </div>
-              <div
-                v-if="reviewerAdminNote"
-                class="space-y-1"
-                :class="{ 'pt-2.5 border-t border-slate-100': applicantExplanation }"
-              >
-                <p class="text-[11px] text-slate-400 uppercase tracking-wide">
-                  Admin Notes
-                </p>
-                <p class="text-sm leading-relaxed text-slate-700">
-                  {{ reviewerAdminNote }}
-                </p>
-              </div>
-            </template>
-
-            <p v-else class="text-sm italic text-slate-400">
-              No notes provided
-            </p>
-          </section>
-
-          <!-- Summary Section -->
-          <section
-            data-testid="modal-summary-section"
-            class="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5 space-y-4"
-          >
-            <h3 class="text-sm font-semibold text-slate-800">
-              Liquidation Summary
-            </h3>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
-              <div>
-                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
-                  Employee Name
-                </p>
-                <p class="text-sm font-medium text-slate-700">
-                  {{ reviewingCase.requestorName || "--" }}
-                </p>
-              </div>
-              <div v-if="reviewPurpose">
-                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
-                  Purpose
-                </p>
-                <p class="text-sm font-medium text-slate-700">
-                  {{ reviewPurpose }}
-                </p>
-              </div>
-              <div>
-                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
-                  Advance Date
-                </p>
-                <p class="text-sm text-slate-700">
-                  {{ formatDateOnly(reviewingCase.dateOfAdvances || roadmapCashAdvance?.date) }}
-                </p>
-              </div>
-              <div>
-                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
-                  Due Date
-                </p>
-                <p class="text-sm text-slate-700">
-                  {{ formatDateOnly(reviewingCase.dueDate || roadmapCashAdvance?.expected_liquidation_date) }}
-                </p>
-              </div>
-            </div>
-
-            <div class="pt-3 border-t border-slate-200 space-y-2.5">
-              <div class="flex items-center justify-between gap-3">
-                <span class="text-sm text-slate-600">Cash Advance Amount</span>
-                <span class="text-sm font-semibold text-slate-700">
-                  {{ formatPeso(reviewingCase.cashAdvanceAmount || 0) }}
-                </span>
-              </div>
-              <div
-                v-if="reviewPenaltyTotal > 0"
-                class="flex items-center justify-between gap-3"
-              >
-                <span class="text-sm text-slate-600">Overdue Penalty</span>
-                <span class="text-sm font-semibold text-danger">
-                  +{{ formatPeso(reviewPenaltyTotal) }}
-                </span>
-              </div>
-              <div class="flex items-center justify-between gap-3">
-                <span class="text-sm text-slate-600">
-                  {{ reviewPenaltyTotal > 0 ? "Total Balance (incl. Penalty)" : "Total Balance" }}
-                </span>
-                <span class="text-sm font-semibold text-slate-800">
-                  {{ formatPeso(reviewTotalAdvanceBalance) }}
-                </span>
-              </div>
-              <div class="flex items-center justify-between gap-3">
-                <span class="text-sm text-slate-600">Accepted Receipts Total</span>
-                <span class="text-sm font-semibold text-primary">
-                  {{ formatPeso(acceptedReviewTotal) }}
-                </span>
-              </div>
-              <div class="flex items-center justify-between gap-3 pt-2 border-t border-slate-200">
-                <span class="text-sm font-medium text-slate-700">Outstanding Balance</span>
-                <span class="text-base font-bold text-primary">
-                  {{ formatPeso(reviewOutstandingBalance) }}
-                </span>
-              </div>
-            </div>
-          </section>
         </div>
 
         <!-- Footer -->

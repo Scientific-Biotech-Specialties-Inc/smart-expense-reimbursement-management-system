@@ -932,7 +932,7 @@ describe("CashAdvanceDetailsModal — Unified Tabbed Layout, Notes & Summary", (
     SbsiReportPreviewModal: true,
   };
 
-  it("enforces Roadmap -> Tabs -> Notes -> Summary vertical order in both Admin and Employee views", () => {
+  it("enforces Roadmap -> Summary -> Notes -> Tabs vertical order in both Admin and Employee views", () => {
     for (const isAdmin of [true, false]) {
       mockAuth.isAdmin = isAdmin;
       mockAuth.user = isAdmin
@@ -968,9 +968,9 @@ describe("CashAdvanceDetailsModal — Unified Tabbed Layout, Notes & Summary", (
       expect(summarySection.exists()).toBe(true);
 
       const Compare = Node.DOCUMENT_POSITION_FOLLOWING;
-      expect(roadmap.element.compareDocumentPosition(reportTab.element) & Compare).toBeTruthy();
-      expect(reportTab.element.compareDocumentPosition(notesSection.element) & Compare).toBeTruthy();
-      expect(notesSection.element.compareDocumentPosition(summarySection.element) & Compare).toBeTruthy();
+      expect(roadmap.element.compareDocumentPosition(summarySection.element) & Compare).toBeTruthy();
+      expect(summarySection.element.compareDocumentPosition(notesSection.element) & Compare).toBeTruthy();
+      expect(notesSection.element.compareDocumentPosition(reportTab.element) & Compare).toBeTruthy();
     }
   });
 

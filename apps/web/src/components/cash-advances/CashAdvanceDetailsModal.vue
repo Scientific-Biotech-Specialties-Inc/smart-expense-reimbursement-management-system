@@ -792,7 +792,7 @@ async function confirmAdminDecision() {
           </div>
         </div>
 
-        <!-- Single Scrollable Body: Banners -> Roadmap -> Tabs -> Notes -> Summary -->
+        <!-- Single Scrollable Body: Banners -> Roadmap -> Summary -> Notes -> Tabs -->
         <div class="flex-1 overflow-y-auto px-6 py-5 space-y-5">
           <!-- 1. Alert / Status Banners -->
           <div
@@ -843,8 +843,100 @@ async function confirmAdminDecision() {
             @navigate="handleRoadmapNavigate"
           />
 
-          <!-- 3. Tabs + Active Tab Panel -->
-          <div class="space-y-4">
+          <!-- 3. Summary Section (Always Visible) -->
+          <section
+            data-testid="modal-summary-section"
+            class="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5 space-y-4"
+          >
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Request Summary
+            </p>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
+              <div
+                v-for="item in summaryMetadataItems"
+                :key="item.key"
+                :data-testid="`summary-${item.key}`"
+              >
+                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
+                  {{ item.label }}
+                </p>
+                <p class="text-sm" :class="item.valueClass">
+                  {{ item.value }}
+                </p>
+              </div>
+              <div :class="record.contract_id ? '' : 'sm:col-span-2'">
+                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
+                  Purpose
+                </p>
+                <p class="text-sm text-slate-700">
+                  {{ record.purpose || "--" }}
+                </p>
+              </div>
+              <div v-if="record.contract_id">
+                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
+                  Linked CMS Contract
+                </p>
+                <p class="text-sm text-slate-700">
+                  {{
+                    record.client_name
+                      ? `${record.client_name} (Contract #${record.contract_id})`
+                      : `Contract #${record.contract_id}`
+                  }}
+                </p>
+              </div>
+            </div>
+
+            <div class="border-t border-slate-200/80 pt-3.5 space-y-2">
+              <div class="flex items-center justify-between text-sm">
+                <span class="text-slate-500">Requested Amount</span>
+                <span class="font-medium text-slate-800">{{
+                  formatPeso(record.amount)
+                }}</span>
+              </div>
+              <div
+                v-if="totalPenaltyAmount > 0"
+                class="flex items-center justify-between text-sm"
+              >
+                <span class="text-rose-600">Overdue Penalty</span>
+                <span class="font-medium text-rose-600">{{
+                  formatPeso(totalPenaltyAmount)
+                }}</span>
+              </div>
+              <div
+                class="flex items-center justify-between text-sm pt-1 border-t border-slate-200/60"
+              >
+                <span class="font-semibold text-slate-700">
+                  Outstanding Balance
+                </span>
+                <span class="font-bold text-primary">{{
+                  formatPeso(outstandingBalance(record))
+                }}</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- 4. Reviewer Note / Explanation Section (Always Visible) -->
+          <section
+            data-testid="modal-notes-section"
+            class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-1.5"
+          >
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+              Reviewer / Admin Note
+            </p>
+            <p
+              v-if="resolvedAdminNotes"
+              class="text-sm text-slate-700 whitespace-pre-line"
+            >
+              {{ resolvedAdminNotes }}
+            </p>
+            <p v-else class="text-sm italic text-slate-400">
+              No notes provided
+            </p>
+          </section>
+
+          <!-- 5. Tabs + Active Tab Panel -->
+          <div class="space-y-4 pt-4 border-t border-slate-100">
             <BaseModalTabs v-model="activeTab" :tabs="modalTabs" />
 
             <!-- Report Attachment Tab -->
@@ -948,98 +1040,6 @@ async function confirmAdminDecision() {
               />
             </section>
           </div>
-
-          <!-- 4. Reviewer Note / Explanation Section (Always Visible) -->
-          <section
-            data-testid="modal-notes-section"
-            class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-1.5"
-          >
-            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-              Reviewer / Admin Note
-            </p>
-            <p
-              v-if="resolvedAdminNotes"
-              class="text-sm text-slate-700 whitespace-pre-line"
-            >
-              {{ resolvedAdminNotes }}
-            </p>
-            <p v-else class="text-sm italic text-slate-400">
-              No notes provided
-            </p>
-          </section>
-
-          <!-- 5. Summary Section (Always Visible) -->
-          <section
-            data-testid="modal-summary-section"
-            class="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5 space-y-4"
-          >
-            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              Request Summary
-            </p>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
-              <div
-                v-for="item in summaryMetadataItems"
-                :key="item.key"
-                :data-testid="`summary-${item.key}`"
-              >
-                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
-                  {{ item.label }}
-                </p>
-                <p class="text-sm" :class="item.valueClass">
-                  {{ item.value }}
-                </p>
-              </div>
-              <div :class="record.contract_id ? '' : 'sm:col-span-2'">
-                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
-                  Purpose
-                </p>
-                <p class="text-sm text-slate-700">
-                  {{ record.purpose || "--" }}
-                </p>
-              </div>
-              <div v-if="record.contract_id">
-                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
-                  Linked CMS Contract
-                </p>
-                <p class="text-sm text-slate-700">
-                  {{
-                    record.client_name
-                      ? `${record.client_name} (Contract #${record.contract_id})`
-                      : `Contract #${record.contract_id}`
-                  }}
-                </p>
-              </div>
-            </div>
-
-            <div class="border-t border-slate-200/80 pt-3.5 space-y-2">
-              <div class="flex items-center justify-between text-sm">
-                <span class="text-slate-500">Requested Amount</span>
-                <span class="font-medium text-slate-800">{{
-                  formatPeso(record.amount)
-                }}</span>
-              </div>
-              <div
-                v-if="totalPenaltyAmount > 0"
-                class="flex items-center justify-between text-sm"
-              >
-                <span class="text-rose-600">Overdue Penalty</span>
-                <span class="font-medium text-rose-600">{{
-                  formatPeso(totalPenaltyAmount)
-                }}</span>
-              </div>
-              <div
-                class="flex items-center justify-between text-sm pt-1 border-t border-slate-200/60"
-              >
-                <span class="font-semibold text-slate-700">
-                  Outstanding Balance
-                </span>
-                <span class="font-bold text-primary">{{
-                  formatPeso(outstandingBalance(record))
-                }}</span>
-              </div>
-            </div>
-          </section>
         </div>
 
         <!-- 6. Sticky Footer (Admin) -->
