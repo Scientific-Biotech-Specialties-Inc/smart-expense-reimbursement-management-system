@@ -11,9 +11,13 @@ import {
   Eye,
   Pencil,
   Trash2,
+  RotateCcw,
 } from "lucide-vue-next";
 import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
-import { getRequiredActionLabel } from "@/utils/requestActionIndicator";
+import {
+  getRequiredActionLabel,
+  canAdminRevertRequest,
+} from "@/utils/requestActionIndicator";
 
 const props = defineProps({
   isLoading: { type: Boolean, default: false },
@@ -34,6 +38,7 @@ const emit = defineEmits([
   "view-details",
   "edit-request",
   "delete-request",
+  "revert-request",
 ]);
 
 const columnCount = computed(() => props.columns.length);
@@ -61,6 +66,15 @@ function getActions(row) {
       icon: Eye,
       visible: true,
       handler: () => emit("view-details", row),
+    },
+    {
+      label: "Revert to Pending",
+      icon: RotateCcw,
+      visible: canAdminRevertRequest(row, "reimbursement", {
+        isAdmin: props.isAdmin,
+        currentUserId: props.currentUserId,
+      }),
+      handler: () => emit("revert-request", row),
     },
     {
       label: "Delete",

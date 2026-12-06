@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from "vue";
-import { X, ShieldCheck, Eye, FileText, Download } from "lucide-vue-next";
+import { X, ShieldCheck, Eye, FileText, Download, RotateCcw } from "lucide-vue-next";
 import { formatPeso, formatDate } from "@/utils/formatters";
 import {
   isLiquidationOverdue,
@@ -57,10 +57,16 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["close", "view-receipt", "reject", "approve", "navigate"]);
+const emit = defineEmits(["close", "view-receipt", "reject", "approve", "revert", "navigate"]);
 
 const liqStore = useLiquidationStore();
 const { isExporting, exportReport } = useReportExport();
+
+const rawLiquidationStatus = computed(() =>
+  String(
+    props.reviewingCase?.rawStatus || props.reviewingCase?.status || "",
+  ).toLowerCase(),
+);
 
 const isReportPreviewOpen = ref(false);
 const activeTab = ref("receipts");
@@ -608,7 +614,12 @@ function handleRoadmapNavigate(payload) {
             </p>
             <div class="flex gap-2">
               <select
-                @change="$emit('reject', $event.target.value); $event.target.value=''"
+                @change="
+                  $event.target.value === 'revert'
+                    ? $emit('revert')
+                    : $emit('reject', $event.target.value);
+                  $event.target.value = '';
+                "
                 class="flex-1 sm:flex-none py-2.5 px-4 border border-slate-200 text-slate-700 text-sm font-medium rounded-lg bg-white hover:bg-slate-50 transition-colors text-center"
                 :disabled="isReviewingOwnLiquidation"
                 value=""
@@ -616,6 +627,9 @@ function handleRoadmapNavigate(payload) {
                 <option value="" disabled selected>Actions ▾</option>
                 <option value="revise">Request Revision</option>
                 <option value="reject">Reject</option>
+                <option v-if="rawLiquidationStatus === 'revise'" value="revert">
+                  Revert to Pending
+                </option>
               </select>
               <button
                 class="flex-1 sm:flex-none py-2.5 px-5 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
@@ -636,6 +650,19 @@ function handleRoadmapNavigate(payload) {
               Liquidation status:
               <StatusBadge :status="reviewingCase.status" />
             </div>
+            <BaseButton
+              v-if="
+                !isReviewingOwnLiquidation &&
+                ['liquidated', 'rejected'].includes(rawLiquidationStatus)
+              "
+              data-testid="revert-liquidation-btn"
+              variant="secondary"
+              type="button"
+              @click="$emit('revert')"
+            >
+              <RotateCcw class="w-4 h-4" />
+              <span>Revert to Pending</span>
+            </BaseButton>
           </div>
         </footer>
       </div>

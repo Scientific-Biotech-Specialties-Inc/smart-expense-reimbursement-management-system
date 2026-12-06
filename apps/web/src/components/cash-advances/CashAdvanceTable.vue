@@ -7,6 +7,7 @@ import {
   Eye,
   Pencil,
   Trash2,
+  RotateCcw,
 } from "lucide-vue-next";
 import { formatPeso, formatDate } from "@/utils/formatters";
 import { Badge } from "@/components/ui/badge";
@@ -14,7 +15,10 @@ import StatusBadge from "@/components/base/StatusBadge.vue";
 import BasePagination from "@/components/base/BasePagination.vue";
 import CashAdvanceTableSkeleton from "./CashAdvanceTableSkeleton.vue";
 import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
-import { getRequiredActionLabel } from "@/utils/requestActionIndicator";
+import {
+  getRequiredActionLabel,
+  canAdminRevertRequest,
+} from "@/utils/requestActionIndicator";
 
 const props = defineProps({
   rows: {
@@ -35,7 +39,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["view", "edit", "delete"]);
+const emit = defineEmits(["view", "edit", "delete", "revert"]);
 
 function getActions(row) {
   const status = String(row.status || "").toLowerCase();
@@ -52,6 +56,15 @@ function getActions(row) {
       icon: Eye,
       visible: true,
       handler: () => emit("view", row),
+    },
+    {
+      label: "Revert to Pending",
+      icon: RotateCcw,
+      visible: canAdminRevertRequest(row, "cash_advance", {
+        isAdmin: props.isAdmin,
+        currentUserId: props.currentUserId,
+      }),
+      handler: () => emit("revert", row),
     },
     {
       label: "Delete",

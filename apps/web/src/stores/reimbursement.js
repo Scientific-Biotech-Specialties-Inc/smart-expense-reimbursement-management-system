@@ -226,6 +226,39 @@ export const useReimbursementStore = defineStore("reimbursement", () => {
     }
   }
 
+  async function revert(id, reason, password) {
+    isLoading.value = true;
+    try {
+      const body = await withEncryptedPassword(password, { reason });
+      const response = await apiFetch(
+        `/api/serms/reimbursements/${id}/revert`,
+        {
+          method: "POST",
+          body: JSON.stringify(body),
+        },
+      );
+      if (!response.ok) {
+        const errJson = await response.json().catch(() => ({}));
+        const errMsg =
+          errJson.errors?.password?.[0] ||
+          errJson.errors?.reason?.[0] ||
+          errJson.message ||
+          "Failed to revert reimbursement";
+        throw new Error(errMsg);
+      }
+      const json = await response.json();
+      const index = items.value.findIndex((i) => i.id == id);
+      if (index !== -1) items.value[index] = json.data;
+      if (currentItem.value?.id == id) currentItem.value = json.data;
+      return json.data;
+    } catch (e) {
+      console.error(e);
+      throw e;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
   async function acknowledgePayout(id, employeeSignature) {
     isLoading.value = true;
     try {
@@ -265,6 +298,7 @@ export const useReimbursementStore = defineStore("reimbursement", () => {
     approve,
     reject,
     grant,
+    revert,
     acknowledgePayout,
     updateRequest,
     deleteRequest,

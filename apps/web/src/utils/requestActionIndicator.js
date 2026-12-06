@@ -8,7 +8,7 @@ function normalizeIndicatorStatus(value) {
     .replace(/[\s_]+/g, "-");
 }
 
-function resolveIsOwner(row, isAdmin, currentUserId) {
+export function resolveIsOwner(row, isAdmin, currentUserId) {
   const ownerId =
     row?.user?.id ??
     row?.requester?.id ??
@@ -124,4 +124,42 @@ export function getRequiredActionLabel(row, type, context = {}) {
  */
 export function hasPendingSignOff(row, type, context = {}) {
   return Boolean(getRequiredActionLabel(row, type, context));
+}
+
+/**
+ * Determine whether an admin can trigger "Revert to Pending" on a request row.
+ *
+ * @param {object} row
+ * @param {'reimbursement'|'cash_advance'|'liquidation'} type
+ * @param {{ isAdmin?: boolean, currentUserId?: string|number|null }} [context]
+ * @returns {boolean}
+ */
+export function canAdminRevertRequest(row, type, context = {}) {
+  if (!row || !context.isAdmin) return false;
+  if (resolveIsOwner(row, true, context.currentUserId)) return false;
+
+  if (type === "reimbursement") {
+    const status = normalizeStatus(
+      row.originalStatus ?? row.displayStatus ?? row.status,
+    );
+    return (
+      ["approved", "revise", "rejected"].includes(status) && !row.payout
+    );
+  }
+
+  if (type === "cash_advance") {
+    const status = normalizeIndicatorStatus(row.status);
+    return (
+      ["approved", "revise", "rejected"].includes(status) && !row.disbursement
+    );
+  }
+
+  if (type === "liquidation") {
+    const status = normalizeIndicatorStatus(
+      row.rawStatus ?? row.backendStatus ?? row.status,
+    );
+    return ["revise", "rejected", "liquidated"].includes(status);
+  }
+
+  return false;
 }

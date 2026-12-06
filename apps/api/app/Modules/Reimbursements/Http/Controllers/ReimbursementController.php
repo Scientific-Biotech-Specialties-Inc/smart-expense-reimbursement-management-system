@@ -9,9 +9,11 @@ use App\Modules\Reimbursements\Http\Requests\StoreReimbursementRequest;
 use App\Modules\Reimbursements\Http\Requests\ApproveReimbursementRequest;
 use App\Modules\Reimbursements\Http\Requests\RejectReimbursementRequest;
 use App\Modules\Reimbursements\Http\Requests\GrantReimbursementRequest;
+use App\Modules\Reimbursements\Http\Requests\RevertReimbursementRequest;
 use App\Modules\Reimbursements\Http\Requests\UpdateReimbursementRequest;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Auth\Access\AuthorizationException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class ReimbursementController extends Controller
 {
@@ -148,6 +150,37 @@ class ReimbursementController extends Controller
             ]);
         } catch (AuthorizationException $e) {
             return response()->json(['message' => $e->getMessage()], 403);
+        } catch (ValidationException $e) {
+            return response()->json([
+                'message' => 'The given data was invalid.',
+                'errors' => $e->errors(),
+            ], 422);
+        }
+    }
+
+    /**
+     * Revert an approved, revise, or rejected claim back to pending.
+     */
+    public function revert(RevertReimbursementRequest $request, $id)
+    {
+        try {
+            $reimbursement = $this->service->revertReimbursement(
+                $request->user(),
+                (int) $id,
+                $request->validated('reason'),
+                $request->validated('password'),
+                $request->ip(),
+                $request
+            );
+
+            return response()->json([
+                'message' => 'Reimbursement request reverted to pending.',
+                'data' => $reimbursement,
+            ]);
+        } catch (AuthorizationException $e) {
+            return response()->json(['message' => $e->getMessage()], 403);
+        } catch (ConflictHttpException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
         } catch (ValidationException $e) {
             return response()->json([
                 'message' => 'The given data was invalid.',

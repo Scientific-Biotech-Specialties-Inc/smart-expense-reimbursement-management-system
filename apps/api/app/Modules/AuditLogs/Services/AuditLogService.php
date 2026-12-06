@@ -20,6 +20,7 @@ class AuditLogService
         'CLAIM_REVISED' => ['label' => 'Revision Requested', 'tone' => 'warning', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
         'CLAIM_REJECTED' => ['label' => 'Rejected', 'tone' => 'danger', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
         'CLAIM_GRANTED' => ['label' => 'Claim Granted', 'tone' => 'success', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
+        'CLAIM_REVERTED' => ['label' => 'Reverted to Pending', 'tone' => 'warning', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
         'PAYOUT_ACKNOWLEDGED' => ['label' => 'Payout Acknowledged', 'tone' => 'success', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
 
         'CASH_ADVANCE_SUBMITTED' => ['label' => 'Submitted', 'tone' => 'info', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
@@ -29,6 +30,7 @@ class AuditLogService
         'CASH_ADVANCE_REVISED' => ['label' => 'Revision Requested', 'tone' => 'warning', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
         'CASH_ADVANCE_REJECTED' => ['label' => 'Rejected', 'tone' => 'danger', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
         'CASH_ADVANCE_DISBURSED' => ['label' => 'Disbursed', 'tone' => 'success', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
+        'CASH_ADVANCE_REVERTED' => ['label' => 'Reverted to Pending', 'tone' => 'warning', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
         'CASH_ADVANCE_ACKNOWLEDGED' => ['label' => 'Acknowledged', 'tone' => 'success', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
 
         'LIQUIDATION_SUBMITTED' => ['label' => 'Submitted', 'tone' => 'info', 'domain' => 'liquidation', 'domain_label' => 'Liquidation'],
@@ -37,6 +39,7 @@ class AuditLogService
         'LIQUIDATION_APPROVED' => ['label' => 'Approved & Settled', 'tone' => 'success', 'domain' => 'liquidation', 'domain_label' => 'Liquidation'],
         'LIQUIDATION_REVISED' => ['label' => 'Revision Requested', 'tone' => 'warning', 'domain' => 'liquidation', 'domain_label' => 'Liquidation'],
         'LIQUIDATION_REJECTED' => ['label' => 'Rejected', 'tone' => 'danger', 'domain' => 'liquidation', 'domain_label' => 'Liquidation'],
+        'LIQUIDATION_REVERTED' => ['label' => 'Reverted to Pending', 'tone' => 'warning', 'domain' => 'liquidation', 'domain_label' => 'Liquidation'],
         'LIQUIDATION_DELETED' => ['label' => 'Deleted', 'tone' => 'danger', 'domain' => 'liquidation', 'domain_label' => 'Liquidation'],
 
         'OVERDUE_PENALTY' => ['label' => 'Daily Penalty Applied', 'tone' => 'danger', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
@@ -78,6 +81,7 @@ class AuditLogService
         'granted_by' => 'Granted By',
         'reference' => 'Reference Number',
         'status' => 'Status',
+        'revision_count' => 'Revision Count',
         'name' => 'Full Name',
         'first_name' => 'First Name',
         'middle_name' => 'Middle Name',

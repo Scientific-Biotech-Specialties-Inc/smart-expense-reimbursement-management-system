@@ -179,4 +179,36 @@ describe("ReimbursementsTable column sizing", () => {
     expect(admTrs[5].find('[data-testid="action-pending-indicator"]').exists()).toBe(false); // admin's own pending: cannot self-approve
     expect(admTrs[6].find('[data-testid="action-pending-indicator"]').attributes("title")).toBe("Grant payout");
   });
+
+  it("exposes Revert to Pending action only for eligible non-owned admin rows", () => {
+    const wrapper = mount(ReimbursementsTable, {
+      props: {
+        rows: [
+          { ...rows[0], id: 10, user_id: 2, displayStatus: "approved" },
+          { ...rows[0], id: 11, user_id: 99, displayStatus: "rejected" },
+          { ...rows[0], id: 12, user_id: 2, displayStatus: "granted", payout: { id: 1 } },
+        ],
+        totalRows: 3,
+        columns,
+        currentPage: 1,
+        isAdmin: true,
+        currentUserId: 99,
+      },
+      global: {
+        stubs: {
+          StatusBadge: true,
+          BasePagination: true,
+          ActionDropdownMenu: {
+            props: ["actions"],
+            template: "<div class='actions-stub'>{{ actions.filter(a => a.visible).map(a => a.label).join(',') }}</div>",
+          },
+        },
+      },
+    });
+
+    const trs = wrapper.findAll("tbody tr");
+    expect(trs[0].find(".actions-stub").text()).toContain("Revert to Pending");
+    expect(trs[1].find(".actions-stub").text()).not.toContain("Revert to Pending");
+    expect(trs[2].find(".actions-stub").text()).not.toContain("Revert to Pending");
+  });
 });

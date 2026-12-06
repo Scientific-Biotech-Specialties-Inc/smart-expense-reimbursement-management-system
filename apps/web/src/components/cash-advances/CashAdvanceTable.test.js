@@ -323,4 +323,32 @@ describe("CashAdvanceTable Disbursement Column", () => {
       "Red Due Today",
     ]);
   });
+
+  it("exposes Revert to Pending action only for eligible non-owned admin rows", () => {
+    const wrapper = mount(CashAdvanceTable, {
+      props: {
+        rows: [
+          { id: 1, userId: 2, purpose: "Approved CA", user: "Emp", amount: 1000, created_at: "2026-08-25T08:00:00Z", status: "approved" },
+          { id: 2, userId: 99, purpose: "Own Rejected CA", user: "Admin", amount: 1000, created_at: "2026-08-24T08:00:00Z", status: "rejected" },
+          { id: 3, userId: 2, purpose: "Disbursed CA", user: "Emp", amount: 1000, created_at: "2026-08-23T08:00:00Z", status: "disbursed" },
+        ],
+        isAdmin: true,
+        currentUserId: 99,
+        isLoading: false,
+      },
+      global: {
+        stubs: {
+          ActionDropdownMenu: {
+            props: ["actions"],
+            template: "<div class='actions-stub'>{{ actions.filter(a => a.visible).map(a => a.label).join(',') }}</div>",
+          },
+        },
+      },
+    });
+
+    const trs = wrapper.findAll("tbody tr");
+    expect(trs[0].find(".actions-stub").text()).toContain("Revert to Pending");
+    expect(trs[1].find(".actions-stub").text()).not.toContain("Revert to Pending");
+    expect(trs[2].find(".actions-stub").text()).not.toContain("Revert to Pending");
+  });
 });

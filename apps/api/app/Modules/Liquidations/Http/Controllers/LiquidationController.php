@@ -4,9 +4,12 @@ namespace App\Modules\Liquidations\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use App\Modules\Liquidations\Http\Requests\RevertLiquidationRequest;
 use App\Modules\Liquidations\Models\Liquidation;
+use App\Modules\Liquidations\Models\PenaltyRecord;
 use App\Modules\CashAdvances\Jobs\UpdatePrsCashAdvanceStatusJob;
 use App\Modules\CashAdvances\Models\CashAdvance;
+use App\Modules\CashAdvances\Models\CashAdvanceStatusHistory;
 use App\Modules\Reimbursements\Models\Receipt;
 use App\Modules\Shared\Services\CashAdvanceEnrichmentService;
 use App\Modules\Shared\Services\CurrencyConversionService;
@@ -25,6 +28,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class LiquidationController extends Controller
 {
@@ -787,6 +791,153 @@ class LiquidationController extends Controller
                 'data' => $liquidation,
             ]);
         });
+    }
+
+    /**
+     * Revert a revise, rejected, or liquidated settlement back to pending status.
+     */
+    public function revert(RevertLiquidationRequest $request, $id)
+    {
+        $user = $request->user();
+
+        if (!$user->can('serms.liquidations.manage')) {
+            return response()->json(['message' => 'Unauthorized. Only admins can revert liquidations.'], 403);
+        }
+
+        try {
+            $liquidation = DB::transaction(function () use ($user, $id, $request) {
+                $liquidation = Liquidation::where('id', $id)->lockForUpdate()->firstOrFail();
+                $advance = CashAdvance::where('id', $liquidation->cash_advance_id)->lockForUpdate()->firstOrFail();
+
+                if ((int) $liquidation->user_id === (int) $user->id) {
+                    throw new AuthorizationException('Conflict. Self-revert is prohibited.');
+                }
+
+                $fromStatus = strtolower((string) $liquidation->status);
+                if (!in_array($fromStatus, ['revise', 'rejected', 'liquidated'], true)) {
+                    throw new ConflictHttpException('Only revise, rejected, or liquidated settlements can be reverted to pending.');
+                }
+
+                $hasActiveSibling = Liquidation::where('cash_advance_id', $advance->id)
+                    ->where('id', '!=', $liquidation->id)
+                    ->where('status', '!=', 'rejected')
+                    ->lockForUpdate()
+                    ->exists();
+
+                if ($hasActiveSibling) {
+                    throw new ConflictHttpException('Cannot revert: another active liquidation settlement already exists for this cash advance.');
+                }
+
+                if (!PasswordVerificationService::verify($request, (string) ($request->validated('password') ?? ''))) {
+                    throw ValidationException::withMessages([
+                        'password' => ['Invalid password. Please try again.'],
+                    ]);
+                }
+
+                $reason = $request->validated('reason');
+                $beforeState = $liquidation->toArray();
+                $previousAdvanceStatus = $advance->status;
+
+                $penaltiesSum = (float) PenaltyRecord::where('cash_advance_id', $advance->id)->sum('penalty_amount');
+                $otherSettledSum = (float) Liquidation::where('cash_advance_id', $advance->id)
+                    ->where('id', '!=', $liquidation->id)
+                    ->where('status', 'liquidated')
+                    ->sum('total_expense_amount');
+                $restoredBalance = round(max(0.0, (float) $advance->amount + $penaltiesSum - $otherSettledSum), 2);
+
+                $currentCount = (int) ($liquidation->revision_count ?? 0);
+                $newCount = in_array($fromStatus, ['revise', 'rejected'], true)
+                    ? max(0, $currentCount - 1)
+                    : $currentCount;
+
+                $liquidation->update([
+                    'status' => 'pending',
+                    'revision_count' => $newCount,
+                    'admin_note' => null,
+                    'outstanding_balance' => $restoredBalance,
+                ]);
+
+                $advance->update([
+                    'status' => 'under-review',
+                    'outstanding_balance' => $restoredBalance,
+                ]);
+
+                $receiptIds = is_array($liquidation->reimbursement_ids) ? $liquidation->reimbursement_ids : [];
+                if (!empty($receiptIds)) {
+                    Receipt::whereIn('id', $receiptIds)->update([
+                        'status' => 'pending',
+                        'admin_notes' => null,
+                    ]);
+                }
+
+                if ($previousAdvanceStatus !== 'under-review') {
+                    CashAdvanceStatusHistory::create([
+                        'cash_advance_id' => $advance->id,
+                        'from_status' => $previousAdvanceStatus,
+                        'to_status' => 'under-review',
+                        'changed_by' => $user->id,
+                    ]);
+                }
+
+                $afterState = array_merge($liquidation->fresh()->toArray(), ['comment' => $reason]);
+
+                AuditLogService::log(
+                    actorId: $user->id,
+                    actorRole: $user->role ?? 'admin',
+                    actionType: 'LIQUIDATION_REVERTED',
+                    entityType: 'liquidation',
+                    entityId: $liquidation->id,
+                    beforeState: $beforeState,
+                    afterState: $afterState,
+                    ipAddress: $request->ip()
+                );
+
+                $formattedAmount = NotificationService::formatPeso($liquidation->total_expense_amount);
+                NotificationService::notifyUser(
+                    userId: $liquidation->user_id,
+                    type: 'liquidation_reverted',
+                    module: 'Liquidation',
+                    title: 'Liquidation Reverted to Pending',
+                    message: "Your liquidation of {$formattedAmount} for Cash Advance #{$advance->id} was reverted to Pending by {$user->name}. Reason: \"{$reason}\"",
+                    recordLink: "/liquidations?view={$liquidation->id}",
+                    recordType: 'liquidation',
+                    recordId: $liquidation->id
+                );
+
+                if ($advance->source_system === 'prs' || !empty($advance->itinerary_id)) {
+                    $advanceId = (int) $advance->id;
+                    $itineraryId = $advance->itinerary_id ? (int) $advance->itinerary_id : null;
+
+                    DB::afterCommit(function () use ($advanceId, $itineraryId, $reason) {
+                        UpdatePrsCashAdvanceStatusJob::dispatch(
+                            cashAdvanceId: $advanceId,
+                            itineraryId: $itineraryId,
+                            status: 'under-review',
+                            rejectionComment: $reason
+                        );
+                    });
+                }
+
+                $with = array_merge(['user', 'cashAdvance'], array_map(fn ($r) => "cashAdvance.$r", self::CASH_ADVANCE_ROADMAP_WITH));
+                $fresh = Liquidation::with($with)->findOrFail($liquidation->id);
+
+                return $this->hydrateLiquidation($fresh);
+            });
+
+            return response()->json([
+                'message' => 'Liquidation settlement reverted to pending.',
+                'data' => $liquidation,
+            ]);
+        } catch (AuthorizationException $e) {
+            return response()->json(['message' => $e->getMessage()], 403);
+        } catch (ConflictHttpException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        } catch (ValidationException $e) {
+            return response()->json([
+                'message' => 'The given data was invalid.',
+                'errors' => $e->errors(),
+            ], 422);
+        }
     }
 
     /**

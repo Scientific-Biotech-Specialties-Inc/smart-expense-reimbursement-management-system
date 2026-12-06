@@ -43,6 +43,19 @@ export const useCashAdvanceStore = defineStore("cashAdvance", () => {
       return current;
     }, null);
 
+    const normalizedStatus = String(item.status || "").toLowerCase();
+    const isApprovedOrBeyond = [
+      "approved",
+      "disbursed",
+      "signed",
+      "unliquidated",
+      "under-review",
+      "incomplete",
+      "overdue",
+      "liquidated",
+      "settled",
+    ].includes(normalizedStatus);
+
     return {
       ...item,
       document,
@@ -61,19 +74,21 @@ export const useCashAdvanceStore = defineStore("cashAdvance", () => {
         null,
       dueDate: item.expected_liquidation_date ?? item.dueDate,
       date: item.submitted_at || item.date || item.created_at,
-      approved_by:
-        item.approved_by ||
-        item.approvedBy ||
-        payout?.approved_by ||
-        latestApproved?.approver?.name ||
-        null,
-      approved_at:
-        item.approved_at ||
-        item.approvedAt ||
-        payout?.approved_at ||
-        latestApproved?.actioned_at ||
-        latestApproved?.created_at ||
-        null,
+      approved_by: isApprovedOrBeyond
+        ? item.approved_by ||
+          item.approvedBy ||
+          payout?.approved_by ||
+          latestApproved?.approver?.name ||
+          null
+        : null,
+      approved_at: isApprovedOrBeyond
+        ? item.approved_at ||
+          item.approvedAt ||
+          payout?.approved_at ||
+          latestApproved?.actioned_at ||
+          latestApproved?.created_at ||
+          null
+        : null,
       granterSignature:
         payout?.granter_signature ||
         disbursement?.granter_signature ||
@@ -92,7 +107,9 @@ export const useCashAdvanceStore = defineStore("cashAdvance", () => {
         : Number(item.balance ?? item.amount ?? 0),
       adminNotes:
         item.adminNotes ??
-        (item.approval_actions && item.approval_actions.length
+        (normalizedStatus !== "pending" &&
+        item.approval_actions &&
+        item.approval_actions.length
           ? item.approval_actions[item.approval_actions.length - 1].comment
           : null),
       acknowledgedAt:
@@ -281,6 +298,32 @@ export const useCashAdvanceStore = defineStore("cashAdvance", () => {
     }
   }
 
+  async function revertRequest(id, reason, password) {
+    try {
+      const body = await withEncryptedPassword(password, { reason });
+      const response = await apiFetch(`/api/serms/cash-advances/${id}/revert`, {
+        method: "POST",
+        credentials: "include",
+        body: JSON.stringify(body),
+      });
+      if (response.ok) {
+        const result = await response.json();
+        return upsertAdvance(result.data);
+      } else {
+        const errorData = await response.json().catch(() => ({}));
+        const errMsg =
+          errorData.errors?.password?.[0] ||
+          errorData.errors?.reason?.[0] ||
+          errorData.message ||
+          "Failed to revert cash advance";
+        throw new Error(errMsg);
+      }
+    } catch (err) {
+      console.error("Failed to revert cash advance", err);
+      throw err;
+    }
+  }
+
   async function acknowledgeRequest(id, signature) {
     try {
       const response = await apiFetch(
@@ -398,6 +441,7 @@ export const useCashAdvanceStore = defineStore("cashAdvance", () => {
     approveRequest,
     rejectRequest,
     disburseRequest,
+    revertRequest,
     acknowledgeRequest,
     updateRequest,
     deleteRequest,

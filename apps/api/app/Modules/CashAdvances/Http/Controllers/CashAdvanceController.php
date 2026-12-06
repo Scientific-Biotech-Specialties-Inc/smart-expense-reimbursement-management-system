@@ -12,12 +12,14 @@ use App\Modules\CashAdvances\Http\Requests\UpdateCashAdvanceRequest;
 use App\Modules\CashAdvances\Http\Requests\ApproveCashAdvanceRequest;
 use App\Modules\CashAdvances\Http\Requests\RejectCashAdvanceRequest;
 use App\Modules\CashAdvances\Http\Requests\DisburseCashAdvanceRequest;
+use App\Modules\CashAdvances\Http\Requests\RevertCashAdvanceRequest;
 use App\Modules\CashAdvances\Http\Requests\AcknowledgeCashAdvanceRequest;
 use App\Modules\Shared\Services\CashAdvanceEnrichmentService;
 use App\Modules\Shared\Services\PenaltySyncService;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Auth\Access\AuthorizationException;
 use App\Modules\AuditLogs\Services\AuditLogService;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class CashAdvanceController extends Controller
 {
@@ -175,6 +177,8 @@ class CashAdvanceController extends Controller
                 'message' => 'Cash advance approved successfully.',
                 'data' => $advance,
             ]);
+        } catch (ConflictHttpException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
         } catch (ValidationException $e) {
             return response()->json([
                 'message' => 'The given data was invalid.',
@@ -217,6 +221,8 @@ class CashAdvanceController extends Controller
                 'message' => $isRejected ? 'Cash advance rejected (exceeded revision limit).' : 'Cash advance returned for revision.',
                 'data' => $advance,
             ]);
+        } catch (ConflictHttpException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
         } catch (ValidationException $e) {
             return response()->json([
                 'message' => 'The given data was invalid.',
@@ -261,6 +267,46 @@ class CashAdvanceController extends Controller
                 'message' => 'Cash advance disbursed successfully.',
                 'data' => $advance,
             ]);
+        } catch (ConflictHttpException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        } catch (ValidationException $e) {
+            return response()->json([
+                'message' => 'The given data was invalid.',
+                'errors' => $e->errors(),
+            ], 422);
+        } catch (AuthorizationException $e) {
+            return response()->json(['message' => $e->getMessage()], 403);
+        }
+    }
+
+    /**
+     * Revert an approved, revise, or rejected cash advance back to pending.
+     */
+    public function revert(RevertCashAdvanceRequest $request, $id)
+    {
+        $advance = CashAdvance::findOrFail($id);
+
+        Gate::authorize('revert', $advance);
+
+        try {
+            $advance = $this->service->revertAdvance(
+                $advance,
+                $request->user(),
+                $request->validated('reason'),
+                (string) ($request->validated('password') ?? ''),
+                $request
+            );
+
+            $advance->load(self::ADVANCE_WITH);
+            $advance->loadSum('penalties as penalties_total', 'penalty_amount');
+            $this->enrichAdvance($advance);
+
+            return response()->json([
+                'message' => 'Cash advance reverted to pending.',
+                'data' => $advance,
+            ]);
+        } catch (ConflictHttpException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
         } catch (ValidationException $e) {
             return response()->json([
                 'message' => 'The given data was invalid.',

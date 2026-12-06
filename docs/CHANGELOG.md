@@ -6,6 +6,18 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
 
 ---
 
+## [Unreleased] - Dec 6, 2026
+
+### Added
+- **Admin "Revert to Pending" Fallback Action (`docs/SERMS.md`, `apps/api`, `apps/web`):**
+  - Added `POST /api/reimbursements/{id}/revert`, `POST /api/cash-advances/{id}/revert`, and `POST /api/liquidations/{id}/revert` (`throttle:serms-password`) enabling non-owner Accounting admins (`serms.*.manage`; `403` on self-revert) to revert eligible decided requests back to `pending` after supplying a trimmed `10–255` char `reason` and verifying their password via `PasswordVerificationService::verify()`.
+  - Enforced strict eligibility & conflict guards: Reimbursements allow `approved`, `revise`, and `rejected` (blocking `granted` payouts and blocking `rejected` TS claims with a newer active claim on `ticket_id` with `409`); Cash Advances allow `approved`, `revise`, and `rejected` (blocking post-disbursement states with `409`); Liquidations allow `revise`, `rejected`, and `liquidated` (blocking `rejected` settlements if another active liquidation exists on `cash_advance_id` with `409`, recomputing `advance.outstanding_balance` and `liquidation.outstanding_balance` from `advance.amount + SUM(penalties) - otherSettledExpenses`, moving `advance.status` to `under-review`, and appending `CashAdvanceStatusHistory`).
+  - Decremented `revision_count` by `1` (`max(0, revision_count - 1)`) when reverting from `revise` or `rejected`, reset attached `Receipt.status` rows to `pending`, registered `CLAIM_REVERTED`, `CASH_ADVANCE_REVERTED`, and `LIQUIDATION_REVERTED` in `AuditLogService::ACTION_META`, added employee notifications with the revert reason, and dispatched `PRS`/`TS` sync jobs inside `DB::afterCommit()`.
+  - Extended `DecisionConfirmationModal.vue` (`mode="revert"`, 2-step reason → password), added `canAdminRevertRequest` in `requestActionIndicator.js`, and wired `Revert to Pending` triggers into both the Detail/Review Modal footers and `ActionDropdownMenu` table menus across Reimbursements, Cash Advances, and Liquidations, backed by `RequestRevertToPendingTest.php` and Vitest tests.
+
+### Security
+- Closed passwordless admin `status` updates via `PATCH /api/reimbursements/{id}` (`ReimbursementService::updateReimbursement` now returns `403 Forbidden` if `status` is passed; `ReimbursementLogicTest::test_admin_can_update_status` updated accordingly), and fixed stale `approved_by`/`approved_at` hydration on reverted Cash Advances in `CashAdvanceEnrichmentService` and `stores/cashAdvance.js`.
+
 ## [Unreleased] - Dec 4, 2026
 
 ### Added

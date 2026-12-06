@@ -535,4 +535,39 @@ describe("LiquidationReviewModal Header Chipsets", () => {
     expect(notesSection.text()).toContain("Excess returned to cashier");
     expect(notesSection.text()).toContain("Verified receipt serial numbers");
   });
+
+  it("renders Revert to Pending button for non-owned liquidated/rejected settlements and hides on own liquidation", async () => {
+    const wrapper = mount(LiquidationReviewModal, {
+      props: {
+        isOpen: true,
+        reviewingCase: {
+          id: "LIQ-401",
+          rawStatus: "liquidated",
+          status: "Liquidated",
+          cashAdvanceAmount: 2500,
+          outstandingBalance: 0,
+          requestorName: "Juan Dela Cruz",
+          audit_trail: [],
+        },
+        reviewStatus: "liquidated",
+        reviewOutstandingBalance: 0,
+        isReviewingOwnLiquidation: false,
+        getFileUrl: () => "",
+      },
+      global: {
+        stubs: {
+          UnifiedRoadmapStepper: true,
+          BaseReceiptImage: true,
+        },
+      },
+    });
+
+    const revertBtn = wrapper.find('[data-testid="revert-liquidation-btn"]');
+    expect(revertBtn.exists()).toBe(true);
+    await revertBtn.trigger("click");
+    expect(wrapper.emitted("revert")).toHaveLength(1);
+
+    await wrapper.setProps({ isReviewingOwnLiquidation: true });
+    expect(wrapper.find('[data-testid="revert-liquidation-btn"]').exists()).toBe(false);
+  });
 });

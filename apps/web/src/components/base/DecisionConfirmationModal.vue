@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   Wallet,
+  RotateCcw,
 } from "lucide-vue-next";
 import { useAuthStore } from "@/stores/auth";
 
@@ -19,7 +20,7 @@ const props = defineProps({
     default: false,
   },
   mode: {
-    type: String, // 'approve' | 'revise' | 'reject' | 'disburse' | 'grant'
+    type: String, // 'approve' | 'revise' | 'reject' | 'disburse' | 'grant' | 'revert'
     required: true,
   },
   isSubmitting: {
@@ -178,6 +179,19 @@ const config = computed(() => {
       proceedBtnClass: "btn-primary",
     };
   }
+  if (effectiveMode.value === "revert") {
+    return {
+      icon: RotateCcw,
+      headerBgClass: "bg-amber-50/80",
+      iconWrapperClass: "bg-amber-50 text-amber-600 border border-amber-200",
+      title: props.title || "Revert Request to Pending",
+      promptTitle: "Confirm Revert to Pending",
+      promptMessage:
+        props.description ||
+        "Are you sure you want to revert this request back to Pending status? Please verify your identity by entering your password.",
+      proceedBtnClass: "btn-primary",
+    };
+  }
   if (effectiveMode.value === "revise") {
     return {
       icon: AlertTriangle,
@@ -242,7 +256,8 @@ function handleFinalConfirm() {
       <div>
         <h3 class="font-heading text-sm font-bold text-slate-800">
           {{
-            isConfirmStep && (effectiveMode === "reject" || effectiveMode === "revise")
+            isConfirmStep &&
+            ["reject", "revise", "revert"].includes(effectiveMode)
               ? config.promptTitle
               : config.title
           }}
@@ -252,15 +267,19 @@ function handleFinalConfirm() {
 
     <!-- Content Area -->
     <div class="p-5 flex flex-col gap-4">
-      <!-- REJECT/REVISE: Step 1 (Enter Comment) -->
+      <!-- REJECT/REVISE/REVERT: Step 1 (Enter Comment / Reason) -->
       <template
-        v-if="(effectiveMode === 'reject' || effectiveMode === 'revise') && !isConfirmStep"
+        v-if="
+          ['reject', 'revise', 'revert'].includes(effectiveMode) && !isConfirmStep
+        "
       >
         <p class="text-sm font-medium text-slate-600 leading-relaxed">
           {{
-            effectiveMode === "revise"
-              ? "Please provide clear instructions for the applicant to revise and resubmit."
-              : "Please provide a specific reason for rejecting this request. The applicant will be notified of this comment."
+            effectiveMode === "revert"
+              ? "Please provide a clear reason why you are reverting this request back to Pending status. This reason will be recorded in the audit trail and sent to the applicant."
+              : effectiveMode === "revise"
+                ? "Please provide clear instructions for the applicant to revise and resubmit."
+                : "Please provide a specific reason for rejecting this request. The applicant will be notified of this comment."
           }}
         </p>
 
@@ -271,9 +290,11 @@ function handleFinalConfirm() {
             :maxlength="maxCommentLength"
             class="input !font-sans resize-none"
             :placeholder="
-              effectiveMode === 'revise'
-                ? 'Explain what needs to be revised...'
-                : 'Explain the reason for rejecting...'
+              effectiveMode === 'revert'
+                ? 'Explain why this request is being reverted to Pending (min. 10 characters)...'
+                : effectiveMode === 'revise'
+                  ? 'Explain what needs to be revised...'
+                  : 'Explain the reason for rejecting...'
             "
           />
           <div
@@ -304,12 +325,18 @@ function handleFinalConfirm() {
             Cancel
           </BaseButton>
           <BaseButton
-            :variant="effectiveMode === 'revise' ? 'primary' : 'destructive'"
+            :variant="effectiveMode === 'reject' ? 'destructive' : 'primary'"
             class="min-h-9 px-4"
             :disabled="isRejectNextDisabled"
             @click="handleRejectNext"
           >
-            {{ effectiveMode === "revise" ? "Confirm Revise" : "Confirm Reject" }}
+            {{
+              effectiveMode === "revert"
+                ? "Confirm Revert"
+                : effectiveMode === "revise"
+                  ? "Confirm Revise"
+                  : "Confirm Reject"
+            }}
           </BaseButton>
         </div>
       </template>
@@ -384,12 +411,18 @@ function handleFinalConfirm() {
         </p>
 
         <div
-          v-if="(effectiveMode === 'reject' || effectiveMode === 'revise') && localComment"
+          v-if="
+            ['reject', 'revise', 'revert'].includes(effectiveMode) && localComment
+          "
           class="input-wrapper"
         >
           <p class="input-label mb-1 block">
             {{
-              effectiveMode === "revise" ? "Revision Instructions" : "Rejection Reason"
+              effectiveMode === "revert"
+                ? "Revert Reason"
+                : effectiveMode === "revise"
+                  ? "Revision Instructions"
+                  : "Rejection Reason"
             }}
           </p>
           <p class="text-xs text-slate-700 italic break-words">

@@ -137,7 +137,7 @@ class CashAdvanceEnrichmentService
         $disbursement = $advance->relationLoaded('disbursement') ? $advance->getRelation('disbursement') : null;
         $isDisbursedStatus = in_array($advance->status, self::DISBURSED_PAYOUT_STATUSES, true);
 
-        if ($latestApproved !== null || $disbursement !== null || $isDisbursedStatus || $advance->status === 'approved') {
+        if ($disbursement !== null || $isDisbursedStatus || $advance->status === 'approved') {
             $advance->setAttribute('approved_by', $approvedBy);
             $advance->setAttribute('approved_at', $approvedAt);
         }
