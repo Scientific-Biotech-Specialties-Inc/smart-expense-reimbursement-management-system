@@ -269,7 +269,9 @@ describe("CashAdvanceDetailsModal — Export Report (G2-056, G2-059)", () => {
       expect(approveBtn.classes()).not.toContain("sm:max-w-[200px]");
       expect(approveBtn.classes()).toContain("px-5");
 
-      const selectWrapper = wrapper.find("select").element.parentElement;
+      const selectEl = wrapper.find("select");
+      expect(selectEl.find('option[value=""]').text()).toBe("Actions");
+      const selectWrapper = selectEl.element.parentElement;
       expect(selectWrapper.classList.contains("flex-1")).toBe(false);
       expect(selectWrapper.classList.contains("sm:max-w-[200px]")).toBe(false);
     });

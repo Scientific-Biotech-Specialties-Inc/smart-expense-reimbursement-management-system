@@ -1081,7 +1081,7 @@ async function confirmAdminDecision() {
                       $event.target.value = '';
                     "
                   >
-                    <option value="" disabled selected>Actions ▾</option>
+                    <option value="" disabled selected>Actions</option>
                     <option value="revise">Request Revision</option>
                     <option value="reject">Reject</option>
                     <option
