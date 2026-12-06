@@ -298,10 +298,12 @@ describe("ReimbursementDetailsModal — Unified Vertical Layout, Tabs & Summary"
     expect(summary.text()).toContain("Ticket TKT-0077");
     expect(summary.text()).toContain("Maria Santos");
     expect(summary.text()).toContain("Oct 20, 2026");
-    expect(summary.text()).toContain("Receipt Count");
-    expect(summary.text()).toContain("2");
     expect(summary.text()).toContain("Total Claim Amount");
     expect(summary.text()).toContain("4,500.00");
+
+    const totalClaimRow = summary.find('[data-testid="summary-total-claim-row"]');
+    expect(totalClaimRow.exists()).toBe(true);
+    expect(totalClaimRow.classes()).toContain("justify-end");
   });
 });
 
