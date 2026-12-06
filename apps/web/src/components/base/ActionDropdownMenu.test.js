@@ -46,4 +46,22 @@ describe("ActionDropdownMenu", () => {
     expect(dot.attributes("title")).toBe("Grant payout");
     expect(button.text()).toContain("Grant payout");
   });
+
+  it("renders a labeled trigger button with chevron when label prop is provided", () => {
+    const wrapper = mount(ActionDropdownMenu, {
+      props: {
+        actions,
+        label: "Actions",
+        side: "top",
+      },
+    });
+
+    const button = wrapper.find('button[title="Actions"]');
+    expect(button.exists()).toBe(true);
+    expect(button.text()).toContain("Actions");
+    expect(button.attributes("aria-label")).toBe("Actions");
+    expect(button.classes()).toContain("w-full");
+    expect(button.classes()).toContain("sm:w-auto");
+    expect(button.classes()).not.toContain("h-9");
+  });
 });

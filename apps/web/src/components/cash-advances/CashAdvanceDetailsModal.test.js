@@ -4,6 +4,7 @@ import { ref, nextTick } from "vue";
 import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import CashAdvanceDetailsModal from "./CashAdvanceDetailsModal.vue";
+import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
 import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
 import GrantPayoutModal from "@/components/reimbursements/GrantPayoutModal.vue";
 import DecisionConfirmationModal from "@/components/base/DecisionConfirmationModal.vue";
@@ -269,11 +270,73 @@ describe("CashAdvanceDetailsModal — Export Report (G2-056, G2-059)", () => {
       expect(approveBtn.classes()).not.toContain("sm:max-w-[200px]");
       expect(approveBtn.classes()).toContain("px-5");
 
-      const selectEl = wrapper.find("select");
-      expect(selectEl.find('option[value=""]').text()).toBe("Actions");
-      const selectWrapper = selectEl.element.parentElement;
-      expect(selectWrapper.classList.contains("flex-1")).toBe(false);
-      expect(selectWrapper.classList.contains("sm:max-w-[200px]")).toBe(false);
+      const actionsMenu = wrapper.findComponent(ActionDropdownMenu);
+      expect(actionsMenu.exists()).toBe(true);
+      expect(actionsMenu.props("label")).toBe("Actions");
+      expect(actionsMenu.props("side")).toBe("top");
+      expect(wrapper.find("select").exists()).toBe(false);
+
+      const actionsTrigger = actionsMenu.find('button[title="Actions"]');
+      expect(actionsTrigger.exists()).toBe(true);
+      expect(actionsTrigger.text()).toContain("Actions");
+      const actionsWrapper = actionsTrigger.element.parentElement;
+      expect(actionsWrapper.classList.contains("flex-1")).toBe(false);
+      expect(actionsWrapper.classList.contains("sm:max-w-[200px]")).toBe(false);
+    });
+
+    it("wires Request Revision, Reject, and conditional Revert to Pending through ActionDropdownMenu", async () => {
+      mockAuth.isAdmin = true;
+      const mountPendingOrRevise = (status) =>
+        mount(CashAdvanceDetailsModal, {
+          props: {
+            isOpen: true,
+            record: {
+              id: 42,
+              userId: 10,
+              requestedBy: "Pedro Cruz",
+              amount: 3000,
+              balance: 3000,
+              status,
+            },
+          },
+          global: {
+            stubs: {
+              UnifiedRoadmapStepper: true,
+              StatusBadge: true,
+              DecisionConfirmationModal: true,
+              BaseModal: true,
+            },
+          },
+        });
+
+      const pendingWrapper = mountPendingOrRevise("pending");
+      const pendingActions = pendingWrapper.findComponent(ActionDropdownMenu).props("actions");
+      const visiblePending = pendingActions.filter((a) => a.visible !== false);
+      expect(visiblePending.map((a) => a.label)).toEqual(["Request Revision", "Reject"]);
+      expect(visiblePending.find((a) => a.label === "Reject").variant).toBe("danger");
+
+      visiblePending.find((a) => a.label === "Request Revision").handler();
+      await nextTick();
+      const decisionModal = pendingWrapper.findComponent(DecisionConfirmationModal);
+      expect(decisionModal.props("isOpen")).toBe(true);
+      expect(decisionModal.props("mode")).toBe("revise");
+
+      visiblePending.find((a) => a.label === "Reject").handler();
+      await nextTick();
+      expect(decisionModal.props("mode")).toBe("reject");
+
+      const reviseWrapper = mountPendingOrRevise("revise");
+      const reviseActions = reviseWrapper.findComponent(ActionDropdownMenu).props("actions");
+      const visibleRevise = reviseActions.filter((a) => a.visible !== false);
+      expect(visibleRevise.map((a) => a.label)).toEqual([
+        "Request Revision",
+        "Reject",
+        "Revert to Pending",
+      ]);
+
+      visibleRevise.find((a) => a.label === "Revert to Pending").handler();
+      await nextTick();
+      expect(reviseWrapper.findComponent(DecisionConfirmationModal).props("mode")).toBe("revert");
     });
 
     it("sizes disburse button intrinsically without flex-1 or fixed max-w", () => {
