@@ -134,6 +134,7 @@ export function useReimbursementDetails(store, addToast) {
 
   function cancelReceiptDecision() {
     pendingReceiptDecision.value = null;
+    reviewerNotes.value = "";
   }
 
   function isReceiptDecisionPending(receipt) {
@@ -169,7 +170,10 @@ export function useReimbursementDetails(store, addToast) {
           method: "PATCH",
           body: JSON.stringify({
             status,
-            admin_notes: reviewerNotes.value,
+            admin_notes:
+              status === "rejected"
+                ? String(reviewerNotes.value || "").trim()
+                : null,
             total_amount: totalAmount,
             vat_amount: vatAmount,
             vat_classification: vatClassification,

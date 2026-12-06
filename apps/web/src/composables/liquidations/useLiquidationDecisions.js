@@ -48,7 +48,7 @@ export function useLiquidationDecisions(liqStore, addToast, reviewingCase, refre
 
   const revisionAction = ref("revise");
 
-  function openRejectModal(action = "revise") {
+  function openRejectModal(action = "revise", initialComment = "") {
     if (isReviewingOwnLiquidation()) {
       addToast({
         title: "Action Not Allowed",
@@ -60,7 +60,7 @@ export function useLiquidationDecisions(liqStore, addToast, reviewingCase, refre
 
     revisionAction.value = action;
     confirmPassword.value = "";
-    rejectionComment.value = "";
+    rejectionComment.value = initialComment || "";
     rejectingId.value = reviewingCase.value?.databaseId || null;
     approvingId.value = null;
   }
