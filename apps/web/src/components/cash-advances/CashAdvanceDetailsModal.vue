@@ -7,6 +7,7 @@ import { useToast } from "@/composables/useToast";
 import { useReportExport } from "@/composables/useReportExport";
 import BaseModalTabs from "@/components/base/BaseModalTabs.vue";
 import BaseButton from "@/components/base/BaseButton.vue";
+import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
 import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
 import MustSignBadge from "@/components/base/MustSignBadge.vue";
@@ -35,7 +36,9 @@ import {
   Eye,
   MapPin,
   PenTool,
+  Pencil,
   RotateCcw,
+  XCircle,
 } from "lucide-vue-next";
 
 const props = defineProps({
@@ -643,6 +646,28 @@ function cancelConfirmation() {
   confirmationAction.value = "";
 }
 
+const adminFooterActions = computed(() => [
+  {
+    label: "Request Revision",
+    icon: Pencil,
+    visible: true,
+    handler: () => requestConfirmation("revise"),
+  },
+  {
+    label: "Reject",
+    icon: XCircle,
+    visible: true,
+    variant: "danger",
+    handler: () => requestConfirmation("reject"),
+  },
+  {
+    label: "Revert to Pending",
+    icon: RotateCcw,
+    visible: normalizeStatus(props.record?.status) === "revise",
+    handler: () => requestConfirmation("revert"),
+  },
+]);
+
 function cancelDisbursePayout() {
   isDisbursePayoutModalOpen.value = false;
 }
@@ -1073,24 +1098,12 @@ async function confirmAdminDecision() {
             >
               <template v-if="['pending', 'revise'].includes(normalizeStatus(record.status))">
                 <div class="w-full sm:w-auto">
-                  <select
-                    class="w-full sm:w-auto py-2.5 px-4 border border-slate-200 text-slate-700 text-sm font-medium rounded-lg bg-white hover:bg-slate-50 transition-colors text-center cursor-pointer"
-                    value=""
-                    @change="
-                      requestConfirmation($event.target.value);
-                      $event.target.value = '';
-                    "
-                  >
-                    <option value="" disabled selected>Actions</option>
-                    <option value="revise">Request Revision</option>
-                    <option value="reject">Reject</option>
-                    <option
-                      v-if="normalizeStatus(record.status) === 'revise'"
-                      value="revert"
-                    >
-                      Revert to Pending
-                    </option>
-                  </select>
+                  <ActionDropdownMenu
+                    label="Actions"
+                    side="top"
+                    align="end"
+                    :actions="adminFooterActions"
+                  />
                 </div>
                 <button
                   class="w-full sm:w-auto py-2.5 px-5 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors shadow-sm flex items-center justify-center gap-2"
