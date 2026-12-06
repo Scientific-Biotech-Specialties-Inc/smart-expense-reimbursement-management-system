@@ -549,10 +549,10 @@ describe("PayoutView (G2-048 to G2-052)", () => {
 
       const table = wrapper.findComponent(PayoutsTable);
       const columns = table.props("columns");
-      expect(columns[1]).toMatchObject({
+      expect(columns[4]).toMatchObject({
         key: "typeLabel",
         sortKey: "typeLabel",
-        label: "Type",
+        label: "Category",
       });
       expect(table.text()).toContain("Reimbursement");
       expect(table.text()).toContain("Cash Advance");
@@ -652,8 +652,8 @@ describe("PayoutView (G2-048 to G2-052)", () => {
       const wrapper = mount(PayoutView);
       const table = wrapper.findComponent(PayoutsTable);
       const columns = table.props("columns");
-      expect(columns[1]).toMatchObject({ key: "typeLabel", label: "Type" });
-      expect(columns[2]).toMatchObject({ key: "employeeName", label: "Employee" });
+      expect(columns[1]).toMatchObject({ key: "employeeName", label: "Submitted By" });
+      expect(columns[5]).toMatchObject({ key: "typeLabel", label: "Category" });
 
       // 3 reimbursements (101, 102, 105) + 3 eligible cash advances (201, 202, 204) = 6
       const rows = table.props("rows");
@@ -780,14 +780,23 @@ describe("PayoutView (G2-048 to G2-052)", () => {
 
       const headers = adminWrapper.findAll("thead th");
       expect(headers).toHaveLength(7);
-      expect(headers.map((th) => th.text().trim())).not.toContain("Payout Method");
-      expect(headers[5].classes()).toContain("w-[240px]");
+      expect(headers.map((th) => th.text().trim())).toEqual([
+        "Description",
+        "Submitted By",
+        "Acknowledgement Status",
+        "Granted Date",
+        "Amount",
+        "Category",
+        "Action",
+      ]);
+      expect(headers[2].classes()).toContain("w-[164px]");
+      expect(headers[2].classes()).toContain("whitespace-normal");
       expect(headers[6].classes()).toContain("w-[112px]");
       expect(headers[6].classes()).not.toContain("sticky");
 
       const firstRowCells = adminWrapper.find("tbody tr").findAll("td");
       expect(firstRowCells).toHaveLength(7);
-      expect(firstRowCells[5].text().trim()).toBe("Awaiting");
+      expect(firstRowCells[2].text().trim()).toBe("Awaiting");
       expect(firstRowCells[6].classes()).not.toContain("sticky");
       expect(firstRowCells[6].find("button").classes()).not.toContain("sticky");
     });

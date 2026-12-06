@@ -214,18 +214,18 @@ describe("CashAdvanceTable Disbursement Column", () => {
     },
   ];
 
-  it("renders Disbursement column header on both employee and admin tables after Date Requested", () => {
+  it("renders Disbursement column header on both employee and admin tables before Date Requested", () => {
     const empWrapper = mount(CashAdvanceTable, {
       props: { rows: sampleRows, isAdmin: false, isLoading: false },
     });
     const empHeaders = empWrapper.findAll("thead th").map((th) => th.text());
     expect(empHeaders).toEqual([
-      "Purpose",
-      "Amount",
-      "Date Requested",
-      "Disbursement",
-      "Due Date",
+      "Description",
       "Status",
+      "Disbursement",
+      "Date Requested",
+      "Due Date",
+      "Amount",
       "Actions",
     ]);
 
@@ -234,13 +234,13 @@ describe("CashAdvanceTable Disbursement Column", () => {
     });
     const adminHeaders = adminWrapper.findAll("thead th").map((th) => th.text());
     expect(adminHeaders).toEqual([
-      "Purpose",
-      "User",
-      "Amount",
-      "Date Requested",
-      "Disbursement",
-      "Due Date",
+      "Description",
+      "Submitted By",
       "Status",
+      "Disbursement",
+      "Date Requested",
+      "Due Date",
+      "Amount",
       "Actions",
     ]);
   });
@@ -294,8 +294,8 @@ describe("CashAdvanceTable Disbursement Column", () => {
 
     // Rejected & missing expected_disbursement_date -> em dash
     const trs = wrapper.findAll("tbody tr");
-    expect(trs[6].findAll("td")[3].text()).toBe("—");
-    expect(trs[7].findAll("td")[3].text()).toBe("—");
+    expect(trs[6].findAll("td")[2].text()).toBe("—");
+    expect(trs[7].findAll("td")[2].text()).toBe("—");
   });
 
   it("sorts rows by expected disbursement date when clicking Disbursement header", async () => {
@@ -303,7 +303,7 @@ describe("CashAdvanceTable Disbursement Column", () => {
       props: { rows: sampleRows.slice(0, 4), isAdmin: false, isLoading: false },
     });
 
-    const disbursementSortBtn = wrapper.findAll("thead th button")[3];
+    const disbursementSortBtn = wrapper.findAll("thead th button")[2];
     await disbursementSortBtn.trigger("click");
 
     const purposesAsc = wrapper.findAll("tbody tr td:first-child").map((td) => td.text());

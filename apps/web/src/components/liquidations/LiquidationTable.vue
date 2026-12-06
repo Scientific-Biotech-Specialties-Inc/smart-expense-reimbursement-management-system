@@ -39,37 +39,43 @@ defineEmits(['sort']);
           <th
             v-for="column in columns"
             :key="column.key"
-            class="px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500"
-            :class="
+            class="px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] leading-tight text-slate-500"
+            :class="[
+              column.widthClass,
               column.align === 'right'
                 ? 'text-right'
                 : column.align === 'center'
                   ? 'text-center'
-                  : 'text-left'
-            "
+                  : 'text-left',
+            ]"
           >
             <button
               class="inline-flex items-center w-full gap-2 transition-colors hover:text-accent"
               :class="
                 column.align === 'right'
-                  ? 'justify-end'
+                  ? 'justify-end text-right'
                   : column.align === 'center'
-                    ? 'justify-center'
-                    : 'justify-start'
+                    ? 'justify-center text-center'
+                    : 'justify-start text-left'
               "
               type="button"
               @click="$emit('sort', column)"
             >
-              <span>{{ column.label }}</span>
+              <span class="leading-tight" :class="column.headerClass">{{
+                column.label
+              }}</span>
               <ChevronUp
                 v-if="sortKey === (column.sortKey || column.key) && sortDirection === 'asc'"
-                class="h-3.5 w-3.5 text-accent"
+                class="h-3.5 w-3.5 shrink-0 text-accent"
               />
               <ChevronDown
                 v-else-if="sortKey === (column.sortKey || column.key)"
-                class="h-3.5 w-3.5 text-accent"
+                class="h-3.5 w-3.5 shrink-0 text-accent"
               />
-              <ChevronsUpDown v-else class="h-3.5 w-3.5 text-slate-300" />
+              <ChevronsUpDown
+                v-else
+                class="h-3.5 w-3.5 shrink-0 text-slate-300"
+              />
             </button>
           </th>
         </tr>
@@ -82,12 +88,12 @@ defineEmits(['sort']);
             class="whitespace-nowrap"
           >
             <td
-              v-for="col in columns.length"
-              :key="col"
+              v-for="col in columns"
+              :key="col.key"
               class="px-5 py-5"
             >
               <div
-                v-if="col === columns.length"
+                v-if="col.key === 'actions'"
                 class="mx-auto flex h-8 w-16 max-w-full animate-pulse items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 sm:h-9 sm:w-20 sm:gap-2"
               >
                 <div
@@ -99,12 +105,16 @@ defineEmits(['sort']);
                 v-else
                 class="h-3.5 max-w-full animate-pulse rounded bg-slate-200"
                 :class="[
-                  col === 5 ? 'mx-auto h-5 w-20 rounded-full sm:w-24' : '',
-                  col === 1 ? 'w-28 sm:w-36' : '',
-                  col === 2 ? 'w-24 sm:w-32' : '',
-                  col === 3 ? 'w-20 sm:w-24' : '',
-                  col === 4 ? 'ml-auto w-20 sm:w-24' : '',
-                  ![1, 2, 3, 4, 5, 6].includes(col) ? 'w-20 sm:w-28' : '',
+                  col.key === 'status'
+                    ? 'mx-auto h-5 w-20 rounded-full sm:w-24'
+                    : '',
+                  col.key === 'purpose' ? 'w-28 sm:w-36' : '',
+                  col.key === 'requestorName' ? 'w-24 sm:w-32' : '',
+                  col.align === 'right' ? 'ml-auto w-20 sm:w-24' : '',
+                  !['status', 'purpose', 'requestorName'].includes(col.key) &&
+                  col.align !== 'right'
+                    ? 'w-20 sm:w-24'
+                    : '',
                 ]"
               ></div>
             </td>

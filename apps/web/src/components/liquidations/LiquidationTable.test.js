@@ -5,12 +5,17 @@ import LiquidationTable from "./LiquidationTable.vue";
 
 describe("LiquidationTable Component", () => {
   const columns = [
-    { key: "purpose", label: "Purpose" },
-    { key: "requestorName", label: "Requestor Name" },
+    { key: "purpose", label: "Description" },
+    { key: "requestorName", label: "Submitted By" },
+    { key: "status", label: "Status", align: "center" },
     { key: "dateSubmitted", label: "Date Submitted" },
     { key: "dueDate", label: "Due Date" },
-    { key: "cashAdvanceAmount", label: "Cash Advance Amount", align: "right" },
-    { key: "status", label: "Status", align: "center" },
+    {
+      key: "cashAdvanceAmount",
+      label: "Cash Advance Amount",
+      align: "right",
+      headerClass: "max-w-[116px]",
+    },
     { key: "actions", sortKey: "databaseId", label: "Actions", align: "center" },
   ];
 
@@ -50,7 +55,15 @@ describe("LiquidationTable Component", () => {
 
     const ths = wrapper.findAll("thead th");
     expect(ths.length).toBe(7);
-    expect(ths[2].text()).toContain("Date Submitted");
+    expect(ths.map((th) => th.text())).toEqual([
+      "Description",
+      "Submitted By",
+      "Status",
+      "Date Submitted",
+      "Due Date",
+      "Cash Advance Amount",
+      "Actions",
+    ]);
 
     const trs = wrapper.findAll("tbody tr");
     expect(trs.length).toBe(2);
@@ -69,10 +82,10 @@ describe("LiquidationTable Component", () => {
       },
     });
 
-    const dateColButton = wrapper.findAll("thead th button")[2];
+    const dateColButton = wrapper.findAll("thead th button")[3];
     await dateColButton.trigger("click");
 
     expect(wrapper.emitted("sort")).toBeTruthy();
-    expect(wrapper.emitted("sort")[0][0]).toEqual(columns[2]);
+    expect(wrapper.emitted("sort")[0][0]).toEqual(columns[3]);
   });
 });

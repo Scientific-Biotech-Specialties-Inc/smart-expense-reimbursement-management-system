@@ -31,10 +31,15 @@ const statusFilters = ["All", "Acknowledged", "Awaiting Acknowledgement"];
 const employeePayoutColumns = [
   { key: "description", sortKey: "description", label: "Description" },
   {
-    key: "typeLabel",
-    sortKey: "typeLabel",
-    label: "Type",
-    widthClass: "w-[156px]",
+    key: "acknowledgementStatus",
+    label: "Acknowledgement Status",
+    align: "center",
+    widthClass: "w-[164px]",
+  },
+  {
+    key: "grantedDate",
+    label: "Granted Date",
+    widthClass: "w-[144px]",
   },
   {
     key: "amount",
@@ -43,15 +48,10 @@ const employeePayoutColumns = [
     widthClass: "w-[136px]",
   },
   {
-    key: "grantedDate",
-    label: "Granted Date",
-    widthClass: "w-[156px]",
-  },
-  {
-    key: "acknowledgementStatus",
-    label: "Acknowledgement Status",
-    align: "center",
-    widthClass: "w-[240px]",
+    key: "typeLabel",
+    sortKey: "typeLabel",
+    label: "Category",
+    widthClass: "w-[148px]",
   },
   {
     key: "action",
@@ -65,16 +65,21 @@ const employeePayoutColumns = [
 const adminPayoutColumns = [
   { key: "description", sortKey: "description", label: "Description" },
   {
-    key: "typeLabel",
-    sortKey: "typeLabel",
-    label: "Type",
-    widthClass: "w-[156px]",
-  },
-  {
     key: "employeeName",
     sortKey: "employeeName",
-    label: "Employee",
+    label: "Submitted By",
     widthClass: "w-[164px]",
+  },
+  {
+    key: "acknowledgementStatus",
+    label: "Acknowledgement Status",
+    align: "center",
+    widthClass: "w-[164px]",
+  },
+  {
+    key: "grantedDate",
+    label: "Granted Date",
+    widthClass: "w-[144px]",
   },
   {
     key: "amount",
@@ -83,15 +88,10 @@ const adminPayoutColumns = [
     widthClass: "w-[136px]",
   },
   {
-    key: "grantedDate",
-    label: "Granted Date",
-    widthClass: "w-[156px]",
-  },
-  {
-    key: "acknowledgementStatus",
-    label: "Acknowledgement Status",
-    align: "center",
-    widthClass: "w-[240px]",
+    key: "typeLabel",
+    sortKey: "typeLabel",
+    label: "Category",
+    widthClass: "w-[148px]",
   },
   {
     key: "action",

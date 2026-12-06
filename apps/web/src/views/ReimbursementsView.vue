@@ -49,20 +49,20 @@ const statusFilters = computed(() =>
 );
 
 const employeeReimbursementColumns = [
-  { key: "reportDescription", label: "Report Description" },
-  {
-    key: "category",
-    label: "Category",
-    widthClass: "w-[140px]",
-    paddingClass: "px-3",
-  },
-  { key: "amount", label: "Amount", align: "right", widthClass: "w-[136px]" },
-  { key: "dateSubmitted", label: "Date Submitted", widthClass: "w-[168px]" },
+  { key: "reportDescription", label: "Description" },
   {
     key: "displayStatus",
     label: "Status",
     align: "center",
     widthClass: "w-[148px]",
+  },
+  { key: "dateSubmitted", label: "Date Submitted", widthClass: "w-[144px]" },
+  { key: "amount", label: "Amount", align: "right", widthClass: "w-[136px]" },
+  {
+    key: "category",
+    label: "Category",
+    widthClass: "w-[140px]",
+    paddingClass: "px-3",
   },
   {
     key: "action",
@@ -74,21 +74,21 @@ const employeeReimbursementColumns = [
 ];
 
 const adminReimbursementColumns = [
-  { key: "reportDescription", label: "Report Description" },
-  {
-    key: "category",
-    label: "Category",
-    widthClass: "w-[140px]",
-    paddingClass: "px-3",
-  },
-  { key: "amount", label: "Amount", align: "right", widthClass: "w-[136px]" },
-  { key: "dateSubmitted", label: "Date Submitted", widthClass: "w-[168px]" },
+  { key: "reportDescription", label: "Description" },
   { key: "submittedBy", label: "Submitted By", widthClass: "w-[160px]" },
   {
     key: "displayStatus",
     label: "Status",
     align: "center",
     widthClass: "w-[148px]",
+  },
+  { key: "dateSubmitted", label: "Date Submitted", widthClass: "w-[144px]" },
+  { key: "amount", label: "Amount", align: "right", widthClass: "w-[136px]" },
+  {
+    key: "category",
+    label: "Category",
+    widthClass: "w-[140px]",
+    paddingClass: "px-3",
   },
   {
     key: "action",

@@ -201,12 +201,12 @@ const employeeStatusFilters = [
   "Overdue",
 ];
 const employeeLiquidationColumns = [
-  { key: "purpose", label: "Purpose", sortKey: "purpose" },
+  { key: "purpose", label: "Description", sortKey: "purpose" },
+  { key: "status", label: "Status", align: "center", sortKey: "status" },
   { key: "date", label: "Date Issued", sortKey: "date" },
   { key: "dueDate", label: "Due Date", sortKey: "dueDate" },
   { key: "amount", label: "Amount", align: "right", sortKey: "amount" },
   { key: "balance", label: "Balance", align: "right", sortKey: "balance" },
-  { key: "status", label: "Status", align: "center", sortKey: "status" },
   { key: "actions", label: "Action", align: "center" },
 ];
 const receiptCategoryOptions = computed(() => receiptStore.categories || []);
@@ -465,12 +465,17 @@ watch(employeeTotalPages, (pages) => {
 });
 
 const tableColumns = [
-  { key: "purpose", label: "Purpose" },
-  { key: "requestorName", label: "Requestor Name" },
+  { key: "purpose", label: "Description" },
+  { key: "requestorName", label: "Submitted By" },
+  { key: "status", label: "Status", align: "center" },
   { key: "dateSubmitted", label: "Date Submitted" },
   { key: "dueDate", label: "Due Date" },
-  { key: "cashAdvanceAmount", label: "Cash Advance Amount", align: "right" },
-  { key: "status", label: "Status", align: "center" },
+  {
+    key: "cashAdvanceAmount",
+    label: "Cash Advance Amount",
+    align: "right",
+    headerClass: "max-w-[116px]",
+  },
   { key: "actions", sortKey: "databaseId", label: "Actions", align: "center" },
 ];
 
@@ -1869,7 +1874,7 @@ onMounted(async () => {
           }}</span>
         </template>
         <template #cell-cashAdvanceAmount="{ row }">
-          <span class="text-sm font-bold text-primary">{{
+          <span class="text-sm font-bold tabular-nums text-primary">{{
             formatPeso(row.cashAdvanceAmount)
           }}</span>
         </template>
@@ -2041,12 +2046,12 @@ onMounted(async () => {
           </span>
         </template>
         <template #cell-amount="{ row }">
-          <span class="text-sm font-semibold text-slate-700">{{
+          <span class="text-sm font-semibold tabular-nums text-slate-700">{{
             formatPeso(row.amount || 0)
           }}</span>
         </template>
         <template #cell-balance="{ row }">
-          <span class="text-sm font-bold text-primary">{{
+          <span class="text-sm font-bold tabular-nums text-primary">{{
             formatPeso(row.balance || 0)
           }}</span>
         </template>
