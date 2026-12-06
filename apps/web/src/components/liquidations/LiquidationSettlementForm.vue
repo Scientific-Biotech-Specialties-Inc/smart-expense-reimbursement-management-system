@@ -705,8 +705,242 @@ const normalizedViewReceipt = computed(() => {
       class="!p-2"
     />
 
+    <!-- Summary Section (always visible above Notes and Tabs) -->
+    <section
+      data-testid="modal-summary-section"
+      class="space-y-4"
+    >
+      <div
+        data-testid="liquidation-settlement-summary"
+        class="rounded-2xl border border-slate-200 bg-clinical/20 p-4 sm:p-5 space-y-4"
+      >
+        <h4 class="text-sm font-semibold text-slate-800">
+          Settlement Summary
+        </h4>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 pb-3 border-b border-slate-200/80">
+          <div class="min-w-0">
+            <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
+              Purpose
+            </p>
+            <p class="text-sm font-semibold text-slate-800 break-words">
+              {{ selectedAdvance.purpose || "--" }}
+            </p>
+          </div>
+          <div>
+            <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
+              Due Date
+            </p>
+            <p class="text-sm font-medium text-slate-700">
+              {{ formatDate(selectedAdvance.dueDate || selectedAdvance.expected_liquidation_date) }}
+            </p>
+          </div>
+        </div>
+
+        <div class="w-full space-y-3">
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-sm text-slate-600">Requested Amount</span>
+            <span class="font-semibold text-slate-700">{{
+              formatPeso(requestedAdvanceAmount)
+            }}</span>
+          </div>
+          <div
+            v-if="totalPenaltyAmount > 0"
+            class="flex items-center justify-between gap-3"
+          >
+            <span class="text-sm text-slate-600">
+              Overdue Penalty ({{ penaltyDaysCount }}
+              {{ penaltyDaysCount === 1 ? "day" : "days" }} &times; ₱50.00)
+            </span>
+            <span class="font-semibold text-danger"
+              >+{{ formatPeso(totalPenaltyAmount) }}</span
+            >
+          </div>
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-sm text-slate-600">Total Balance</span>
+            <span class="font-bold text-primary">{{
+              formatPeso(totalAdvanceBalance)
+            }}</span>
+          </div>
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-sm text-slate-600">Receipts Total</span>
+            <span class="font-bold text-danger"
+              >-{{ formatPeso(totalExpenseAmount) }}</span
+            >
+          </div>
+          <div
+            v-if="overpaymentAmount > 0"
+            class="flex items-center justify-between gap-3"
+          >
+            <span class="text-sm text-slate-600">Overpayment</span>
+            <span class="font-semibold text-emerald-600"
+              >+{{ formatPeso(overpaymentAmount) }}</span
+            >
+          </div>
+          <div
+            v-else-if="isBelowBalance && receipts.length > 0"
+            class="flex items-center justify-between gap-3"
+          >
+            <span class="text-sm text-slate-600">Remaining Shortfall</span>
+            <span class="font-semibold text-danger">{{
+              formatPeso(shortfallAmount)
+            }}</span>
+          </div>
+          <div
+            class="flex items-center justify-between gap-3 pt-2 border-t border-slate-200"
+          >
+            <span class="text-sm text-slate-600">Outstanding Balance</span>
+            <span
+              :class="[
+                'text-lg font-black',
+                liquidationStatus === 'Liquidated'
+                  ? 'text-emerald-600'
+                  : 'text-primary',
+              ]"
+            >
+              {{ formatPeso(liquidationOutstandingBalance) }}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <section
+        v-if="overpaymentAmount > 0"
+        class="p-4 border rounded-xl border-accent/20 bg-accent-50"
+        aria-label="Step 9 overpayment forward to reimbursement"
+      >
+        <div
+          class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"
+        >
+          <div>
+            <p
+              class="inline-flex items-center gap-2 text-base font-bold font-heading text-primary"
+            >
+              <span
+                class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-white"
+                >9</span
+              >
+              Overpayment → Forward to Reimbursement
+            </p>
+            <p class="mt-1 text-sm leading-relaxed text-slate-600">
+              Step <span class="font-bold text-primary">9</span> — Any excess
+              amount spent beyond the cash advance can be filed as a
+              reimbursement. Current excess amount:
+              <span class="font-bold text-primary">{{
+                formatPeso(overpaymentAmount)
+              }}</span
+              >.
+            </p>
+            <p class="mt-1 text-[11px] text-slate-400">
+              {{
+                canFileOverpaymentReimbursement
+                  ? "Shows as optional step 9 in the roadmap above. Click below to create a reimbursement linked to this advance."
+                  : "Submit this liquidation first to file a reimbursement for the excess amount."
+              }}
+            </p>
+          </div>
+          <BaseButton
+            data-testid="file-overpayment-reimbursement-btn"
+            variant="primary"
+            class="min-h-[42px] w-full shrink-0 sm:w-fit"
+            type="button"
+            :disabled="!canFileOverpaymentReimbursement"
+            @click="
+              canFileOverpaymentReimbursement && $emit('forward-overpayment')
+            "
+          >
+            <Upload class="w-4 h-4" />
+            File Reimbursement
+          </BaseButton>
+        </div>
+      </section>
+    </section>
+
+    <!-- Reviewer Note / Explanation Section (always visible above tab panels) -->
+    <section
+      data-testid="modal-notes-section"
+      class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3"
+    >
+      <template v-if="!isFormDisabled">
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="input-label !mb-0">
+              Reviewer Note / Explanation
+              <span class="text-xs font-normal text-slate-400 ml-1">(Optional)</span>
+            </label>
+          </div>
+
+          <div
+            class="relative rounded-xl border border-slate-200 bg-white transition overflow-hidden focus-within:border-primary focus-within:ring-1 focus-within:ring-primary"
+          >
+            <textarea
+              :value="shortfallExplanation"
+              @input="
+                (e) =>
+                  $emit('update:shortfallExplanation', e.target.value.slice(0, 255))
+              "
+              rows="3"
+              maxlength="255"
+              class="w-full resize-none border-0 bg-transparent p-4 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-0 min-h-[96px]"
+              placeholder="Provide an optional note for this liquidation..."
+            />
+            <div
+              class="flex items-center justify-end px-4 pb-3 pt-1 text-xs font-medium text-slate-400 select-none"
+            >
+              <span>{{ (shortfallExplanation || "").length }} / 255</span>
+            </div>
+          </div>
+        </div>
+
+        <div
+          v-if="adminNoteText"
+          class="pt-3 border-t border-slate-100 space-y-1"
+        >
+          <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            Admin Notes
+          </p>
+          <p class="text-sm leading-relaxed text-slate-700">
+            {{ adminNoteText }}
+          </p>
+        </div>
+      </template>
+
+      <template v-else>
+        <h4 class="text-sm font-semibold text-slate-800">
+          Reviewer Note / Explanation
+        </h4>
+
+        <template v-if="applicantNoteText || adminNoteText">
+          <div v-if="applicantNoteText" class="space-y-1">
+            <p class="text-[11px] text-slate-400 uppercase tracking-wide">
+              Applicant Explanation
+            </p>
+            <p class="text-sm leading-relaxed text-slate-700">
+              {{ applicantNoteText }}
+            </p>
+          </div>
+          <div
+            v-if="adminNoteText"
+            class="space-y-1"
+            :class="{ 'pt-2.5 border-t border-slate-100': applicantNoteText }"
+          >
+            <p class="text-[11px] text-slate-400 uppercase tracking-wide">
+              Admin Notes
+            </p>
+            <p class="text-sm leading-relaxed text-slate-700">
+              {{ adminNoteText }}
+            </p>
+          </div>
+        </template>
+
+        <p v-else class="text-sm italic text-slate-400">
+          No notes provided
+        </p>
+      </template>
+    </section>
+
     <!-- Tabs + Active Tab Panels (v-show preserves draft/reactive state across switches) -->
-    <div class="space-y-4">
+    <div class="space-y-4 pt-4 border-t border-slate-100">
       <BaseModalTabs v-model="activeTab" :tabs="modalTabs" />
 
       <!-- Receipts Tab -->
@@ -900,240 +1134,6 @@ const normalizedViewReceipt = computed(() => {
         />
       </div>
     </div>
-
-    <!-- Reviewer Note / Explanation Section (always visible below tab panels) -->
-    <section
-      data-testid="modal-notes-section"
-      class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3"
-    >
-      <template v-if="!isFormDisabled">
-        <div class="space-y-2">
-          <div class="flex items-center justify-between">
-            <label class="input-label !mb-0">
-              Reviewer Note / Explanation
-              <span class="text-xs font-normal text-slate-400 ml-1">(Optional)</span>
-            </label>
-          </div>
-
-          <div
-            class="relative rounded-xl border border-slate-200 bg-white transition overflow-hidden focus-within:border-primary focus-within:ring-1 focus-within:ring-primary"
-          >
-            <textarea
-              :value="shortfallExplanation"
-              @input="
-                (e) =>
-                  $emit('update:shortfallExplanation', e.target.value.slice(0, 255))
-              "
-              rows="3"
-              maxlength="255"
-              class="w-full resize-none border-0 bg-transparent p-4 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-0 min-h-[96px]"
-              placeholder="Provide an optional note for this liquidation..."
-            />
-            <div
-              class="flex items-center justify-end px-4 pb-3 pt-1 text-xs font-medium text-slate-400 select-none"
-            >
-              <span>{{ (shortfallExplanation || "").length }} / 255</span>
-            </div>
-          </div>
-        </div>
-
-        <div
-          v-if="adminNoteText"
-          class="pt-3 border-t border-slate-100 space-y-1"
-        >
-          <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            Admin Notes
-          </p>
-          <p class="text-sm leading-relaxed text-slate-700">
-            {{ adminNoteText }}
-          </p>
-        </div>
-      </template>
-
-      <template v-else>
-        <h4 class="text-sm font-semibold text-slate-800">
-          Reviewer Note / Explanation
-        </h4>
-
-        <template v-if="applicantNoteText || adminNoteText">
-          <div v-if="applicantNoteText" class="space-y-1">
-            <p class="text-[11px] text-slate-400 uppercase tracking-wide">
-              Applicant Explanation
-            </p>
-            <p class="text-sm leading-relaxed text-slate-700">
-              {{ applicantNoteText }}
-            </p>
-          </div>
-          <div
-            v-if="adminNoteText"
-            class="space-y-1"
-            :class="{ 'pt-2.5 border-t border-slate-100': applicantNoteText }"
-          >
-            <p class="text-[11px] text-slate-400 uppercase tracking-wide">
-              Admin Notes
-            </p>
-            <p class="text-sm leading-relaxed text-slate-700">
-              {{ adminNoteText }}
-            </p>
-          </div>
-        </template>
-
-        <p v-else class="text-sm italic text-slate-400">
-          No notes provided
-        </p>
-      </template>
-    </section>
-
-    <!-- Summary Section (always visible below Notes) -->
-    <section
-      data-testid="modal-summary-section"
-      class="space-y-4"
-    >
-      <div
-        data-testid="liquidation-settlement-summary"
-        class="rounded-2xl border border-slate-200 bg-clinical/20 p-4 sm:p-5 space-y-4"
-      >
-        <h4 class="text-sm font-semibold text-slate-800">
-          Settlement Summary
-        </h4>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 pb-3 border-b border-slate-200/80">
-          <div class="min-w-0">
-            <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
-              Purpose
-            </p>
-            <p class="text-sm font-semibold text-slate-800 break-words">
-              {{ selectedAdvance.purpose || "--" }}
-            </p>
-          </div>
-          <div>
-            <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
-              Due Date
-            </p>
-            <p class="text-sm font-medium text-slate-700">
-              {{ formatDate(selectedAdvance.dueDate || selectedAdvance.expected_liquidation_date) }}
-            </p>
-          </div>
-        </div>
-
-        <div class="w-full space-y-3">
-          <div class="flex items-center justify-between gap-3">
-            <span class="text-sm text-slate-600">Requested Amount</span>
-            <span class="font-semibold text-slate-700">{{
-              formatPeso(requestedAdvanceAmount)
-            }}</span>
-          </div>
-          <div
-            v-if="totalPenaltyAmount > 0"
-            class="flex items-center justify-between gap-3"
-          >
-            <span class="text-sm text-slate-600">
-              Overdue Penalty ({{ penaltyDaysCount }}
-              {{ penaltyDaysCount === 1 ? "day" : "days" }} &times; ₱50.00)
-            </span>
-            <span class="font-semibold text-danger"
-              >+{{ formatPeso(totalPenaltyAmount) }}</span
-            >
-          </div>
-          <div class="flex items-center justify-between gap-3">
-            <span class="text-sm text-slate-600">Total Balance</span>
-            <span class="font-bold text-primary">{{
-              formatPeso(totalAdvanceBalance)
-            }}</span>
-          </div>
-          <div class="flex items-center justify-between gap-3">
-            <span class="text-sm text-slate-600">Receipts Total</span>
-            <span class="font-bold text-danger"
-              >-{{ formatPeso(totalExpenseAmount) }}</span
-            >
-          </div>
-          <div
-            v-if="overpaymentAmount > 0"
-            class="flex items-center justify-between gap-3"
-          >
-            <span class="text-sm text-slate-600">Overpayment</span>
-            <span class="font-semibold text-emerald-600"
-              >+{{ formatPeso(overpaymentAmount) }}</span
-            >
-          </div>
-          <div
-            v-else-if="isBelowBalance && receipts.length > 0"
-            class="flex items-center justify-between gap-3"
-          >
-            <span class="text-sm text-slate-600">Remaining Shortfall</span>
-            <span class="font-semibold text-danger">{{
-              formatPeso(shortfallAmount)
-            }}</span>
-          </div>
-          <div
-            class="flex items-center justify-between gap-3 pt-2 border-t border-slate-200"
-          >
-            <span class="text-sm text-slate-600">Outstanding Balance</span>
-            <span
-              :class="[
-                'text-lg font-black',
-                liquidationStatus === 'Liquidated'
-                  ? 'text-emerald-600'
-                  : 'text-primary',
-              ]"
-            >
-              {{ formatPeso(liquidationOutstandingBalance) }}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <section
-        v-if="overpaymentAmount > 0"
-        class="p-4 border rounded-xl border-accent/20 bg-accent-50"
-        aria-label="Step 9 overpayment forward to reimbursement"
-      >
-        <div
-          class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"
-        >
-          <div>
-            <p
-              class="inline-flex items-center gap-2 text-base font-bold font-heading text-primary"
-            >
-              <span
-                class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-white"
-                >9</span
-              >
-              Overpayment → Forward to Reimbursement
-            </p>
-            <p class="mt-1 text-sm leading-relaxed text-slate-600">
-              Step <span class="font-bold text-primary">9</span> — Any excess
-              amount spent beyond the cash advance can be filed as a
-              reimbursement. Current excess amount:
-              <span class="font-bold text-primary">{{
-                formatPeso(overpaymentAmount)
-              }}</span
-              >.
-            </p>
-            <p class="mt-1 text-[11px] text-slate-400">
-              {{
-                canFileOverpaymentReimbursement
-                  ? "Shows as optional step 9 in the roadmap above. Click below to create a reimbursement linked to this advance."
-                  : "Submit this liquidation first to file a reimbursement for the excess amount."
-              }}
-            </p>
-          </div>
-          <BaseButton
-            data-testid="file-overpayment-reimbursement-btn"
-            variant="primary"
-            class="min-h-[42px] w-full shrink-0 sm:w-fit"
-            type="button"
-            :disabled="!canFileOverpaymentReimbursement"
-            @click="
-              canFileOverpaymentReimbursement && $emit('forward-overpayment')
-            "
-          >
-            <Upload class="w-4 h-4" />
-            File Reimbursement
-          </BaseButton>
-        </div>
-      </section>
-    </section>
 
     <div
       v-if="!isFormDisabled && receipts.length > 0 && isBelowBalance"

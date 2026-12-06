@@ -236,7 +236,7 @@ function handleAcknowledge() {
           </div>
         </div>
 
-        <!-- Scrollable Body: Roadmap -> Tabs -> Notes -> Summary -->
+        <!-- Scrollable Body: Roadmap -> Summary -> Notes -> Tabs -->
         <div class="flex-1 overflow-y-auto px-6 py-5 space-y-5">
           <!-- 1. 4-Step Horizontal Payout Roadmap -->
           <section
@@ -349,7 +349,117 @@ function handleAcknowledge() {
             </div>
           </section>
 
-          <!-- 2. Tabs + Active Tab Panel -->
+          <!-- 2. Summary Section (always visible) -->
+          <section
+            data-testid="modal-summary-section"
+            class="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5 space-y-4"
+          >
+            <p
+              class="text-[11px] text-slate-400 uppercase tracking-wide font-semibold"
+            >
+              Summary
+            </p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3.5">
+              <div>
+                <p
+                  class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
+                >
+                  Date of Request
+                </p>
+                <p class="text-sm font-medium text-slate-700">
+                  {{ formatDate(record.requestDate) }}
+                </p>
+              </div>
+
+              <div>
+                <p
+                  class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
+                >
+                  Date of Approval
+                </p>
+                <p class="text-sm font-medium text-slate-700">
+                  {{ formatDate(record.approvedDate) }}
+                </p>
+              </div>
+
+              <div>
+                <p
+                  class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
+                >
+                  Granted Date
+                </p>
+                <p class="text-sm font-medium text-slate-700">
+                  {{ formatDate(record.grantedDate) }}
+                </p>
+              </div>
+
+              <div>
+                <p
+                  class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
+                >
+                  Payout Method
+                </p>
+                <p class="text-sm font-semibold text-slate-800">
+                  {{ record.payoutMethod || "Cash" }}
+                </p>
+              </div>
+
+              <div>
+                <p
+                  class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
+                >
+                  Approved By
+                </p>
+                <p class="text-sm font-medium text-slate-700">
+                  {{ record.approvedBy || "Finance Manager" }}
+                </p>
+              </div>
+
+              <div>
+                <p
+                  class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
+                >
+                  Granted By
+                </p>
+                <p class="text-sm font-medium text-slate-700">
+                  {{ record.grantedBy || "—" }}
+                </p>
+              </div>
+            </div>
+
+            <div
+              class="pt-3 border-t border-slate-200/80 flex items-center justify-between gap-4"
+            >
+              <p
+                class="text-[11px] text-slate-500 uppercase tracking-wide font-semibold"
+              >
+                Amount Received
+              </p>
+              <p class="text-base font-bold text-primary">
+                {{ formatAmount(record.amount || 0, record.currency || "PHP") }}
+              </p>
+            </div>
+          </section>
+
+          <!-- 3. Reviewer Note / Explanation Section (always visible) -->
+          <section data-testid="modal-notes-section">
+            <p
+              class="text-[11px] text-slate-400 uppercase tracking-wide font-semibold mb-1.5"
+            >
+              Reviewer Note / Explanation
+            </p>
+            <div
+              v-if="noteText"
+              class="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 text-sm text-slate-700 whitespace-pre-wrap leading-relaxed"
+            >
+              {{ noteText }}
+            </div>
+            <p v-else class="text-xs italic text-slate-400">
+              No notes provided
+            </p>
+          </section>
+
+          <!-- 4. Tabs + Active Tab Panel -->
           <div class="pt-4 border-t border-slate-100 space-y-4">
             <BaseModalTabs v-model="activeTab" :tabs="modalTabs" />
 
@@ -474,119 +584,6 @@ function handleAcknowledge() {
               />
             </div>
           </div>
-
-          <!-- 3. Reviewer Note / Explanation Section (always visible) -->
-          <section
-            data-testid="modal-notes-section"
-            class="pt-4 border-t border-slate-100"
-          >
-            <p
-              class="text-[11px] text-slate-400 uppercase tracking-wide font-semibold mb-1.5"
-            >
-              Reviewer Note / Explanation
-            </p>
-            <div
-              v-if="noteText"
-              class="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 text-sm text-slate-700 whitespace-pre-wrap leading-relaxed"
-            >
-              {{ noteText }}
-            </div>
-            <p v-else class="text-xs italic text-slate-400">
-              No notes provided
-            </p>
-          </section>
-
-          <!-- 4. Summary Section (always visible) -->
-          <section
-            data-testid="modal-summary-section"
-            class="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5 space-y-4"
-          >
-            <p
-              class="text-[11px] text-slate-400 uppercase tracking-wide font-semibold"
-            >
-              Summary
-            </p>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3.5">
-              <div>
-                <p
-                  class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
-                >
-                  Date of Request
-                </p>
-                <p class="text-sm font-medium text-slate-700">
-                  {{ formatDate(record.requestDate) }}
-                </p>
-              </div>
-
-              <div>
-                <p
-                  class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
-                >
-                  Date of Approval
-                </p>
-                <p class="text-sm font-medium text-slate-700">
-                  {{ formatDate(record.approvedDate) }}
-                </p>
-              </div>
-
-              <div>
-                <p
-                  class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
-                >
-                  Granted Date
-                </p>
-                <p class="text-sm font-medium text-slate-700">
-                  {{ formatDate(record.grantedDate) }}
-                </p>
-              </div>
-
-              <div>
-                <p
-                  class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
-                >
-                  Payout Method
-                </p>
-                <p class="text-sm font-semibold text-slate-800">
-                  {{ record.payoutMethod || "Cash" }}
-                </p>
-              </div>
-
-              <div>
-                <p
-                  class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
-                >
-                  Approved By
-                </p>
-                <p class="text-sm font-medium text-slate-700">
-                  {{ record.approvedBy || "Finance Manager" }}
-                </p>
-              </div>
-
-              <div>
-                <p
-                  class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
-                >
-                  Granted By
-                </p>
-                <p class="text-sm font-medium text-slate-700">
-                  {{ record.grantedBy || "—" }}
-                </p>
-              </div>
-            </div>
-
-            <div
-              class="pt-3 border-t border-slate-200/80 flex items-center justify-between gap-4"
-            >
-              <p
-                class="text-[11px] text-slate-500 uppercase tracking-wide font-semibold"
-              >
-                Amount Received
-              </p>
-              <p class="text-base font-bold text-primary">
-                {{ formatAmount(record.amount || 0, record.currency || "PHP") }}
-              </p>
-            </div>
-          </section>
         </div>
 
         <!-- Sticky Footer -->

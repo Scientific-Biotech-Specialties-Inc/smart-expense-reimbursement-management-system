@@ -131,7 +131,7 @@ describe("ReimbursementDetailsModal — Notes & Explanation Section", () => {
 });
 
 describe("ReimbursementDetailsModal — Unified Vertical Layout, Tabs & Summary", () => {
-  it("enforces vertical order: Alert Banner -> Roadmap -> BaseModalTabs -> Notes -> Summary", () => {
+  it("enforces vertical order: Alert Banner -> Roadmap -> Summary -> Notes -> BaseModalTabs", () => {
     authState.isAdmin = false;
     authState.user = { id: 10, name: "Employee User" };
 
@@ -171,9 +171,9 @@ describe("ReimbursementDetailsModal — Unified Vertical Layout, Tabs & Summary"
     expect(auditBannerIdx).toBeGreaterThan(-1);
     expect(roadmapIdx).toBeGreaterThan(bannerIdx);
     expect(roadmapIdx).toBeGreaterThan(auditBannerIdx);
-    expect(tabsIdx).toBeGreaterThan(roadmapIdx);
-    expect(notesIdx).toBeGreaterThan(tabsIdx);
-    expect(summaryIdx).toBeGreaterThan(notesIdx);
+    expect(summaryIdx).toBeGreaterThan(roadmapIdx);
+    expect(notesIdx).toBeGreaterThan(summaryIdx);
+    expect(tabsIdx).toBeGreaterThan(notesIdx);
   });
 
   it("switches between Receipts, Report Attachment, and Audit Trail tabs and resets to Receipts when viewingRecord changes", async () => {

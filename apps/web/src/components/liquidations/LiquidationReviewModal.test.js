@@ -403,7 +403,7 @@ describe("LiquidationReviewModal Header Chipsets", () => {
     expect(stepper.props("overpaymentAmount")).toBe(2250);
   });
 
-  it("enforces unified layout order (Roadmap -> Tabs -> Notes -> Summary), tab switching, empty states, and resets active tab on record change", async () => {
+  it("enforces unified layout order (Roadmap -> Summary -> Notes -> Tabs), tab switching, empty states, and resets active tab on record change", async () => {
     const wrapper = mount(LiquidationReviewModal, {
       props: {
         isOpen: true,
@@ -466,20 +466,20 @@ describe("LiquidationReviewModal Header Chipsets", () => {
     expect(notesSection.exists()).toBe(true);
     expect(summarySection.exists()).toBe(true);
 
-    // Verify strict DOM order: Roadmap -> Tabs -> Notes -> Summary
+    // Verify strict DOM order: Roadmap -> Summary -> Notes -> Tabs
     const roadmapEl = wrapper.find('[data-testid="roadmap-stub"]').element;
     const tabsEl = tabReceipts.element.closest('[role="tablist"]');
     expect(
-      Boolean(roadmapEl.compareDocumentPosition(tabsEl) & Node.DOCUMENT_POSITION_FOLLOWING),
-    ).toBe(true);
-    expect(
-      Boolean(tabsEl.compareDocumentPosition(notesSection.element) & Node.DOCUMENT_POSITION_FOLLOWING),
+      Boolean(roadmapEl.compareDocumentPosition(summarySection.element) & Node.DOCUMENT_POSITION_FOLLOWING),
     ).toBe(true);
     expect(
       Boolean(
-        notesSection.element.compareDocumentPosition(summarySection.element) &
+        summarySection.element.compareDocumentPosition(notesSection.element) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ),
+    ).toBe(true);
+    expect(
+      Boolean(notesSection.element.compareDocumentPosition(tabsEl) & Node.DOCUMENT_POSITION_FOLLOWING),
     ).toBe(true);
 
     // Default tab is receipts; empty state shown

@@ -95,10 +95,7 @@ const resolvedPayoutMethod = computed(() => {
 });
 
 const resolvedGrantedBy = computed(
-  () =>
-    payoutMeta.value?.granted_by ||
-    props.viewingRecord?.granted_by ||
-    null,
+  () => payoutMeta.value?.granted_by || props.viewingRecord?.granted_by || null,
 );
 
 const resolvedGrantedAt = computed(
@@ -142,28 +139,28 @@ const showSignatureSection = computed(
   () =>
     Boolean(
       resolvedEmployeeSignature.value ||
-        resolvedAcknowledgedAt.value ||
-        resolvedPayoutMethod.value ||
-        resolvedGrantedBy.value ||
-        resolvedGranterSignature.value ||
-        isGrantedStatus.value,
+      resolvedAcknowledgedAt.value ||
+      resolvedPayoutMethod.value ||
+      resolvedGrantedBy.value ||
+      resolvedGranterSignature.value ||
+      isGrantedStatus.value,
     ) && Boolean(isOwnSubmission.value || auth.isAdmin),
 );
 
 const canAcknowledgeFromCurrentView = computed(() =>
   Boolean(
     props.viewingRecord &&
-      isOwnSubmission.value &&
-      isGrantedStatus.value &&
-      !isPayoutAcknowledged(props.viewingRecord),
+    isOwnSubmission.value &&
+    isGrantedStatus.value &&
+    !isPayoutAcknowledged(props.viewingRecord),
   ),
 );
 
 const isAwaitingSignature = computed(() =>
   Boolean(
     props.viewingRecord &&
-      isGrantedStatus.value &&
-      !isPayoutAcknowledged(props.viewingRecord),
+    isGrantedStatus.value &&
+    !isPayoutAcknowledged(props.viewingRecord),
   ),
 );
 
@@ -369,7 +366,7 @@ function categoryName(record) {
                   v-if="viewingRecord.fast_track_eligible"
                   class="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700"
                 >
-                  [Fast-Track Eligible]
+                  Accredited Vendor
                 </span>
                 <span
                   v-else-if="
@@ -812,8 +809,189 @@ function categoryName(record) {
               </div>
             </section>
 
-            <!-- 3. Tabs + Active Tab Panel -->
-            <div class="space-y-4 pt-3 border-t border-slate-100">
+            <!-- 3. Summary Section -->
+            <section
+              data-testid="modal-summary-section"
+              class="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5 space-y-4"
+            >
+              <h3
+                class="text-xs font-semibold uppercase tracking-wide text-slate-500"
+              >
+                Summary
+              </h3>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
+                <div>
+                  <p
+                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
+                  >
+                    Submitted By
+                  </p>
+                  <p class="text-sm text-slate-700 font-medium">
+                    {{
+                      viewingRecord.user?.name ||
+                      viewingRecord.submitted_by_name ||
+                      "Employee"
+                    }}
+                  </p>
+                </div>
+
+                <div v-if="viewingRecord.event_type">
+                  <p
+                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
+                  >
+                    Type of Event
+                  </p>
+                  <p class="text-sm text-slate-700">
+                    {{ viewingRecord.event_type }}
+                  </p>
+                </div>
+
+                <div v-if="viewingRecord.contract_id" class="sm:col-span-2">
+                  <p
+                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
+                  >
+                    Linked CMS Contract
+                  </p>
+                  <p class="text-sm text-slate-700">
+                    {{
+                      viewingRecord.client_name
+                        ? `${viewingRecord.client_name} (Contract #${viewingRecord.contract_id})`
+                        : `Contract #${viewingRecord.contract_id}`
+                    }}
+                  </p>
+                </div>
+
+                <div
+                  v-if="viewingRecord.ticket_id || viewingRecord.ticket_number"
+                  class="sm:col-span-2"
+                >
+                  <p
+                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
+                  >
+                    Linked Support Ticket (TS)
+                  </p>
+                  <p
+                    class="text-sm text-slate-700 inline-flex items-center gap-2"
+                  >
+                    <Ticket
+                      class="w-4 h-4 text-indigo-600 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span class="font-medium">
+                      {{
+                        viewingRecord.ticket_number
+                          ? `Ticket ${viewingRecord.ticket_number}`
+                          : `Ticket #${viewingRecord.ticket_id}`
+                      }}
+                    </span>
+                    <span
+                      v-if="
+                        viewingRecord.ticket_id && viewingRecord.ticket_number
+                      "
+                      class="text-xs text-slate-400"
+                    >
+                      (ID #{{ viewingRecord.ticket_id }})
+                    </span>
+                  </p>
+                </div>
+
+                <div
+                  v-if="
+                    ['approved', 'granted'].includes(
+                      normalizeStatus(viewingRecord.status),
+                    ) || viewingRecord.approved_by
+                  "
+                >
+                  <p
+                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
+                  >
+                    Approved By
+                  </p>
+                  <p class="text-sm text-slate-700">
+                    {{ viewingRecord.approved_by || "Approver" }}
+                    <span
+                      v-if="viewingRecord.approved_at"
+                      class="text-xs text-slate-400"
+                    >
+                      &bull; {{ formatDate(viewingRecord.approved_at) }}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              <div
+                class="pt-3.5 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+              >
+                <div
+                  class="flex items-center justify-between sm:justify-start gap-2 text-xs text-slate-500"
+                >
+                  <span class="uppercase tracking-wide">Receipt Count</span>
+                  <span class="font-semibold text-slate-700">{{
+                    activeReceiptItems.length
+                  }}</span>
+                </div>
+                <div
+                  class="flex items-center justify-between sm:justify-end gap-3"
+                >
+                  <span class="text-xs uppercase tracking-wide text-slate-500"
+                    >Total Claim Amount</span
+                  >
+                  <span class="text-base font-bold text-slate-900">
+                    {{
+                      formatAmount(
+                        viewingRecord.amount || 0,
+                        viewingRecord.currency || "PHP",
+                      )
+                    }}
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            <!-- 4. Reviewer Note / Explanation Section -->
+            <section
+              data-testid="modal-notes-section"
+              class="space-y-3"
+            >
+              <h3
+                class="text-xs font-semibold uppercase tracking-wide text-slate-500"
+              >
+                Reviewer Note / Explanation
+              </h3>
+              <template v-if="userCommentText || reviewerNoteText">
+                <div v-if="userCommentText">
+                  <p
+                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-1"
+                  >
+                    User Comment
+                  </p>
+                  <div
+                    class="rounded-lg bg-slate-50 border border-slate-200 p-3 text-sm text-slate-700 whitespace-pre-wrap leading-relaxed"
+                  >
+                    {{ viewingRecord.user_comment }}
+                  </div>
+                </div>
+                <div v-if="reviewerNoteText">
+                  <p
+                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-1"
+                  >
+                    Reviewer / Admin Note
+                  </p>
+                  <div
+                    class="rounded-lg bg-slate-50 border border-slate-200 p-3 text-sm text-slate-700 whitespace-pre-wrap leading-relaxed"
+                  >
+                    {{ reviewerNoteText }}
+                  </div>
+                </div>
+              </template>
+              <p v-else class="text-sm text-slate-400 italic">
+                No notes provided
+              </p>
+            </section>
+
+            <!-- 5. Tabs + Active Tab Panel -->
+            <div class="space-y-4 pt-4 border-t border-slate-100">
               <BaseModalTabs v-model="activeTab" :tabs="modalTabs" />
 
               <!-- Panel: Receipts -->
@@ -1021,7 +1199,8 @@ function categoryName(record) {
                   v-else
                   class="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-6 text-center text-sm text-slate-500"
                 >
-                  Signatures and payout details will appear once the reimbursement is granted.
+                  Signatures and payout details will appear once the
+                  reimbursement is granted.
                 </div>
               </div>
 
@@ -1033,187 +1212,6 @@ function categoryName(record) {
                 />
               </div>
             </div>
-
-            <!-- 4. Reviewer Note / Explanation Section -->
-            <section
-              data-testid="modal-notes-section"
-              class="pt-4 border-t border-slate-100 space-y-3"
-            >
-              <h3
-                class="text-xs font-semibold uppercase tracking-wide text-slate-500"
-              >
-                Reviewer Note / Explanation
-              </h3>
-              <template v-if="userCommentText || reviewerNoteText">
-                <div v-if="userCommentText">
-                  <p
-                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-1"
-                  >
-                    User Comment
-                  </p>
-                  <div
-                    class="rounded-lg bg-slate-50 border border-slate-200 p-3 text-sm text-slate-700 whitespace-pre-wrap leading-relaxed"
-                  >
-                    {{ viewingRecord.user_comment }}
-                  </div>
-                </div>
-                <div v-if="reviewerNoteText">
-                  <p
-                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-1"
-                  >
-                    Reviewer / Admin Note
-                  </p>
-                  <div
-                    class="rounded-lg bg-slate-50 border border-slate-200 p-3 text-sm text-slate-700 whitespace-pre-wrap leading-relaxed"
-                  >
-                    {{ reviewerNoteText }}
-                  </div>
-                </div>
-              </template>
-              <p v-else class="text-sm text-slate-400 italic">
-                No notes provided
-              </p>
-            </section>
-
-            <!-- 5. Summary Section -->
-            <section
-              data-testid="modal-summary-section"
-              class="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5 space-y-4"
-            >
-              <h3
-                class="text-xs font-semibold uppercase tracking-wide text-slate-500"
-              >
-                Summary
-              </h3>
-
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
-                <div>
-                  <p
-                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
-                  >
-                    Submitted By
-                  </p>
-                  <p class="text-sm text-slate-700 font-medium">
-                    {{
-                      viewingRecord.user?.name ||
-                      viewingRecord.submitted_by_name ||
-                      "Employee"
-                    }}
-                  </p>
-                </div>
-
-                <div v-if="viewingRecord.event_type">
-                  <p
-                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
-                  >
-                    Type of Event
-                  </p>
-                  <p class="text-sm text-slate-700">
-                    {{ viewingRecord.event_type }}
-                  </p>
-                </div>
-
-                <div v-if="viewingRecord.contract_id" class="sm:col-span-2">
-                  <p
-                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
-                  >
-                    Linked CMS Contract
-                  </p>
-                  <p class="text-sm text-slate-700">
-                    {{
-                      viewingRecord.client_name
-                        ? `${viewingRecord.client_name} (Contract #${viewingRecord.contract_id})`
-                        : `Contract #${viewingRecord.contract_id}`
-                    }}
-                  </p>
-                </div>
-
-                <div
-                  v-if="viewingRecord.ticket_id || viewingRecord.ticket_number"
-                  class="sm:col-span-2"
-                >
-                  <p
-                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
-                  >
-                    Linked Support Ticket (TS)
-                  </p>
-                  <p
-                    class="text-sm text-slate-700 inline-flex items-center gap-2"
-                  >
-                    <Ticket
-                      class="w-4 h-4 text-indigo-600 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span class="font-medium">
-                      {{
-                        viewingRecord.ticket_number
-                          ? `Ticket ${viewingRecord.ticket_number}`
-                          : `Ticket #${viewingRecord.ticket_id}`
-                      }}
-                    </span>
-                    <span
-                      v-if="
-                        viewingRecord.ticket_id && viewingRecord.ticket_number
-                      "
-                      class="text-xs text-slate-400"
-                    >
-                      (ID #{{ viewingRecord.ticket_id }})
-                    </span>
-                  </p>
-                </div>
-
-                <div
-                  v-if="
-                    ['approved', 'granted'].includes(
-                      normalizeStatus(viewingRecord.status),
-                    ) || viewingRecord.approved_by
-                  "
-                >
-                  <p
-                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
-                  >
-                    Approved By
-                  </p>
-                  <p class="text-sm text-slate-700">
-                    {{ viewingRecord.approved_by || "Approver" }}
-                    <span
-                      v-if="viewingRecord.approved_at"
-                      class="text-xs text-slate-400"
-                    >
-                      &bull; {{ formatDate(viewingRecord.approved_at) }}
-                    </span>
-                  </p>
-                </div>
-              </div>
-
-              <div
-                class="pt-3.5 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
-              >
-                <div
-                  class="flex items-center justify-between sm:justify-start gap-2 text-xs text-slate-500"
-                >
-                  <span class="uppercase tracking-wide">Receipt Count</span>
-                  <span class="font-semibold text-slate-700">{{
-                    activeReceiptItems.length
-                  }}</span>
-                </div>
-                <div
-                  class="flex items-center justify-between sm:justify-end gap-3"
-                >
-                  <span class="text-xs uppercase tracking-wide text-slate-500"
-                    >Total Claim Amount</span
-                  >
-                  <span class="text-base font-bold text-slate-900">
-                    {{
-                      formatAmount(
-                        viewingRecord.amount || 0,
-                        viewingRecord.currency || "PHP",
-                      )
-                    }}
-                  </span>
-                </div>
-              </div>
-            </section>
           </template>
         </div>
 
