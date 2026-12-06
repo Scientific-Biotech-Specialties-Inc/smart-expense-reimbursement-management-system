@@ -264,10 +264,7 @@
 
   /* ---- KPI Module ---- */
   .kpi-card {
-    @apply bg-white border-0 rounded-card shadow-sm p-5 flex flex-col gap-0.5 relative overflow-hidden transition-all duration-200 ease-out;
-  }
-  .kpi-card:hover {
-    @apply shadow-md -translate-y-1;
+    @apply bg-white border-0 rounded-card shadow-sm p-5 flex flex-col gap-0.5 relative overflow-hidden;
   }
   .kpi-value {
     font-family: var(--font-primary);

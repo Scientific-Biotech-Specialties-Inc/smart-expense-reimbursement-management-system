@@ -103,6 +103,9 @@ describe("New Request / Upload Receipt Dropdown Tests", () => {
 
       const dropdownBtn = wrapper.find("#new-reimbursement-btn");
       expect(dropdownBtn.exists()).toBe(true);
+      expect(dropdownBtn.classes()).not.toContain("btn-primary");
+      expect(dropdownBtn.classes().some((c) => c.startsWith("hover:scale"))).toBe(false);
+      expect(dropdownBtn.classes().some((c) => c.startsWith("hover:shadow"))).toBe(false);
 
       // Initially closed
       expect(wrapper.find("#new-request-single-btn").exists()).toBe(false);
