@@ -12,12 +12,16 @@ import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
 import BaseModalTabs from "@/components/base/BaseModalTabs.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
 import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
-import ReceiptImagePreview from "@/components/base/ReceiptImagePreview.vue";
+import BaseReceiptCard from "@/components/base/BaseReceiptCard.vue";
 import UnifiedRoadmapStepper from "@/components/base/UnifiedRoadmapStepper.vue";
 import BaseAuditTrail from "@/components/base/BaseAuditTrail.vue";
 import SbsiReportPreviewModal from "@/components/base/SbsiReportPreviewModal.vue";
 import { useLiquidationStore } from "@/stores/liquidation";
 import { useReportExport } from "@/composables/useReportExport";
+import {
+  useCurrencyRates,
+  resolveReceiptExchangeRate,
+} from "@/composables/useCurrencyRates";
 
 const props = defineProps({
   isOpen: {
@@ -62,6 +66,17 @@ const emit = defineEmits(["close", "view-receipt", "reject", "approve", "revert"
 
 const liqStore = useLiquidationStore();
 const { isExporting, exportReport } = useReportExport();
+const { getConvertedPhpAmount } = useCurrencyRates();
+
+function getReceiptPhpAmount(receipt) {
+  const raw = Number(receipt?.amount || 0);
+  const converted = getConvertedPhpAmount(
+    raw,
+    receipt?.currency || "PHP",
+    resolveReceiptExchangeRate(receipt),
+  );
+  return converted ?? raw;
+}
 
 const rawLiquidationStatus = computed(() =>
   String(
@@ -488,57 +503,21 @@ const adminFooterActions = computed(() => [
                 v-if="reviewReceipts.length > 0"
                 class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
               >
-                <article
-                  v-for="(receipt, idx) in reviewReceipts"
+                <BaseReceiptCard
+                  v-for="receipt in reviewReceipts"
                   :key="receipt.id"
-                  class="rounded-xl border border-slate-200 bg-white p-4 flex flex-col justify-between gap-3 shadow-sm"
-                >
-                  <!-- Reusable Receipt Image Preview (with zoom & clean title) -->
-                  <ReceiptImagePreview
-                    :index="idx + 1"
-                    :file-name="receipt.fileName || receipt.name || receipt.merchantName || `receipt_${receipt.id}`"
-                    :src="receipt.filePath ? getFileUrl(receipt.filePath) : (receipt.thumbnail || receipt.preview || receipt.file_url)"
-                    :file-type="receipt.fileType"
-                    :alt="receipt.merchantName || 'Receipt'"
-                    :enable-zoom="true"
-                    :show-badge="true"
-                    :show-delete-button="false"
-                    :receipt="receipt"
-                  />
-
-                  <!-- Receipt Info & Details Action -->
-                  <div class="space-y-2.5 pt-2 border-t border-slate-100">
-                    <div class="flex justify-between items-start gap-2">
-                      <div class="min-w-0">
-                        <p class="text-sm font-semibold text-slate-800 truncate">
-                          {{ receipt.merchantName || "Receipt" }}
-                        </p>
-                        <p class="text-xs text-slate-400 mt-0.5">
-                          {{ receipt.location || "--" }}
-                        </p>
-                      </div>
-                      <StatusBadge :status="receipt.decision === 'accepted' ? 'approved' : receipt.decision" />
-                    </div>
-
-                    <div class="flex justify-between items-center">
-                      <span class="text-[10px] font-medium uppercase tracking-wide text-primary bg-primary/5 px-2 py-0.5 rounded">
-                        {{ receipt.category || "General" }}
-                      </span>
-                      <span class="text-sm font-semibold text-slate-800">
-                        {{ formatPeso(receipt.amount || 0) }}
-                      </span>
-                    </div>
-
-                    <button
-                      class="w-full py-2 bg-slate-50 text-slate-600 text-xs font-medium rounded-lg hover:bg-slate-100 transition-colors flex items-center justify-center gap-1.5"
-                      type="button"
-                      @click="$emit('view-receipt', receipt)"
-                    >
-                      <Eye class="w-3.5 h-3.5" />
-                      Details
-                    </button>
-                  </div>
-                </article>
+                  :src="receipt.filePath ? getFileUrl(receipt.filePath) : (receipt.thumbnail || receipt.preview || receipt.file_url)"
+                  :alt="receipt.merchantName || 'Receipt'"
+                  :file-type="receipt.fileType || receipt.file_type || ''"
+                  :vendor-name="receipt.merchantName || 'Receipt'"
+                  :invoice-number="receipt.invoiceNumber || receipt.invoice_number || ''"
+                  :status="receipt.decision === 'accepted' ? 'approved' : (receipt.decision || receipt.status || 'pending')"
+                  :category="receipt.category || 'General'"
+                  :event-type="receipt.eventType || receipt.event_type || ''"
+                  :amount="getReceiptPhpAmount(receipt)"
+                  currency="PHP"
+                  @details="$emit('view-receipt', receipt)"
+                />
               </div>
 
               <div

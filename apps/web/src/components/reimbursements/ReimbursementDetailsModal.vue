@@ -8,7 +8,7 @@ import BaseModalTabs from "@/components/base/BaseModalTabs.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
 import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
 import MustSignBadge from "@/components/base/MustSignBadge.vue";
-import BaseReceiptImage from "@/components/base/BaseReceiptImage.vue";
+import BaseReceiptCard from "@/components/base/BaseReceiptCard.vue";
 import BaseAuditTrail from "@/components/base/BaseAuditTrail.vue";
 import PayoutSignaturesSection from "@/components/payouts/PayoutSignaturesSection.vue";
 import SbsiReportPreviewModal from "@/components/base/SbsiReportPreviewModal.vue";
@@ -1031,82 +1031,22 @@ const adminFooterActions = computed(() => [
                   v-if="activeReceiptItems.length > 0"
                   class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
                 >
-                  <article
+                  <BaseReceiptCard
                     v-for="receipt in activeReceiptItems"
                     :key="receipt.id"
-                    class="rounded-xl overflow-hidden border border-slate-200"
-                  >
-                    <BaseReceiptImage
-                      :src="receipt.file_url"
-                      :alt="receipt.vendor_name || 'Receipt'"
-                      :file-type="receipt.file_type"
-                      img-class="h-full w-full object-cover object-top"
-                      container-class="bg-slate-50 aspect-[4/3] flex items-center justify-center border-b border-slate-100 overflow-hidden"
-                    />
-
-                    <div class="p-3 space-y-2.5">
-                      <div class="flex justify-between items-start gap-2">
-                        <div class="min-w-0">
-                          <p
-                            class="text-sm font-medium text-slate-800 truncate"
-                          >
-                            {{ receipt.vendor_name || "Receipt" }}
-                          </p>
-                          <p class="text-xs text-slate-400 mt-0.5">
-                            Invoice: {{ receipt.invoice_number || "--" }}
-                          </p>
-                        </div>
-                        <StatusBadge :status="receipt.status || 'pending'" />
-                      </div>
-
-                      <div class="flex justify-between items-center gap-2">
-                        <div class="flex flex-wrap items-center gap-1.5">
-                          <span
-                            class="text-[10px] font-medium uppercase tracking-wide text-primary bg-primary/5 px-2 py-0.5 rounded"
-                          >
-                            {{ categoryName(receipt) }}
-                          </span>
-                          <span
-                            v-if="receipt.event_type"
-                            class="text-[10px] font-medium uppercase tracking-wide text-slate-600 bg-slate-100 px-2 py-0.5 rounded"
-                          >
-                            {{ receipt.event_type }}
-                          </span>
-                        </div>
-                        <span
-                          class="text-sm font-semibold text-slate-800 shrink-0"
-                        >
-                          {{
-                            formatAmount(
-                              receipt.total_amount || 0,
-                              receipt.currency || "PHP",
-                            )
-                          }}
-                        </span>
-                      </div>
-
-                      <button
-                        class="w-full py-2 bg-slate-50 text-slate-600 text-xs font-medium rounded-lg hover:bg-slate-100 transition-colors flex items-center justify-center gap-1.5"
-                        :class="
-                          receipt.status === 'processing'
-                            ? 'opacity-50 cursor-not-allowed'
-                            : ''
-                        "
-                        :disabled="receipt.status === 'processing'"
-                        @click="emit('view-receipt-details', receipt)"
-                      >
-                        <Eye
-                          v-if="receipt.status !== 'processing'"
-                          class="w-3.5 h-3.5"
-                        />
-                        {{
-                          receipt.status === "processing"
-                            ? "Processing..."
-                            : "Details"
-                        }}
-                      </button>
-                    </div>
-                  </article>
+                    :src="receipt.file_url"
+                    :alt="receipt.vendor_name || 'Receipt'"
+                    :file-type="receipt.file_type || receipt.fileType || ''"
+                    :vendor-name="receipt.vendor_name || 'Receipt'"
+                    :invoice-number="receipt.invoice_number || ''"
+                    :status="receipt.status || 'pending'"
+                    :category="categoryName(receipt)"
+                    :event-type="receipt.event_type || ''"
+                    :amount="receipt.total_amount || 0"
+                    :currency="receipt.currency || 'PHP'"
+                    :is-processing="receipt.status === 'processing'"
+                    @details="emit('view-receipt-details', receipt)"
+                  />
                 </div>
                 <div
                   v-else

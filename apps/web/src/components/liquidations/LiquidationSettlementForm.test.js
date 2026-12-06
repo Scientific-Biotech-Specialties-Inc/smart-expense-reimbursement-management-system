@@ -6,7 +6,8 @@ import { createPinia, setActivePinia } from "pinia";
 import LiquidationSettlementForm from "./LiquidationSettlementForm.vue";
 import ScannedReceiptsList from "@/components/reimbursements/ScannedReceiptsList.vue";
 import BaseReceiptDetailModal from "@/components/base/BaseReceiptDetailModal.vue";
-import ReceiptImagePreview from "@/components/base/ReceiptImagePreview.vue";
+import BaseReceiptCard from "@/components/base/BaseReceiptCard.vue";
+import BaseReceiptImage from "@/components/base/BaseReceiptImage.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
 
 describe("LiquidationSettlementForm — Receipt Grid vs Form List", () => {
@@ -48,7 +49,7 @@ describe("LiquidationSettlementForm — Receipt Grid vs Form List", () => {
     },
   ];
 
-  it("renders full-bleed receipt cards with only title, status, price, and View Details button in view mode", () => {
+  it("renders unified BaseReceiptCard with vendor, invoice, status, category, amount, and Details button in view mode", () => {
     const wrapper = mount(LiquidationSettlementForm, {
       props: {
         selectedAdvance: sampleAdvance,
@@ -65,6 +66,7 @@ describe("LiquidationSettlementForm — Receipt Grid vs Form List", () => {
           UnifiedRoadmapStepper: true,
           FileUpload: true,
           BaseReceiptDetailModal: true,
+          BaseReceiptImage: true,
           ImagePreviewModal: true,
           SbsiReportDocumentEditor: true,
         },
@@ -74,58 +76,36 @@ describe("LiquidationSettlementForm — Receipt Grid vs Form List", () => {
     // ScannedReceiptsList should NOT be rendered when disabled / in view mode
     expect(wrapper.findComponent(ScannedReceiptsList).exists()).toBe(false);
 
-    // Grid cards should be rendered without outer card padding (edge-to-edge upper image)
+    // Unified BaseReceiptCard components should be rendered
+    const cards = wrapper.findAllComponents(BaseReceiptCard);
+    expect(cards).toHaveLength(2);
+
     const articles = wrapper.findAll("article");
     expect(articles).toHaveLength(2);
-    expect(articles[0].classes()).not.toContain("p-4");
-    expect(articles[0].classes()).toContain("overflow-hidden");
-    expect(articles[0].classes()).toContain("rounded-3xl");
-    expect(articles[0].classes()).toContain("isolate");
-    expect(articles[0].classes()).toContain("transform-gpu");
-    expect(articles[0].classes()).not.toContain("hover:shadow-xl");
-    expect(articles[0].classes()).not.toContain("hover:shadow-md");
+    expect(articles[0].classes()).toContain("rounded-xl");
+    expect(articles[0].classes()).toContain("border-slate-200");
+    expect(articles[0].classes()).toContain("bg-white");
 
-    // Full-bleed vertically stretched image without circle number badge or filename header
-    const previews = wrapper.findAllComponents(ReceiptImagePreview);
-    expect(previews).toHaveLength(2);
-    expect(previews[0].props("showBadge")).toBe(false);
-    expect(previews[0].props("aspectClass")).toBe("h-full w-full");
-    expect(previews[0].props("imgClass")).toContain("object-cover");
-    expect(previews[0].props("frameClass")).toContain("border-0");
-    expect(previews[0].props("frameClass")).toContain("rounded-3xl");
-    expect(previews[0].props("frameClass")).not.toContain("rounded-none");
-    expect(previews[0].element.parentElement.classList.contains("rounded-3xl")).toBe(true);
-    expect(previews[0].element.parentElement.classList.contains("overflow-hidden")).toBe(true);
-    expect(articles[0].classes()).toContain("min-h-[390px]");
-    expect(articles[0].text()).not.toContain("jollibee receipt");
+    const images = wrapper.findAllComponents(BaseReceiptImage);
+    expect(images).toHaveLength(2);
+    expect(images[0].props("containerClass")).toContain("aspect-[4/3]");
 
-    // Transparent frosted blur overlay over lower card portion
-    const blurOverlay = articles[0].find("[aria-hidden='true']");
-    expect(blurOverlay.exists()).toBe(true);
-    expect(blurOverlay.classes()).toContain("backdrop-blur-md");
-    expect(blurOverlay.classes()).toContain("rounded-b-3xl");
-
-    // Only one title, status, price, and View Details button are displayed
+    // Unified card displays vendor, invoice, status, category, amount, and Details button
     const cardText = articles[0].text();
     expect(cardText).toContain("Jollibee Las Vegas");
+    expect(cardText).toContain("Invoice: INV-101");
     expect(cardText).toContain("Pending");
+    expect(cardText).toContain("Meals");
     expect(cardText).toContain("1,250.00");
-    expect(cardText).toContain("View Details");
-    expect(cardText).not.toContain("Las Vegas NV");
-    expect(cardText).not.toContain("Meals");
+    expect(cardText).toContain("Details");
 
     expect(articles[1].text()).toContain("Grab Express");
+    expect(articles[1].text()).toContain("Invoice: INV-102");
+    expect(articles[1].text()).toContain("Transportation");
     expect(articles[1].text()).toContain("450.00");
-    expect(articles[1].text()).not.toContain("Makati City");
-    expect(articles[1].text()).not.toContain("Transportation");
 
-    const viewDetailsBtn = articles[0].find("button");
-    expect(viewDetailsBtn.classes()).toContain("bg-primary");
-    expect(viewDetailsBtn.classes()).toContain("rounded-md");
-    expect(viewDetailsBtn.classes()).toContain("h-9");
-    expect(viewDetailsBtn.classes()).toContain("sm:w-auto");
-    expect(viewDetailsBtn.classes()).not.toContain("rounded-full");
-    expect(viewDetailsBtn.classes()).not.toContain("h-10");
+    const detailsBtn = articles[0].find("button");
+    expect(detailsBtn.text()).toContain("Details");
 
     expect(wrapper.findAllComponents(StatusBadge).length).toBeGreaterThanOrEqual(2);
   });
@@ -146,7 +126,6 @@ describe("LiquidationSettlementForm — Receipt Grid vs Form List", () => {
         stubs: {
           UnifiedRoadmapStepper: true,
           FileUpload: true,
-          ReceiptImagePreview: true,
           BaseReceiptImage: true,
           ImagePreviewModal: true,
           StatusBadge: true,
@@ -154,12 +133,12 @@ describe("LiquidationSettlementForm — Receipt Grid vs Form List", () => {
       },
     });
 
-    const viewDetailsButtons = wrapper
-      .findAll("button")
-      .filter((b) => b.text().includes("View Details"));
-    expect(viewDetailsButtons).toHaveLength(2);
+    const detailsButtons = wrapper
+      .findAll("article button")
+      .filter((b) => b.text().includes("Details"));
+    expect(detailsButtons).toHaveLength(2);
 
-    await viewDetailsButtons[0].trigger("click");
+    await detailsButtons[0].trigger("click");
 
     const modal = wrapper.findComponent(BaseReceiptDetailModal);
     expect(modal.exists()).toBe(true);
@@ -167,7 +146,6 @@ describe("LiquidationSettlementForm — Receipt Grid vs Form List", () => {
     expect(modal.props("receipt")?.vendor).toBe("Jollibee Las Vegas");
 
     // Must portal out to document.body centered with fixed positioning at z-[60]
-    expect(wrapper.element.textContent).not.toContain("INV-101");
     expect(document.body.textContent).toContain("Jollibee Las Vegas");
     expect(document.body.textContent).toContain("INV-101");
     const dialogEl = document.body.querySelector('[role="dialog"]');

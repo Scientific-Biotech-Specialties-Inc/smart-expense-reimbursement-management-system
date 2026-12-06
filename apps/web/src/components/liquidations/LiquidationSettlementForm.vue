@@ -16,7 +16,7 @@ import FileUpload from "@/components/base/FileUpload.vue";
 import ScannedReceiptsList from "@/components/reimbursements/ScannedReceiptsList.vue";
 import UnifiedRoadmapStepper from "@/components/base/UnifiedRoadmapStepper.vue";
 import BaseAuditTrail from "@/components/base/BaseAuditTrail.vue";
-import ReceiptImagePreview from "@/components/base/ReceiptImagePreview.vue";
+import BaseReceiptCard from "@/components/base/BaseReceiptCard.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
 import BaseReceiptDetailModal from "@/components/base/BaseReceiptDetailModal.vue";
 import SbsiReportDocumentEditor from "@/components/base/SbsiReportDocumentEditor.vue";
@@ -144,7 +144,7 @@ const localTemplateData = ref(props.reportTemplateData);
 const localManualMode = ref(props.isManualMode);
 const localManualAttachment = ref(null);
 
-const { isForeignCurrency, formatPhpConversionLabel } = useCurrencyRates();
+const { getConvertedPhpAmount } = useCurrencyRates();
 useReceiptCurrencyWatcher(() => props.receipts);
 
 watch(
@@ -541,6 +541,16 @@ function getReceiptCategoryName(receipt) {
 function getReceiptAmount(receipt) {
   if (!receipt) return 0;
   return Number(receipt.amount || receipt.total_amount || receipt.ocrData?.amount || 0);
+}
+
+function getReceiptPhpAmount(receipt) {
+  const raw = getReceiptAmount(receipt);
+  const converted = getConvertedPhpAmount(
+    raw,
+    receipt?.currency || "PHP",
+    resolveReceiptExchangeRate(receipt),
+  );
+  return converted ?? raw;
 }
 
 function handleOpenReceiptDetails(receipt) {
@@ -986,79 +996,23 @@ const normalizedViewReceipt = computed(() => {
             v-if="receipts.length > 0"
             class="w-full max-w-full"
           >
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 auto-rows-fr">
-              <article
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <BaseReceiptCard
                 v-for="(receipt, idx) in receipts"
                 :key="receipt.id || idx"
-                class="relative min-h-[390px] rounded-3xl bg-slate-800 flex flex-col justify-end shadow-md h-full overflow-hidden isolate transform-gpu"
-              >
-                <!-- Full-bleed Stretched Receipt Image Background (no top, left, or right margin/padding) -->
-                <div class="absolute inset-0 overflow-hidden rounded-3xl">
-                  <ReceiptImagePreview
-                    class="h-full rounded-3xl"
-                    :file-name="receipt.fileName || receipt.name || receipt.merchantName || `receipt_${receipt.id || idx + 1}`"
-                    :src="getReceiptSrc(receipt)"
-                    :file-type="receipt.fileType"
-                    :alt="receipt.merchantName || receipt.name || 'Receipt'"
-                    :enable-zoom="true"
-                    :show-badge="false"
-                    :show-delete-button="false"
-                    aspect-class="h-full w-full"
-                    frame-class="border-0 rounded-3xl bg-slate-100"
-                    img-class="w-full h-full object-cover"
-                    :receipt="receipt"
-                  />
-                </div>
-
-                <!-- Transparent Frosted Blur Overlay for Lower Card Contrast -->
-                <div
-                  class="pointer-events-none absolute inset-x-0 bottom-0 h-56 rounded-b-3xl backdrop-blur-md bg-gradient-to-t from-slate-800/75 via-slate-800/45 to-transparent frosted-bottom-mask"
-                  aria-hidden="true"
-                />
-
-                <!-- Lower Card Content: Title, Price, Status, View Details -->
-                <div class="relative z-10 px-5 pb-5 pt-4 flex flex-col gap-3.5">
-                  <div class="space-y-2.5">
-                    <div class="flex items-center justify-between gap-2.5">
-                      <p
-                        class="text-base font-bold text-white truncate min-w-0 flex-1 drop-shadow-sm"
-                        :title="receipt.merchantName || receipt.vendor || receipt.name || 'Receipt'"
-                      >
-                        {{ receipt.merchantName || receipt.vendor || receipt.name || "Receipt" }}
-                      </p>
-                      <span
-                        class="rounded-full bg-slate-800/45 backdrop-blur-sm border border-white/15 px-3 py-1 text-xs font-semibold text-white shrink-0"
-                      >
-                        {{ formatAmount(getReceiptAmount(receipt), receipt.currency || "PHP") }}
-                      </span>
-                    </div>
-                    <p
-                      v-if="isForeignCurrency(receipt.currency)"
-                      data-testid="liquidation-card-php-conversion"
-                      class="text-[11px] font-medium text-slate-200/95 truncate"
-                    >
-                      {{ formatPhpConversionLabel(getReceiptAmount(receipt), receipt.currency, resolveReceiptExchangeRate(receipt)) }}
-                    </p>
-
-                    <div class="flex items-center">
-                      <StatusBadge
-                        :status="receipt.decision === 'accepted' ? 'approved' : (receipt.decision || receipt.status || 'pending')"
-                        tier="high"
-                      />
-                    </div>
-                  </div>
-
-                  <BaseButton
-                    variant="primary"
-                    type="button"
-                    class="w-full sm:w-auto sm:self-end"
-                    @click="handleOpenReceiptDetails(receipt)"
-                  >
-                    <Eye class="w-3.5 h-3.5" />
-                    <span>View Details</span>
-                  </BaseButton>
-                </div>
-              </article>
+                :src="getReceiptSrc(receipt)"
+                :alt="receipt.merchantName || receipt.vendor || receipt.name || 'Receipt'"
+                :file-type="receipt.fileType || receipt.file_type || ''"
+                :vendor-name="receipt.merchantName || receipt.vendor || receipt.name || 'Receipt'"
+                :invoice-number="receipt.invoiceNumber || receipt.invoice_number || receipt.ocrData?.invoiceNumber || ''"
+                :status="receipt.decision === 'accepted' ? 'approved' : (receipt.decision || receipt.status || 'pending')"
+                :category="getReceiptCategoryName(receipt)"
+                :event-type="receipt.eventType || receipt.event_type || receipt.ocrData?.event_type || ''"
+                :amount="getReceiptPhpAmount(receipt)"
+                currency="PHP"
+                :is-processing="receipt.ocrStatus === 'processing' || receipt.status === 'processing'"
+                @details="handleOpenReceiptDetails(receipt)"
+              />
             </div>
           </div>
 
