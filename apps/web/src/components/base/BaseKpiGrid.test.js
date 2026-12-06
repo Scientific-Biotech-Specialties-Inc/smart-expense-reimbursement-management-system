@@ -37,4 +37,25 @@ describe("BaseKpiGrid", () => {
 
     expect(wrapper.find(".h-0\\.5").exists()).toBe(false);
   });
+
+  it("omits the top sub label on KPI cards and skeletons while preserving bottom label", () => {
+    const kpis = [
+      { label: "Total Reimbursement", value: "₱7,510.4", sub: "Approved claims" },
+    ];
+
+    const loadedWrapper = mount(BaseKpiGrid, {
+      props: { kpis, isLoading: false },
+    });
+
+    expect(loadedWrapper.find(".text-eyebrow").exists()).toBe(false);
+    expect(loadedWrapper.text()).not.toContain("Approved claims");
+    expect(loadedWrapper.find(".kpi-label").text()).toBe("Total Reimbursement");
+
+    const loadingWrapper = mount(BaseKpiGrid, {
+      props: { kpis, isLoading: true },
+    });
+
+    expect(loadingWrapper.text()).not.toContain("Approved claims");
+    expect(loadingWrapper.find(".kpi-label").text()).toBe("Total Reimbursement");
+  });
 });
