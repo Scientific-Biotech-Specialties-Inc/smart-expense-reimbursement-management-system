@@ -200,6 +200,7 @@ function handleRemove() {
       <!-- Uploading / Processing State Overlay -->
       <div
         v-if="isUploading || isProcessing"
+        data-testid="receipt-image-processing-label"
         class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-white/80 text-accent backdrop-blur-[1px] z-40 rounded-xl"
       >
         <span
@@ -235,6 +236,7 @@ function handleRemove() {
       <!-- Uploading / Processing State Overlay -->
       <div
         v-if="isUploading || isProcessing"
+        data-testid="receipt-image-processing-label"
         class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-white/80 text-accent backdrop-blur-[1px] z-10"
       >
         <span
@@ -249,7 +251,7 @@ function handleRemove() {
       <!-- Hover Preview Overlay Indicator -->
       <div
         v-else-if="canPreview"
-        class="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/15 transition-all duration-200 flex items-center justify-center pointer-events-none z-10"
+        class="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/15 transition-colors duration-200 flex items-center justify-center pointer-events-none z-10"
       >
         <span
           class="opacity-0 group-hover:opacity-100 transition-opacity duration-200 bg-slate-900/80 backdrop-blur-sm text-white text-[11px] font-medium px-3 py-1.5 rounded-full shadow-md flex items-center gap-1.5"

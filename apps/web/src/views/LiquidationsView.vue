@@ -1350,6 +1350,7 @@ function selectAdvance(adv) {
             eventType: r.event_type || r.eventType || "",
             fileType: r.file_type || r.fileType || "",
             location: r.location || "",
+            notes: r.notes || "",
             currency: r.currency || "PHP",
             ...extractReceiptFxSnapshot(r, r.currency || "PHP"),
             vatClassification: vatClass,

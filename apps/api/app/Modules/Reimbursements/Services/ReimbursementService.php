@@ -67,6 +67,7 @@ class ReimbursementService
                 'tin' => $receiptData['tin'] ?? $receipt->tin,
                 'invoice_number' => $receiptData['invoice_number'] ?? $receipt->invoice_number,
                 'location' => $receiptData['location'] ?? $receipt->location,
+                'notes' => array_key_exists('notes', $receiptData) ? $receiptData['notes'] : $receipt->notes,
             ], $receipt);
 
             $receipt->update($updatePayload);

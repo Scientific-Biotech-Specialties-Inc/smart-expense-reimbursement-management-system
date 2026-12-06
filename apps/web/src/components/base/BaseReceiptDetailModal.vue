@@ -220,6 +220,16 @@ const phpConversionLabel = computed(() => {
             </div>
           </div>
 
+          <!-- Requester Receipt Notes -->
+          <div
+            v-if="receipt.notes && String(receipt.notes).trim()"
+            data-testid="receipt-detail-notes"
+            class="mb-4 rounded-lg border border-slate-100 bg-slate-50/80 px-3.5 py-2.5"
+          >
+            <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-1">Notes</p>
+            <p class="text-sm text-slate-700 whitespace-pre-wrap">{{ receipt.notes }}</p>
+          </div>
+
           <!-- Items -->
           <div v-if="hasItems" class="mb-4">
             <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-2">Items</p>

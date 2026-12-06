@@ -43,6 +43,9 @@ export function useReimbursementSubmit(emit, router) {
         `receipts[${index}][invoice_number]`,
         r.invoiceNumber || "",
       );
+      if (r.notes !== undefined && r.notes !== null && String(r.notes).trim() !== "") {
+        formData.append(`receipts[${index}][notes]`, String(r.notes).trim());
+      }
 
       if (r.items && Array.isArray(r.items)) {
         r.items.forEach((item, itemIdx) => {

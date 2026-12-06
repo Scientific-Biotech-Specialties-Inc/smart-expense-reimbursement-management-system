@@ -102,6 +102,7 @@ export function serializeReceiptList(receipts) {
       tin: r?.tin ?? "",
       invoiceNumber: r?.invoiceNumber ?? "",
       location: r?.location ?? "",
+      notes: r?.notes ?? "",
       currency: r?.currency ?? "",
       vatClassification: String(r?.vatClassification ?? "").toLowerCase(),
       category: r?.category ?? "",

@@ -4,6 +4,7 @@ import { mount } from "@vue/test-utils";
 import { nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import LiquidationSettlementForm from "./LiquidationSettlementForm.vue";
+import LiquidationReceiptEditorModal from "./LiquidationReceiptEditorModal.vue";
 import ScannedReceiptsList from "@/components/reimbursements/ScannedReceiptsList.vue";
 import BaseReceiptDetailModal from "@/components/base/BaseReceiptDetailModal.vue";
 import BaseReceiptCard from "@/components/base/BaseReceiptCard.vue";
@@ -163,7 +164,7 @@ describe("LiquidationSettlementForm — Receipt Grid vs Form List", () => {
     wrapper.unmount();
   });
 
-  it("renders ScannedReceiptsList when actively composing / editing a liquidation", () => {
+  it("renders BaseReceiptCard grid with Edit and remove actions when composing / editing, and opens LiquidationReceiptEditorModal on Edit click", async () => {
     const wrapper = mount(LiquidationSettlementForm, {
       props: {
         selectedAdvance: sampleAdvance,
@@ -174,16 +175,83 @@ describe("LiquidationSettlementForm — Receipt Grid vs Form List", () => {
       global: {
         stubs: {
           UnifiedRoadmapStepper: true,
-          FileUpload: true,
-          ScannedReceiptsList: {
-            template: `<div data-testid="scanned-receipts-list"></div>`,
+          BaseReceiptImage: true,
+          BaseReceiptDetailModal: true,
+          ReceiptQualityRejectionModal: true,
+          SbsiReportDocumentEditor: true,
+          LiquidationReceiptEditorModal: {
+            name: "LiquidationReceiptEditorModal",
+            props: ["isOpen", "mode", "receipts", "categories"],
+            template: `<div data-testid="receipt-editor-modal-stub" :data-open="isOpen" :data-mode="mode" :data-count="receipts.length"></div>`,
           },
         },
       },
     });
 
-    // When actively composing, ScannedReceiptsList should be rendered
-    expect(wrapper.find('[data-testid="scanned-receipts-list"]').exists()).toBe(true);
+    // Inline ScannedReceiptsList should NOT be stacked on the Receipts tab
+    expect(wrapper.findComponent(ScannedReceiptsList).exists()).toBe(false);
+
+    // Header Add Receipt button is present
+    expect(wrapper.find('[data-testid="add-receipt-header-btn"]').exists()).toBe(true);
+
+    // Unified BaseReceiptCard grid renders with Edit + Remove controls
+    const cards = wrapper.findAllComponents(BaseReceiptCard);
+    expect(cards).toHaveLength(2);
+    expect(cards[0].props("actionLabel")).toBe("Edit");
+    expect(cards[0].props("allowRemove")).toBe(true);
+    // sampleReceipts are missing date/tin/categoryId -> flagged as incomplete
+    expect(cards[0].props("status")).toBe("incomplete");
+
+    // Clicking Edit opens LiquidationReceiptEditorModal scoped to that receipt
+    const editBtn = cards[0].find("button");
+    expect(editBtn.text()).toContain("Edit");
+    await editBtn.trigger("click");
+    await nextTick();
+
+    const editorModal = wrapper.find('[data-testid="receipt-editor-modal-stub"]');
+    expect(editorModal.attributes("data-open")).toBe("true");
+    expect(editorModal.attributes("data-mode")).toBe("edit");
+    expect(editorModal.attributes("data-count")).toBe("1");
+
+    // Clicking quick-remove button emits update:receipts without that receipt
+    const removeBtn = cards[0].find('[data-testid="receipt-card-remove-btn"]');
+    expect(removeBtn.exists()).toBe(true);
+    await removeBtn.trigger("click");
+    const emitted = wrapper.emitted("update:receipts");
+    expect(emitted).toBeTruthy();
+    expect(emitted[0][0]).toHaveLength(1);
+    expect(emitted[0][0][0].id).toBe(2);
+  });
+
+  it("keeps header Add Receipt button and image-only file input without rendering an empty-state box when no receipts exist in create mode", async () => {
+    const wrapper = mount(LiquidationSettlementForm, {
+      props: {
+        selectedAdvance: sampleAdvance,
+        disabled: false,
+        receipts: [],
+        existingLiquidation: null,
+      },
+      global: {
+        stubs: {
+          UnifiedRoadmapStepper: true,
+          BaseReceiptDetailModal: true,
+          LiquidationReceiptEditorModal: true,
+          ReceiptQualityRejectionModal: true,
+          SbsiReportDocumentEditor: true,
+        },
+      },
+    });
+
+    expect(wrapper.find('[data-testid="liquidation-receipts-empty-state"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="add-receipt-header-btn"]').exists()).toBe(true);
+
+    const fileInput = wrapper.find('[data-testid="liquidation-receipt-file-input"]');
+    expect(fileInput.attributes("accept")).toBe("image/jpeg,image/png");
+
+    // Opening header dropdown shows Single Receipt and Multi Receipt
+    await wrapper.find('[data-testid="add-receipt-header-btn"]').trigger("click");
+    expect(wrapper.find('[data-testid="add-single-receipt-option"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="add-multi-receipt-option"]').exists()).toBe(true);
   });
 
   it("renders Delete and Update buttons with matching sizing classes for pending liquidations in view mode", () => {

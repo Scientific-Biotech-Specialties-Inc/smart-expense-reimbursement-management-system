@@ -56,6 +56,7 @@ class StoreReimbursementRequest extends FormRequest
             'receipts.*.tin' => 'nullable|string|max:255',
             'receipts.*.invoice_number' => 'nullable|string|max:255',
             'receipts.*.location' => 'nullable|string|max:255',
+            'receipts.*.notes' => 'nullable|string|max:2000',
             'receipts.*.items' => 'nullable|array',
             'receipts.*.items.*.name' => 'required_with:receipts.*.items|string|max:255',
             'receipts.*.items.*.quantity' => 'required_with:receipts.*.items|integer|min:1',

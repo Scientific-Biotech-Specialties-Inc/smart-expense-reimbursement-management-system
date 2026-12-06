@@ -73,6 +73,7 @@ class Receipt extends Model
         'event_type',
         'deletion_warning_sent',
         'admin_notes',
+        'notes',
         'vendor_matched',
         'vendor_accredited',
         'vendor_audit_required',

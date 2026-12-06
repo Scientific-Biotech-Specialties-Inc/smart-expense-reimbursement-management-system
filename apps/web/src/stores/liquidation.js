@@ -136,6 +136,7 @@ export const useLiquidationStore = defineStore('liquidation', () => {
         location: r.location || r.ocrData?.location || null,
         currency: r.currency || 'PHP',
         vat_classification: r.vatClassification || 'vat',
+        notes: r.notes || r.ocrData?.notes || null,
         items: Array.isArray(r.items) ? r.items : [],
       }));
       formData.append('receipts', JSON.stringify(formattedReceipts));
@@ -247,6 +248,7 @@ export const useLiquidationStore = defineStore('liquidation', () => {
         location: r.location || r.ocrData?.location || null,
         currency: r.currency || 'PHP',
         vat_classification: r.vatClassification || 'vat',
+        notes: r.notes || r.ocrData?.notes || null,
         items: Array.isArray(r.items) ? r.items : [],
       }));
       formData.append('receipts', JSON.stringify(formattedReceipts));
