@@ -522,7 +522,9 @@ const sourceCases = computed(() => {
         categoryId:
           Number(r.expense_category_id ?? defaultReceiptCategoryId.value) ||
           null,
-        invoiceNumber: r.invoice_number || "N/A",
+        invoiceNumber: r.invoice_number || "",
+        eventType: r.event_type || r.eventType || "",
+        fileType: r.file_type || r.fileType || "",
         transactionDate: r.transaction_date || r.created_at,
         tinNumber: r.tin || "N/A",
         items: r.items || [],
@@ -1345,6 +1347,8 @@ function selectAdvance(adv) {
             date: r.transaction_date,
             tin: r.tin || "",
             invoiceNumber: r.invoice_number || "",
+            eventType: r.event_type || r.eventType || "",
+            fileType: r.file_type || r.fileType || "",
             location: r.location || "",
             currency: r.currency || "PHP",
             ...extractReceiptFxSnapshot(r, r.currency || "PHP"),

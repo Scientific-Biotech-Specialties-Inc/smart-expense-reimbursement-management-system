@@ -470,7 +470,7 @@ describe("useCurrencyRates", () => {
     expect(wrapper.text()).toContain("≈ ₱2,160.00 PHP (1 SGD = ₱43.20)");
   });
 
-  it("displays original currency and PHP conversion caption on LiquidationSettlementForm view cards", () => {
+  it("displays PHP amount only without conversion computation on LiquidationSettlementForm view cards", () => {
     const wrapper = mount(LiquidationSettlementForm, {
       props: {
         selectedAdvance: {
@@ -498,7 +498,7 @@ describe("useCurrencyRates", () => {
         stubs: {
           UnifiedRoadmapStepper: true,
           FileUpload: true,
-          ReceiptImagePreview: true,
+          BaseReceiptImage: true,
           StatusBadge: true,
           BaseReceiptDetailModal: true,
           SbsiReportDocumentEditor: true,
@@ -508,10 +508,15 @@ describe("useCurrencyRates", () => {
     });
     mountedWrappers.push(wrapper);
 
-    expect(wrapper.text()).toContain("¥10,000.00");
+    expect(wrapper.text()).toContain("₱3,800.00");
+    expect(wrapper.text()).not.toContain("¥10,000.00");
+    expect(wrapper.text()).not.toContain("1 JPY =");
     expect(
-      wrapper.find('[data-testid="liquidation-card-php-conversion"]').text(),
-    ).toContain("≈ ₱3,800.00 PHP (1 JPY = ₱0.38)");
+      wrapper.find('[data-testid="liquidation-card-php-conversion"]').exists(),
+    ).toBe(false);
+    expect(
+      wrapper.find('[data-testid="receipt-card-php-conversion"]').exists(),
+    ).toBe(false);
   });
 
   it("keeps ReimbursementFormView summaryCurrency in PHP and sums mixed-currency receipts into PHP", async () => {
