@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, h } from "vue";
+import { ref, computed, watch, h, onBeforeUnmount } from "vue";
 import {
   Maximize2,
   Minimize2,
@@ -100,6 +100,29 @@ const dragging = ref(false);
 const fileInput = ref(null);
 const expanded = ref(false);
 const previewOpen = ref(false);
+
+function onExpandedKeydown(event) {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    expanded.value = false;
+  }
+}
+
+watch(expanded, (isExpanded) => {
+  if (typeof window === "undefined") return;
+  if (isExpanded) {
+    window.addEventListener("keydown", onExpandedKeydown);
+  } else {
+    window.removeEventListener("keydown", onExpandedKeydown);
+  }
+});
+
+onBeforeUnmount(() => {
+  if (typeof window !== "undefined") {
+    window.removeEventListener("keydown", onExpandedKeydown);
+  }
+});
 
 const context = () => ({
   receipts: props.receipts,
@@ -472,9 +495,18 @@ const CHEVRON = "polygon(100% 0, 50% 0, 0 50%, 50% 100%, 100% 100%, 50% 50%)";
       <!-- One canvas; teleport to body when expanded so ancestor transforms/overflow cannot clip fixed overlay. -->
       <Teleport to="body" :disabled="!expanded">
         <div
-          :class="expanded ? 'fixed inset-0 z-[9999] overflow-y-auto bg-slate-900/60 p-4 sm:p-8' : ''"
+          :class="
+            expanded
+              ? 'fixed inset-0 z-[9999] pointer-events-auto overflow-y-auto overscroll-contain bg-slate-900/60 p-4 sm:p-8'
+              : ''
+          "
+          :data-report-expanded-overlay="expanded ? '' : undefined"
+          :role="expanded ? 'dialog' : undefined"
+          :aria-modal="expanded ? 'true' : undefined"
+          :aria-label="expanded ? 'Expanded report document' : undefined"
           data-testid="document-wrapper"
           @click.self="expanded && (expanded = false)"
+          @focusin="expanded && $event.stopPropagation()"
         >
           <div v-if="expanded" class="mx-auto mb-3 flex max-w-[794px] justify-end">
             <BaseButton data-testid="collapse-editor" variant="secondary" size="sm" @click="expanded = false">

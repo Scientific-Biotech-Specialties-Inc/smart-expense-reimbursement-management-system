@@ -5,6 +5,7 @@ import { nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import { useAuthStore } from "@/stores/auth";
 import SbsiReportDocumentEditor from "../SbsiReportDocumentEditor.vue";
+import BaseModal from "../BaseModal.vue";
 import {
   DEFAULT_SBSI_RECIPIENT,
   buildTemplateParagraphs,
@@ -786,6 +787,64 @@ describe("SbsiReportDocumentEditor", () => {
     await nextTick();
     expect(wrapper.find('[data-testid="breakdown-total"]').text()).toContain("PHP 3,925.00");
     expect(wrapper.find('[data-testid="breakdown-mismatch-warning"]').exists()).toBe(false);
+  });
+
+  it("enables pointer events, overscroll containment, Escape close, and safe interaction inside BaseModal", async () => {
+    const onModalClose = vi.fn();
+    const Host = {
+      components: { BaseModal, SbsiReportDocumentEditor },
+      props: ["receipts"],
+      emits: ["modalClose"],
+      template: `
+        <BaseModal :is-open="true" title="Liquidation Details" @close="$emit('modalClose')">
+          <SbsiReportDocumentEditor type="liquidation" :receipts="receipts" :allocated-amount="100" :utilized-amount="1250" />
+        </BaseModal>
+      `,
+    };
+
+    const wrapper = mount(Host, {
+      props: { receipts },
+      global: { stubs: { SbsiReportPreviewModal: true } },
+      attachTo: document.body,
+    });
+    await nextTick();
+    await nextTick();
+
+    const expandBtn = document.body.querySelector('[data-testid="expand-editor"]');
+    expect(expandBtn).not.toBeNull();
+    expandBtn.click();
+    await nextTick();
+
+    const expandedEl = document.body.querySelector('[data-testid="document-wrapper"]');
+    expect(expandedEl).not.toBeNull();
+    expect(expandedEl.parentElement).toBe(document.body);
+    // Must override Radix Dialog's body { pointer-events: none } so wheel/scrollbar scrolling works
+    expect(expandedEl.className).toContain("pointer-events-auto");
+    expect(expandedEl.className).toContain("overscroll-contain");
+    expect(expandedEl.hasAttribute("data-report-expanded-overlay")).toBe(true);
+    expect(expandedEl.getAttribute("role")).toBe("dialog");
+    expect(expandedEl.getAttribute("aria-modal")).toBe("true");
+
+    // Clicking inside the expanded overlay must not dismiss the parent BaseModal
+    expandedEl.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+    await nextTick();
+    expect(onModalClose).not.toHaveBeenCalled();
+    expect(wrapper.emitted("modalClose")).toBeUndefined();
+
+    // Focusing an editable field inside the expanded overlay must not be stolen back by BaseModal
+    const subjectInput = expandedEl.querySelector('input[aria-label="Subject"]');
+    expect(subjectInput).not.toBeNull();
+    subjectInput.focus();
+    await nextTick();
+    expect(document.activeElement).toBe(subjectInput);
+
+    // Pressing Escape collapses the expanded overlay without closing BaseModal
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await nextTick();
+    expect(document.body.querySelector("[data-report-expanded-overlay]")).toBeNull();
+    expect(wrapper.emitted("modalClose")).toBeUndefined();
+
+    wrapper.unmount();
   });
 });
 
