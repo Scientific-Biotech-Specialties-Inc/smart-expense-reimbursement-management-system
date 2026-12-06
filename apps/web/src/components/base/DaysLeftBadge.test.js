@@ -128,7 +128,7 @@ describe("DaysLeftBadge", () => {
         startDate: "2026-10-13T00:00:00Z",
       },
     });
-    expect(day1Past.text()).toContain("7 grace days left");
+    expect(day1Past.text()).toContain("7 days left");
     expect(day1Past.classes()).toContain("bg-red-50");
     expect(day1Past.find('[role="progressbar"]').attributes("aria-valuenow")).toBe("100");
 
@@ -138,7 +138,7 @@ describe("DaysLeftBadge", () => {
         startDate: "2026-10-07T00:00:00Z",
       },
     });
-    expect(day7Past.text()).toContain("1 grace day left");
+    expect(day7Past.text()).toContain("1 day left");
     expect(day7Past.classes()).toContain("bg-red-50");
     expect(day7Past.find('[role="progressbar"]').attributes("aria-valuenow")).toBe("100");
   });
@@ -186,58 +186,47 @@ describe("DaysLeftBadge", () => {
     expect(wrapper.find('[data-testid="days-left-penalty-icon"]').exists()).toBe(true);
   });
 
-  it("renders 'Closed' instead of 'PENALTY' for past-due liquidated, settled, or rejected records without penalties", () => {
+  it("hides badge for liquidated, settled, or rejected records without penalties regardless of due date", () => {
     for (const status of ["liquidated", "settled", "rejected"]) {
-      const wrapper = mount(DaysLeftBadge, {
-        props: {
-          dueDate: "2026-10-01T00:00:00Z", // 20 days past due
-          status,
-        },
-      });
-      expect(wrapper.text()).toBe("Closed");
-      expect(wrapper.text()).not.toContain("PENALTY");
-      expect(wrapper.find('[role="progressbar"]').exists()).toBe(false);
+      for (const dueDate of ["2026-10-01T00:00:00Z", "2026-10-18T00:00:00Z", "2026-10-25T00:00:00Z"]) {
+        const wrapper = mount(DaysLeftBadge, {
+          props: {
+            dueDate,
+            status,
+          },
+        });
+        expect(wrapper.find('[data-testid="days-left-badge"]').exists()).toBe(false);
+      }
     }
   });
 
-  it("renders 'Under review' instead of 'PENALTY' for past-due pending, under-review, or approved records without penalties", () => {
+  it("hides badge for pending, under-review, or approved records without penalties regardless of due date", () => {
     for (const status of ["pending", "under-review", "approved"]) {
-      const wrapper = mount(DaysLeftBadge, {
-        props: {
-          dueDate: "2026-10-01T00:00:00Z", // 20 days past due
-          status,
-        },
-      });
-      expect(wrapper.text()).toBe("Under review");
-      expect(wrapper.text()).not.toContain("PENALTY");
-      expect(wrapper.find('[role="progressbar"]').exists()).toBe(false);
+      for (const dueDate of ["2026-10-01T00:00:00Z", "2026-10-18T00:00:00Z", "2026-10-25T00:00:00Z"]) {
+        const wrapper = mount(DaysLeftBadge, {
+          props: {
+            dueDate,
+            status,
+          },
+        });
+        expect(wrapper.find('[data-testid="days-left-badge"]').exists()).toBe(false);
+      }
     }
   });
 
-  it("still renders when status is liquidated, settled, or rejected as long as dueDate exists", () => {
-    const wrapperLiquidated = mount(DaysLeftBadge, {
-      props: {
-        dueDate: "2026-10-25T00:00:00Z",
-        status: "liquidated",
-      },
-    });
-    expect(wrapperLiquidated.find('[data-testid="days-left-badge"]').exists()).toBe(true);
-
-    const wrapperSettled = mount(DaysLeftBadge, {
-      props: {
-        dueDate: "2026-10-25T00:00:00Z",
-        status: "settled",
-      },
-    });
-    expect(wrapperSettled.find('[data-testid="days-left-badge"]').exists()).toBe(true);
-
-    const wrapperRejected = mount(DaysLeftBadge, {
-      props: {
-        dueDate: "2026-10-25T00:00:00Z",
-        status: "rejected",
-      },
-    });
-    expect(wrapperRejected.find('[data-testid="days-left-badge"]').exists()).toBe(true);
+  it("still renders 'PENALTY' for under-review or completed records when penalties are active (isOverdue = true)", () => {
+    for (const status of ["under-review", "liquidated", "settled"]) {
+      const wrapper = mount(DaysLeftBadge, {
+        props: {
+          dueDate: "2026-10-01T00:00:00Z",
+          status,
+          isOverdue: true,
+        },
+      });
+      expect(wrapper.find('[data-testid="days-left-badge"]').exists()).toBe(true);
+      expect(wrapper.text()).toBe("PENALTY");
+      expect(wrapper.find('[data-testid="days-left-penalty-icon"]').exists()).toBe(true);
+    }
   });
 
   it("falls back to 7 days duration when startDate is omitted", () => {

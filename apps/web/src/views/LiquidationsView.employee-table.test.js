@@ -599,7 +599,7 @@ describe("LiquidationsView — Employee table plumbing", () => {
   it("renders grace period countdown in settlement modal header when inside 7-day grace window", async () => {
     const graceDate = new Date();
     graceDate.setDate(graceDate.getDate() - 5);
-    const dueDateStr = graceDate.toISOString().split("T")[0];
+    const dueDateStr = `${graceDate.getFullYear()}-${String(graceDate.getMonth() + 1).padStart(2, "0")}-${String(graceDate.getDate()).padStart(2, "0")}`;
 
     const originalDue = mockItems[0].dueDate;
     mockItems[0].dueDate = dueDateStr;
@@ -611,7 +611,7 @@ describe("LiquidationsView — Employee table plumbing", () => {
       const modalHeader = wrapper.find(".base-modal-stub .border-b");
       const daysLeftBadge = modalHeader.findComponent(DaysLeftBadge);
       expect(daysLeftBadge.exists()).toBe(true);
-      expect(daysLeftBadge.text()).toContain("3 grace days left");
+      expect(daysLeftBadge.text()).toContain("3 days left");
     } finally {
       mockItems[0].dueDate = originalDue;
     }
@@ -635,6 +635,47 @@ describe("LiquidationsView — Employee table plumbing", () => {
       expect(daysLeftBadge.text()).toBe("PENALTY");
     } finally {
       mockItems[0].dueDate = originalDue;
+    }
+  });
+
+  it("hides DaysLeftBadge in Liquidation Details modal when under review without penalties, and shows PENALTY when penalties exist", async () => {
+    const pastDate = new Date();
+    pastDate.setDate(pastDate.getDate() - 10);
+    const dueDateStr = `${pastDate.getFullYear()}-${String(pastDate.getMonth() + 1).padStart(2, "0")}-${String(pastDate.getDate()).padStart(2, "0")}`;
+
+    const originalDue = mockItems[0].dueDate;
+    const originalPenalties = mockItems[0].penalties;
+    mockItems[0].dueDate = dueDateStr;
+    mockItems[0].penalties = [];
+    mockSettlements.push({
+      id: "liq-ur",
+      cash_advance_id: mockItems[0].id,
+      status: "pending",
+      receipts: [],
+    });
+
+    try {
+      const wrapper = mountView();
+      wrapper.vm.openSettlementModal(mockItems[0], "view");
+      await wrapper.vm.$nextTick();
+
+      const modalHeader = wrapper.find(".base-modal-stub .border-b");
+      expect(modalHeader.find('[data-testid="days-left-badge"]').exists()).toBe(false);
+      expect(modalHeader.findComponent(StatusBadge).text()).toContain("Under Review");
+
+      const penalizedWrapper = mountView();
+      penalizedWrapper.vm.openSettlementModal(
+        { ...mockItems[0], penalties: [{ id: 1, penalty_amount: 50 }] },
+        "view",
+      );
+      await penalizedWrapper.vm.$nextTick();
+
+      const penalizedHeader = penalizedWrapper.find(".base-modal-stub .border-b");
+      expect(penalizedHeader.find('[data-testid="days-left-badge"]').exists()).toBe(true);
+      expect(penalizedHeader.find('[data-testid="days-left-badge"]').text()).toBe("PENALTY");
+    } finally {
+      mockItems[0].dueDate = originalDue;
+      mockItems[0].penalties = originalPenalties;
     }
   });
 

@@ -56,7 +56,7 @@ describe("LiquidationReviewModal Header Chipsets", () => {
     expect(daysLeftBadge.element.nextElementSibling).toBe(statusBadge.element);
   });
 
-  it("does not show PENALTY when liquidated or under-review case has past dueDate without penalties", () => {
+  it("hides DaysLeftBadge when liquidated or under-review case has no penalties, and shows PENALTY when penalties exist", () => {
     const liquidatedWrapper = mount(LiquidationReviewModal, {
       props: {
         isOpen: true,
@@ -80,7 +80,7 @@ describe("LiquidationReviewModal Header Chipsets", () => {
       },
     });
 
-    expect(liquidatedWrapper.findComponent(DaysLeftBadge).text()).toBe("Closed");
+    expect(liquidatedWrapper.find('[data-testid="days-left-badge"]').exists()).toBe(false);
 
     const reviewWrapper = mount(LiquidationReviewModal, {
       props: {
@@ -105,10 +105,36 @@ describe("LiquidationReviewModal Header Chipsets", () => {
       },
     });
 
-    expect(reviewWrapper.findComponent(DaysLeftBadge).text()).toBe("Under review");
+    expect(reviewWrapper.find('[data-testid="days-left-badge"]').exists()).toBe(false);
+
+    const penalizedReviewWrapper = mount(LiquidationReviewModal, {
+      props: {
+        isOpen: true,
+        reviewingCase: {
+          id: "LIQ-014P",
+          cashAdvanceAmount: 500,
+          dueDate: "2026-10-01",
+          dateOfAdvances: "2026-09-24",
+          requestorName: "Juan Dela Cruz",
+          penalties: [{ id: 1, penalty_amount: 50 }],
+        },
+        reviewStatus: "under-review",
+        reviewOutstandingBalance: 500,
+        getFileUrl: () => "",
+      },
+      global: {
+        stubs: {
+          UnifiedRoadmapStepper: true,
+          BaseReceiptImage: true,
+        },
+      },
+    });
+
+    expect(penalizedReviewWrapper.find('[data-testid="days-left-badge"]').exists()).toBe(true);
+    expect(penalizedReviewWrapper.find('[data-testid="days-left-badge"]').text()).toBe("PENALTY");
   });
 
-  it("renders 'x days left' when case has remaining days before due date", () => {
+  it("renders 'x days left' when an active revision-needed case has remaining days before due date", () => {
     const wrapper = mount(LiquidationReviewModal, {
       props: {
         isOpen: true,
@@ -119,7 +145,7 @@ describe("LiquidationReviewModal Header Chipsets", () => {
           dateOfAdvances: "2026-10-18",
           requestorName: "Maria Clara",
         },
-        reviewStatus: "under-review",
+        reviewStatus: "revise",
         reviewOutstandingBalance: 1500,
         getFileUrl: () => "",
       },

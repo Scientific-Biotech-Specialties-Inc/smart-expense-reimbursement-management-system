@@ -80,10 +80,15 @@ const computedIsOverdue = computed(() => {
   return diffDays.value < -effectiveGraceDays.value;
 });
 
+const shouldRender = computed(() => {
+  if (!parsedDueDate.value) return false;
+  if (computedIsOverdue.value) return true;
+  if (isTerminalStatus.value || isPausedStatus.value) return false;
+  return true;
+});
+
 const badgeMode = computed(() => {
   if (computedIsOverdue.value) return "penalty";
-  if (isTerminalStatus.value && diffDays.value <= 0) return "closed";
-  if (isPausedStatus.value && diffDays.value <= 0) return "under-review";
   if (diffDays.value === 0) return "due-today";
   if (diffDays.value < 0) return "grace";
   return "countdown";
@@ -123,18 +128,14 @@ const progressPercent = computed(() => {
 
 const badgeText = computed(() => {
   if (badgeMode.value === "penalty") return "PENALTY";
-  if (badgeMode.value === "closed") return "Closed";
-  if (badgeMode.value === "under-review") return "Under review";
   if (badgeMode.value === "due-today") return "Due today";
   if (badgeMode.value === "grace") {
-    return `${graceDaysLeft.value} ${graceDaysLeft.value === 1 ? "grace day" : "grace days"} left`;
+    return `${graceDaysLeft.value} ${graceDaysLeft.value === 1 ? "day" : "days"} left`;
   }
   return `${daysLeft.value} ${daysLeft.value === 1 ? "day" : "days"} left`;
 });
 
 const tone = computed(() => {
-  if (badgeMode.value === "closed") return "slate";
-  if (badgeMode.value === "under-review") return "violet";
   if (isSigningVariant.value) {
     if (badgeMode.value !== "countdown" || daysLeft.value <= 1) return "red";
     if (daysLeft.value === 2) return "amber";
@@ -164,18 +165,6 @@ const TONE_STYLES = {
     track: "bg-emerald-200",
     fill: "bg-emerald-600",
   },
-  slate: {
-    badge: "bg-slate-100 text-slate-600 border-slate-200",
-    icon: "text-slate-500",
-    track: "bg-slate-200",
-    fill: "bg-slate-500",
-  },
-  violet: {
-    badge: "bg-violet-50 text-violet-700 border-violet-200",
-    icon: "text-violet-600",
-    track: "bg-violet-200",
-    fill: "bg-violet-600",
-  },
 };
 
 const badgeClasses = computed(() => TONE_STYLES[tone.value].badge);
@@ -202,12 +191,6 @@ const tooltipTitle = computed(() => {
   if (badgeMode.value === "penalty") {
     return `Penalty active — past ${GRACE_PERIOD_DAYS}-day grace period (due ${dateStr})`;
   }
-  if (badgeMode.value === "closed") {
-    return `Closed (due date was ${dateStr})`;
-  }
-  if (badgeMode.value === "under-review") {
-    return `Under review — penalty paused (due ${dateStr})`;
-  }
   if (badgeMode.value === "due-today") {
     return `Due today (${dateStr}) — ${GRACE_PERIOD_DAYS}-day grace period applies before penalty`;
   }
@@ -220,7 +203,7 @@ const tooltipTitle = computed(() => {
 
 <template>
   <div
-    v-if="parsedDueDate"
+    v-if="shouldRender"
     class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold font-sans transition-colors"
     :class="badgeClasses"
     :title="tooltipTitle"
