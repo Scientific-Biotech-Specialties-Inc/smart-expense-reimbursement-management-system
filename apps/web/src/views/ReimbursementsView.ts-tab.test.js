@@ -70,7 +70,7 @@ describe("ReimbursementsView — Render-Only TS Tabs Visibility", () => {
     expect(wrapper.text()).not.toContain("Tickets (TS)");
   });
 
-  it("shows only Reimbursement Requests and Recurring Expenses (CMS) tabs for admins", async () => {
+  it("shows only Reimbursement Requests and Recurring Expenses tabs for admins", async () => {
     authState.isAdmin = true;
     const wrapper = mountView();
     await flushPromises();
@@ -79,7 +79,7 @@ describe("ReimbursementsView — Render-Only TS Tabs Visibility", () => {
     const tabTexts = tabs.map((t) => t.text().trim());
     expect(tabTexts).toEqual([
       "Reimbursement Requests",
-      "Recurring Expenses (CMS)",
+      "Recurring Expenses",
     ]);
     expect(wrapper.text()).not.toContain("Tickets (TS)");
   });

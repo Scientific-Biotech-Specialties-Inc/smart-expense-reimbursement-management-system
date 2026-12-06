@@ -6,6 +6,7 @@ import { useAuthStore } from "@/stores/auth";
 import { useToast } from "@/composables/useToast";
 import BaseKpiGrid from "@/components/base/BaseKpiGrid.vue";
 import BaseUtilityToolbar from "@/components/base/BaseUtilityToolbar.vue";
+import BaseButton from "@/components/base/BaseButton.vue";
 import ReimbursementDetailsModal from "@/components/reimbursements/ReimbursementDetailsModal.vue";
 import ReceiptDetailsModal from "@/components/reimbursements/ReceiptDetailsModal.vue";
 import DecisionConfirmationModal from "@/components/base/DecisionConfirmationModal.vue";
@@ -475,16 +476,16 @@ onBeforeUnmount(() => {
             class="relative inline-block text-left w-full sm:w-auto"
             @click.stop
           >
-            <button
+            <BaseButton
               id="new-reimbursement-btn"
-              type="button"
-              class="btn btn-primary min-h-[42px] px-5 w-full sm:w-fit font-bold whitespace-nowrap inline-flex items-center justify-center gap-2"
-              @click.stop="isDropdownOpen = !isDropdownOpen"
+              variant="primary"
+              class="min-h-[42px] px-5 w-full sm:w-fit font-bold whitespace-nowrap"
+              @click="isDropdownOpen = !isDropdownOpen"
             >
               <Plus class="w-4 h-4" />
               <span>New Request</span>
               <ChevronDown class="w-3.5 h-3.5 ml-1 -mr-1" aria-hidden="true" />
-            </button>
+            </BaseButton>
 
             <transition
               enter-active-class="transition duration-100 ease-out"
