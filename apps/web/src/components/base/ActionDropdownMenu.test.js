@@ -64,4 +64,19 @@ describe("ActionDropdownMenu", () => {
     expect(button.classes()).toContain("sm:w-auto");
     expect(button.classes()).not.toContain("h-9");
   });
+
+  it("disables the trigger button when disabled prop is true", () => {
+    const wrapper = mount(ActionDropdownMenu, {
+      props: {
+        actions,
+        label: "Actions",
+        disabled: true,
+      },
+    });
+
+    const button = wrapper.find('button[title="Actions"]');
+    expect(button.exists()).toBe(true);
+    expect(button.attributes("disabled")).toBeDefined();
+    expect(button.classes()).toContain("disabled:cursor-not-allowed");
+  });
 });
