@@ -87,4 +87,79 @@ describe("ReceiptDetailsModal — Action Button Sizing Guardrails", () => {
       expect(wrapper.findAll("button").find((b) => b.text().includes("Reject"))).toBeUndefined();
     }
   });
+
+  it("renders VAT, discount type, and discount amount as read-only text (not select/input) for admins when reimbursement is pending, while keeping decision actions", () => {
+    for (const status of ["pending", "submitted", "review"]) {
+      const wrapper = mount(ReceiptDetailsModal, {
+        props: {
+          isOpen: true,
+          reimbursementStatus: status,
+          receipt: {
+            id: 101,
+            status: "pending",
+            vendor_name: "Yamachan Japanese Restaurant",
+            total_amount: 1306,
+            vat_amount: 139.93,
+            vat_classification: "vat",
+            discount_type: "senior",
+            discount_amount: 50,
+            user_id: "user-2",
+          },
+        },
+        global: {
+          stubs: {
+            BaseModal: {
+              props: ["isOpen"],
+              template: `<div v-if="isOpen"><slot /></div>`,
+            },
+            BaseReceiptImage: true,
+            ImagePreviewModal: true,
+            CmsSuggestVendorAction: true,
+          },
+        },
+      });
+
+      expect(wrapper.findAll("select")).toHaveLength(0);
+      expect(wrapper.findAll("input")).toHaveLength(0);
+      expect(wrapper.text()).toContain("Senior Citizen");
+      expect(wrapper.text()).toContain("50.00");
+      expect(wrapper.findAll("button").find((b) => b.text().includes("Approve"))).toBeDefined();
+      expect(wrapper.findAll("button").find((b) => b.text().includes("Reject"))).toBeDefined();
+    }
+  });
+
+  it("displays 'None' in Discount Type when discount_type is none", () => {
+    const wrapper = mount(ReceiptDetailsModal, {
+      props: {
+        isOpen: true,
+        reimbursementStatus: "pending",
+        receipt: {
+          id: 102,
+          status: "pending",
+          vendor_name: "Yamachan Japanese Restaurant",
+          total_amount: 1306,
+          vat_amount: 139.93,
+          vat_classification: "vat",
+          discount_type: "none",
+          discount_amount: 0,
+          user_id: "user-2",
+        },
+      },
+      global: {
+        stubs: {
+          BaseModal: {
+            props: ["isOpen"],
+            template: `<div v-if="isOpen"><slot /></div>`,
+          },
+          BaseReceiptImage: true,
+          ImagePreviewModal: true,
+          CmsSuggestVendorAction: true,
+        },
+      },
+    });
+
+    expect(wrapper.findAll("select")).toHaveLength(0);
+    expect(wrapper.findAll("input")).toHaveLength(0);
+    expect(wrapper.text()).toContain("None");
+  });
 });

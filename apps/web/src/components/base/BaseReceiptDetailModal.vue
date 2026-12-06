@@ -209,7 +209,7 @@ const phpConversionLabel = computed(() => {
             <div>
               <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">Discount Type</p>
               <slot name="discount-type-field">
-                <p class="text-sm text-slate-700">{{ discountTypeLabel }}</p>
+                <p class="text-sm text-slate-700">{{ discountTypeLabel || "None" }}</p>
               </slot>
             </div>
             <div>

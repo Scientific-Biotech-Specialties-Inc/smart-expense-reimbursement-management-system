@@ -1,10 +1,8 @@
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 import { useAuthStore } from "@/stores/auth";
-import { formatAmount, formatDate } from "@/utils/formatters";
+import { formatDate } from "@/utils/formatters";
 import {
-  DISCOUNT_TYPE_OPTIONS,
-  formatDiscountTypeLabel,
   normalizeDiscountType,
   normalizeVatClassification,
   receiptDiscountAmount,
@@ -29,13 +27,6 @@ const emit = defineEmits([
 ]);
 
 const auth = useAuthStore();
-const selectedVatClassification = ref("vat");
-const selectedDiscountType = ref("none");
-const selectedDiscountAmount = ref("0.00");
-const TAX_CLASSIFICATIONS = [
-  { value: "vat", label: "VAT" },
-  { value: "non-vat", label: "Non-VAT" },
-];
 
 const isProcessing = computed(() => props.receipt?.status === "processing");
 const isOwnSubmission = computed(() => {
@@ -53,13 +44,16 @@ const isReviewableReceipt = computed(
     isParentReimbursementReviewable.value &&
     ["processing", "pending", "submitted"].includes(props.receipt?.status),
 );
-const canEditVatClassification = computed(() => auth.isAdmin && isReviewableReceipt.value && !isProcessing.value && !isOwnSubmission.value);
+const selectedVatClassification = computed(() =>
+  normalizeVatClassification(props.receipt?.vat_classification),
+);
 const hasVatClassification = computed(() => !!selectedVatClassification.value);
 const isApproveDisabled = computed(() => isProcessing.value || props.isSubmitting || isOwnSubmission.value || !hasVatClassification.value);
 const isConfirmDecisionDisabled = computed(() => isProcessing.value || props.isSubmitting || isOwnSubmission.value || (props.pendingDecisionAction === "Approve" && !hasVatClassification.value));
 
-const effectiveDiscountAmount = computed(() =>
-  selectedDiscountType.value === "none" ? 0 : Math.max(0, Number(selectedDiscountAmount.value) || 0),
+const effectiveDiscountAmount = computed(() => receiptDiscountAmount(props.receipt));
+const selectedDiscountType = computed(() =>
+  normalizeDiscountType(props.receipt?.discount_type, effectiveDiscountAmount.value),
 );
 
 const receiptAmounts = computed(() =>
@@ -79,36 +73,6 @@ const localReviewerNotes = computed({
   get: () => props.reviewerNotes,
   set: (val) => emit("update:reviewerNotes", val),
 });
-
-watch(
-  () => [
-    props.receipt?.id,
-    props.receipt?.vat_classification,
-    props.receipt?.discount_type,
-    props.receipt?.discount_amount,
-  ],
-  ([, vatClassification, discountType, discountAmount]) => {
-    selectedVatClassification.value = normalizeVatClassification(vatClassification);
-    const parsedDiscount = receiptDiscountAmount(props.receipt);
-    selectedDiscountType.value = normalizeDiscountType(discountType, parsedDiscount);
-    selectedDiscountAmount.value =
-      selectedDiscountType.value === "none" ? "0.00" : parsedDiscount.toFixed(2);
-  },
-  { immediate: true },
-);
-
-function handleDiscountTypeChange() {
-  if (selectedDiscountType.value === "none") {
-    selectedDiscountAmount.value = "0.00";
-  }
-}
-
-function handleDiscountAmountInput() {
-  const num = Number(selectedDiscountAmount.value) || 0;
-  if (num > 0 && selectedDiscountType.value === "none") {
-    selectedDiscountType.value = "other";
-  }
-}
 
 const categoryName = computed(() => {
   const cat = props.receipt?.expense_category ?? props.receipt?.category;
@@ -150,46 +114,6 @@ const normalizedReceipt = computed(() => {
     :receipt="normalizedReceipt"
     @close="emit('close')"
   >
-    <template #vat-field>
-      <select
-        v-if="canEditVatClassification"
-        v-model="selectedVatClassification"
-        class="input !py-1 !text-sm !bg-white"
-        :disabled="isSubmitting"
-      >
-        <option v-for="opt in TAX_CLASSIFICATIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-      </select>
-      <p v-else class="text-sm text-slate-700 uppercase">{{ selectedVatClassification || "—" }}</p>
-    </template>
-
-    <template #discount-type-field>
-      <select
-        v-if="canEditVatClassification"
-        v-model="selectedDiscountType"
-        class="input !py-1 !text-sm !bg-white"
-        :disabled="isSubmitting"
-        @change="handleDiscountTypeChange"
-      >
-        <option v-for="opt in DISCOUNT_TYPE_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-      </select>
-      <p v-else class="text-sm text-slate-700">{{ formatDiscountTypeLabel(selectedDiscountType) }}</p>
-    </template>
-
-    <template #discount-amount-field>
-      <input
-        v-if="canEditVatClassification"
-        v-model="selectedDiscountAmount"
-        type="number"
-        step="0.01"
-        min="0"
-        class="input !py-1 !text-sm !bg-white disabled:opacity-70 disabled:cursor-not-allowed disabled:bg-slate-50"
-        placeholder="0.00"
-        :disabled="isSubmitting || selectedDiscountType === 'none'"
-        @input="handleDiscountAmountInput"
-      />
-      <p v-else class="text-sm text-slate-700">{{ formatAmount(effectiveDiscountAmount, receipt?.currency || "PHP") }}</p>
-    </template>
-
     <template #actions>
       <!-- Admin Review Actions -->
       <div v-if="auth.isAdmin && receipt && isReviewableReceipt">

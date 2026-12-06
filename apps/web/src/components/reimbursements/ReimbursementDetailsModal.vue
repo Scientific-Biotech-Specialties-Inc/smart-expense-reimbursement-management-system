@@ -946,39 +946,25 @@ const adminFooterActions = computed(() => [
               </div>
 
               <div
-                class="pt-3.5 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                data-testid="summary-total-claim-row"
+                class="pt-3.5 border-t border-slate-200/80 flex flex-wrap items-center justify-end gap-x-3 gap-y-1"
               >
-                <div
-                  class="flex items-center justify-between sm:justify-start gap-2 text-xs text-slate-500"
+                <span class="text-xs uppercase tracking-wide text-slate-500"
+                  >Total Claim Amount</span
                 >
-                  <span class="uppercase tracking-wide">Receipt Count</span>
-                  <span class="font-semibold text-slate-700">{{
-                    activeReceiptItems.length
-                  }}</span>
-                </div>
-                <div
-                  class="flex items-center justify-between sm:justify-end gap-3"
-                >
-                  <span class="text-xs uppercase tracking-wide text-slate-500"
-                    >Total Claim Amount</span
-                  >
-                  <span class="text-base font-bold text-slate-900">
-                    {{
-                      formatAmount(
-                        viewingRecord.amount || 0,
-                        viewingRecord.currency || "PHP",
-                      )
-                    }}
-                  </span>
-                </div>
+                <span class="text-base font-bold text-slate-900 tabular-nums">
+                  {{
+                    formatAmount(
+                      viewingRecord.amount || 0,
+                      viewingRecord.currency || "PHP",
+                    )
+                  }}
+                </span>
               </div>
             </section>
 
             <!-- 4. Reviewer Note / Explanation Section -->
-            <section
-              data-testid="modal-notes-section"
-              class="space-y-3"
-            >
+            <section data-testid="modal-notes-section" class="space-y-3">
               <h3
                 class="text-xs font-semibold uppercase tracking-wide text-slate-500"
               >
