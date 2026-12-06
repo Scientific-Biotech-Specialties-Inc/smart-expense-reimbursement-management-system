@@ -19,7 +19,7 @@ import {
   CA_SIGNING_GRACE_DAYS,
   computeSigningDeadline,
 } from "@/utils/liquidationPenalties";
-import { X, PenTool, Clock, CheckCircle2 } from "lucide-vue-next";
+import { X, PenTool, CheckCircle2 } from "lucide-vue-next";
 
 const auth = getActivePinia() ? useAuthStore() : null;
 
@@ -554,21 +554,14 @@ function handleAcknowledge() {
                   </p>
                 </div>
 
-                <!-- Case 3: Unacknowledged & Admin (strictly read-only status) -->
+                <!-- Case 3: Unacknowledged & Admin (strictly read-only empty state) -->
                 <div
                   v-else
-                  class="rounded-xl border border-amber-200 bg-amber-50/70 p-4 flex items-center gap-3 text-amber-800"
+                  class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 flex items-center justify-center min-h-[120px]"
                 >
-                  <Clock class="w-5 h-5 shrink-0 text-amber-600" />
-                  <div>
-                    <p class="text-xs font-bold uppercase tracking-wide">
-                      Awaiting Acknowledgement
-                    </p>
-                    <p class="text-xs text-amber-700/90 mt-0.5">
-                      The employee has not yet signed to acknowledge receipt of
-                      this payout.
-                    </p>
-                  </div>
+                  <p class="text-xs italic text-slate-400">
+                    No employee signature recorded.
+                  </p>
                 </div>
               </section>
             </div>
