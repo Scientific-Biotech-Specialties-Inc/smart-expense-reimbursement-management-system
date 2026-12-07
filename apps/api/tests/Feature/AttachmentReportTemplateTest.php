@@ -257,6 +257,7 @@ class AttachmentReportTemplateTest extends TestCase
             'vendor_name' => 'Vendor',
             'transaction_date' => '2026-06-12',
             'total_amount' => $amount,
+            'event_type' => 'Client Meeting',
         ]]);
     }
 
@@ -298,7 +299,7 @@ class AttachmentReportTemplateTest extends TestCase
 
         $response = $this->withHeaders($this->auth())->postJson('/api/liquidations', [
             'cash_advance_id' => $advance->id,
-            'receipts' => [['id' => $receipt->id, 'vendor_name' => 'Vendor', 'total_amount' => 3000]],
+            'receipts' => [['id' => $receipt->id, 'vendor_name' => 'Vendor', 'total_amount' => 3000, 'event_type' => 'Client Meeting']],
             'total_expense_amount' => 3000,
             'shortfall_explanation' => 'Unused funds returned.',
             'report_template_data' => $this->template,
@@ -316,7 +317,7 @@ class AttachmentReportTemplateTest extends TestCase
 
         $this->withHeaders($this->auth())->postJson('/api/liquidations', [
             'cash_advance_id' => $advance->id,
-            'receipts' => [['id' => $receipt->id, 'vendor_name' => 'Vendor', 'total_amount' => 5000]],
+            'receipts' => [['id' => $receipt->id, 'vendor_name' => 'Vendor', 'total_amount' => 5000, 'event_type' => 'Client Meeting']],
             'total_expense_amount' => 5000,
             'report_template_data' => $this->template,
         ])->assertStatus(210);

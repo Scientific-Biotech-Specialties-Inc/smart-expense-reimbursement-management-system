@@ -231,6 +231,7 @@ class PenaltyLogicTest extends TestCase
                 'vendor_name' => 'Test Vendor',
                 'transaction_date' => Carbon::now()->toDateString(),
                 'total_amount' => 5000.00,
+                'event_type' => 'Client Meeting',
             ]],
             'total_expense_amount' => 5000.00,
             'shortfall_explanation' => 'Principal covered, penalty excluded.',
@@ -249,6 +250,7 @@ class PenaltyLogicTest extends TestCase
                 'vendor_name' => 'Test Vendor',
                 'transaction_date' => Carbon::now()->toDateString(),
                 'total_amount' => 6000.00,
+                'event_type' => 'Client Meeting',
             ]],
             'total_expense_amount' => 6000.00,
         ]);
