@@ -8,6 +8,11 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
 
 ## [Unreleased] - Dec 8, 2026
 
+### Added
+- **Employee Overview Custom Date / Range Financial Period Filter (`docs/SERMS.md`, `docs/CHANGELOG.md`, `apps/api`, `apps/web`):**
+  - **Backend (`Shared`, `Users`):** Extended `EmployeeOverviewService` and `AdminEmployeeController` (`index`, `show`) with `period=custom` and `date_from` / `date_to` (`YYYY-MM-DD`, inclusive `created_at` day bounds for single-date or range filtering, returning `422` when `date_from > date_to` or date format is invalid).
+  - **Frontend (`apps/web`):** Added `FINANCIAL_PERIOD_OPTIONS` and `formatFinancialPeriodLabel` in `utils/penaltyFormatters.js`, extended `useEmployeeOverviewStore` (`dateFrom`, `dateTo`), added a `Custom` option with `From`/`To` `<input type="date">` controls, clear button, and inline `From > To` validation in `AdminEmployeesView.vue`, and updated `EmployeeOverviewDetailsModal.vue` to render Medium Date range labels.
+
 ### Changed
 - **Employee Overview Detail Modal Header & Summary Section (`docs/SERMS.md`, `apps/web`):**
   - Removed the standing `StatusBadge` chip and inline metadata subtitle from the `EmployeeOverviewDetailsModal.vue` header and moved employee profile (`Employee ID`, `Email Address`, `Department`, `Role`, `Grade`, `Last Login`) and compliance details (`Compliance Standing`, `Active Strikes`, `Overdue Charges`) into a dedicated `Employee Summary` section (`data-testid="modal-summary-section"`) matching the Cash Advance, Reimbursement, and Liquidation detail modals.

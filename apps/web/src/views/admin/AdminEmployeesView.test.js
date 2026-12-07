@@ -547,4 +547,111 @@ describe("AdminEmployeesView", () => {
     expect(searchCalls).toHaveLength(1);
     expect(searchCalls[0][0]).toContain("search=Juan");
   });
+
+  it("supports custom specific date and date range filtering with inline validation", async () => {
+    const basePayload = makeDirectoryPayload();
+    const detailPayload = makeEmployeeDetailPayload();
+
+    apiFetchMock.mockImplementation(async (url) => {
+      if (String(url).startsWith("/api/serms/admin/employees/10")) {
+        return {
+          ok: true,
+          json: async () => ({
+            data: {
+              ...detailPayload.data,
+              period: "custom",
+              date_from: "2026-11-10",
+              date_to: "2026-11-20",
+            },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          data: {
+            ...basePayload.data,
+            pagination: {
+              current_page: 1,
+              last_page: 1,
+              per_page: 10,
+              total: 2,
+              from: 1,
+              to: 2,
+            },
+          },
+          meta: {
+            current_page: 1,
+            last_page: 1,
+            per_page: 10,
+            total: 2,
+            from: 1,
+            to: 2,
+          },
+        }),
+      };
+    });
+
+    const wrapper = mount(AdminEmployeesView, mountOptions);
+    await flushPromises();
+    const initialCalls = apiFetchMock.mock.calls.length;
+
+    // Open Filters popover and switch to Custom
+    const filtersBtn = wrapper.findAll("button").find((b) => b.text().trim() === "Filters");
+    await filtersBtn.trigger("click");
+    await wrapper.find('[data-testid="period-filter-custom"]').trigger("click");
+    await flushPromises();
+
+    // Selecting Custom with no dates yet should reveal inputs without firing a premature request
+    const fromInput = wrapper.find('[data-testid="period-date-from"]');
+    const toInput = wrapper.find('[data-testid="period-date-to"]');
+    expect(fromInput.exists()).toBe(true);
+    expect(toInput.exists()).toBe(true);
+    expect(apiFetchMock.mock.calls.length).toBe(initialCalls);
+
+    // Same date in From and To shows Medium Date single-day label and auto-applies
+    await fromInput.setValue("2026-11-20");
+    await toInput.setValue("2026-11-20");
+    await flushPromises();
+
+    expect(apiFetchMock).toHaveBeenLastCalledWith(
+      expect.stringContaining("period=custom&date_from=2026-11-20&date_to=2026-11-20"),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(wrapper.text()).toContain("Period: Nov 20, 2026 ·");
+
+    // Date range updates Medium Date range label and passes bounds to modal detail fetch
+    await fromInput.setValue("2026-11-10");
+    await flushPromises();
+    expect(apiFetchMock).toHaveBeenLastCalledWith(
+      expect.stringContaining("period=custom&date_from=2026-11-10&date_to=2026-11-20"),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(wrapper.text()).toContain("Period: Nov 10, 2026 to Nov 20, 2026 ·");
+
+    await wrapper
+      .find('[data-testid="employee-actions-10"] [data-action-label="View"]')
+      .trigger("click");
+    await flushPromises();
+    expect(apiFetchMock).toHaveBeenCalledWith(
+      "/api/serms/admin/employees/10?period=custom&date_from=2026-11-10&date_to=2026-11-20",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+
+    // Invalid range (From > To) shows inline alert and does not trigger API request
+    const callsBeforeInvalid = apiFetchMock.mock.calls.length;
+    await fromInput.setValue("2026-12-05");
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="period-date-range-error"]').text()).toContain(
+      "Start date must be on or before end date.",
+    );
+    expect(apiFetchMock.mock.calls.length).toBe(callsBeforeInvalid);
+
+    // Clear resets custom dates
+    await wrapper.find('[data-testid="period-date-clear"]').trigger("click");
+    await flushPromises();
+    expect(fromInput.element.value).toBe("");
+    expect(toInput.element.value).toBe("");
+  });
 });

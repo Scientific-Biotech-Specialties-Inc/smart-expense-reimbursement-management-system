@@ -443,4 +443,32 @@ describe("EmployeeOverviewDetailsModal", () => {
     expect(wrapper.find('[role="alert"]').text()).toContain("Server error loading employee.");
     expect(wrapper.text()).not.toContain("RMB-2026-00103");
   });
+
+  it("displays formatted Medium Date single-day and range labels when period is custom", async () => {
+    const wrapper = mount(EmployeeOverviewDetailsModal, {
+      ...mountOptions,
+      props: {
+        isOpen: true,
+        detail: makeOverviewDetail({
+          period: "custom",
+          date_from: "2026-11-20",
+          date_to: "2026-11-20",
+        }),
+        isLoading: false,
+        error: null,
+      },
+    });
+
+    expect(wrapper.text()).toContain("Period: Nov 20, 2026");
+
+    await wrapper.setProps({
+      detail: makeOverviewDetail({
+        period: "custom",
+        date_from: "2026-11-10",
+        date_to: "2026-11-20",
+      }),
+    });
+
+    expect(wrapper.text()).toContain("Period: Nov 10, 2026 to Nov 20, 2026");
+  });
 });

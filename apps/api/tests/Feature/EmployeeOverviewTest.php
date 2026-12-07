@@ -632,4 +632,150 @@ class EmployeeOverviewTest extends TestCase
         $this->assertCount(0, $hugeSearch->json('data.employees'));
         $this->assertTrue(Cache::has('serms:employee_overview:sync_cooldown'));
     }
+
+    public function test_directory_and_detail_support_custom_specific_date_and_date_range_filtering(): void
+    {
+        $day1 = Carbon::create(2026, 11, 10, 9, 15, 0);
+        $day2 = Carbon::create(2026, 11, 20, 23, 30, 0);
+        $day3 = Carbon::create(2026, 12, 1, 14, 0, 0);
+
+        $rmb1 = Reimbursement::create([
+            'user_id' => $this->salesEmployee->id,
+            'description' => 'Day 1 expense',
+            'amount' => 100.00,
+            'date' => $day1->toDateString(),
+            'status' => 'approved',
+        ]);
+        $rmb1->timestamps = false;
+        $rmb1->created_at = $day1;
+        $rmb1->updated_at = $day1;
+        $rmb1->save();
+
+        $rmb2 = Reimbursement::create([
+            'user_id' => $this->salesEmployee->id,
+            'description' => 'Day 2 expense',
+            'amount' => 250.00,
+            'date' => $day2->toDateString(),
+            'status' => 'approved',
+        ]);
+        $rmb2->timestamps = false;
+        $rmb2->created_at = $day2;
+        $rmb2->updated_at = $day2;
+        $rmb2->save();
+
+        $rmb3 = Reimbursement::create([
+            'user_id' => $this->salesEmployee->id,
+            'description' => 'Day 3 expense',
+            'amount' => 400.00,
+            'date' => $day3->toDateString(),
+            'status' => 'approved',
+        ]);
+        $rmb3->timestamps = false;
+        $rmb3->created_at = $day3;
+        $rmb3->updated_at = $day3;
+        $rmb3->save();
+
+        $ca2 = CashAdvance::create([
+            'user_id' => $this->salesEmployee->id,
+            'purpose' => 'Day 2 advance',
+            'amount' => 2000.00,
+            'outstanding_balance' => 1200.00,
+            'status' => 'disbursed',
+            'expected_disbursement_date' => $day2->toDateString(),
+            'expected_liquidation_date' => $day3->copy()->addDays(10)->toDateString(),
+            'acknowledged_at' => $day2,
+        ]);
+        $ca2->timestamps = false;
+        $ca2->created_at = $day2;
+        $ca2->updated_at = $day2;
+        $ca2->save();
+
+        $ca3 = CashAdvance::create([
+            'user_id' => $this->salesEmployee->id,
+            'purpose' => 'Day 3 advance',
+            'amount' => 5000.00,
+            'outstanding_balance' => 5000.00,
+            'status' => 'disbursed',
+            'expected_disbursement_date' => $day3->toDateString(),
+            'expected_liquidation_date' => $day3->copy()->addDays(15)->toDateString(),
+            'acknowledged_at' => $day3,
+        ]);
+        $ca3->timestamps = false;
+        $ca3->created_at = $day3;
+        $ca3->updated_at = $day3;
+        $ca3->save();
+
+        $liq2 = Liquidation::create([
+            'cash_advance_id' => $ca2->id,
+            'user_id' => $this->salesEmployee->id,
+            'status' => 'approved',
+            'reimbursement_ids' => [],
+            'total_expense_amount' => 800.00,
+            'outstanding_balance' => 0.00,
+        ]);
+        $liq2->timestamps = false;
+        $liq2->created_at = $day2;
+        $liq2->updated_at = $day2;
+        $liq2->save();
+
+        // Single specific date (2026-11-20) via equal date_from and date_to (includes 23:30:00)
+        $singleDayResp = $this->withHeaders($this->authHeaders($this->admin))
+            ->getJson('/api/admin/employees?period=custom&date_from=2026-11-20&date_to=2026-11-20')
+            ->assertOk();
+
+        $singleData = $singleDayResp->json('data');
+        $this->assertSame('custom', $singleData['period']);
+        $this->assertSame('2026-11-20', $singleData['date_from']);
+        $this->assertSame('2026-11-20', $singleData['date_to']);
+        $salesSingle = collect($singleData['employees'])->firstWhere('user_id', $this->salesEmployee->id);
+        $this->assertEquals(250.00, $salesSingle['reimbursements_approved_total']);
+        $this->assertEquals(2000.00, $salesSingle['cash_advances_disbursed_total']);
+        $this->assertEquals(800.00, $salesSingle['liquidations_approved_total']);
+        // Live exposure stays all-time regardless of custom period
+        $this->assertEquals(6200.00, $salesSingle['live_outstanding_balance']);
+
+        // Date range (2026-11-10 to 2026-11-20)
+        $rangeResp = $this->withHeaders($this->authHeaders($this->admin))
+            ->getJson('/api/admin/employees?period=custom&date_from=2026-11-10&date_to=2026-11-20')
+            ->assertOk();
+
+        $salesRange = collect($rangeResp->json('data.employees'))->firstWhere('user_id', $this->salesEmployee->id);
+        $this->assertEquals(350.00, $salesRange['reimbursements_approved_total']);
+
+        // Open-ended start date (from 2026-11-20 onward)
+        $fromOnlyResp = $this->withHeaders($this->authHeaders($this->admin))
+            ->getJson('/api/admin/employees?period=custom&date_from=2026-11-20')
+            ->assertOk();
+
+        $salesFromOnly = collect($fromOnlyResp->json('data.employees'))->firstWhere('user_id', $this->salesEmployee->id);
+        $this->assertEquals(650.00, $salesFromOnly['reimbursements_approved_total']);
+
+        // Employee detail endpoint with custom single-day range
+        $detailResp = $this->withHeaders($this->authHeaders($this->admin))
+            ->getJson('/api/admin/employees/' . $this->salesEmployee->id . '?period=custom&date_from=2026-11-20&date_to=2026-11-20')
+            ->assertOk();
+
+        $detail = $detailResp->json('data');
+        $this->assertSame('custom', $detail['period']);
+        $this->assertSame('2026-11-20', $detail['date_from']);
+        $this->assertSame('2026-11-20', $detail['date_to']);
+        $this->assertEquals(250.00, $detail['financials']['reimbursements']['approved_total']);
+        $this->assertCount(1, $detail['reimbursements']);
+        $this->assertSame('Day 2 expense', $detail['reimbursements'][0]['description']);
+        $this->assertCount(1, $detail['cash_advances']);
+        $this->assertCount(1, $detail['liquidations']);
+
+        // Validation: date_from > date_to or malformed dates return 422 on both index and show
+        $this->withHeaders($this->authHeaders($this->admin))
+            ->getJson('/api/admin/employees?period=custom&date_from=2026-12-10&date_to=2026-12-01')
+            ->assertStatus(422);
+
+        $this->withHeaders($this->authHeaders($this->admin))
+            ->getJson('/api/admin/employees/' . $this->salesEmployee->id . '?period=custom&date_from=2026-12-10&date_to=2026-12-01')
+            ->assertStatus(422);
+
+        $this->withHeaders($this->authHeaders($this->admin))
+            ->getJson('/api/admin/employees?period=custom&date_from=12/01/2026')
+            ->assertStatus(422);
+    }
 }

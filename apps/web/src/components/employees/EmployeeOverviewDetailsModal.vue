@@ -9,7 +9,11 @@ import BaseButton from "@/components/base/BaseButton.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
 import SkeletonLoader from "@/components/base/SkeletonLoader.vue";
 import ImagePreviewModal from "@/components/base/ImagePreviewModal.vue";
-import { formatMediumDate, formatPhpAmount } from "@/utils/penaltyFormatters";
+import {
+  formatFinancialPeriodLabel,
+  formatMediumDate,
+  formatPhpAmount,
+} from "@/utils/penaltyFormatters";
 import { getInitials } from "@/utils/formatters";
 import {
   AlertCircle,
@@ -42,13 +46,6 @@ const CA_REJECTED = new Set(["rejected", "automatic-rejected", "final-rejected"]
 const LIQ_APPROVED = new Set(["approved", "liquidated"]);
 const LIQ_PENDING = new Set(["pending", "revise", "processing"]);
 const LIQ_REJECTED = new Set(["rejected", "automatic-rejected", "final-rejected"]);
-
-const PERIOD_LABELS = {
-  all: "All Time",
-  month: "This Month",
-  quarter: "This Quarter",
-  year: "This Year",
-};
 
 const TAB_CONFIGS = {
   reimbursements: {
@@ -170,7 +167,13 @@ const rmbStats = computed(() => financials.value.reimbursements || {});
 const caStats = computed(() => financials.value.cash_advances || {});
 const liqStats = computed(() => financials.value.liquidations || {});
 const compliance = computed(() => props.detail?.compliance || {});
-const periodLabel = computed(() => PERIOD_LABELS[props.detail?.period || "all"] || "All Time");
+const periodLabel = computed(() =>
+  formatFinancialPeriodLabel(
+    props.detail?.period || "all",
+    props.detail?.date_from,
+    props.detail?.date_to,
+  ),
+);
 
 const reimbursements = computed(() =>
   Array.isArray(props.detail?.reimbursements) ? props.detail.reimbursements : [],

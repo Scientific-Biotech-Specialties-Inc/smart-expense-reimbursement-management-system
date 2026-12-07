@@ -114,3 +114,52 @@ export function parsePositiveIntParam(rawValue) {
   const parsed = Number(str);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
 }
+
+export const FINANCIAL_PERIOD_OPTIONS = [
+  { value: "all", label: "All Time" },
+  { value: "month", label: "This Month" },
+  { value: "quarter", label: "This Quarter" },
+  { value: "year", label: "This Year" },
+  { value: "custom", label: "Custom" },
+];
+
+const PRESET_PERIOD_LABELS = Object.fromEntries(
+  FINANCIAL_PERIOD_OPTIONS.filter((opt) => opt.value !== "custom").map((opt) => [
+    opt.value,
+    opt.label,
+  ]),
+);
+
+function formatIsoDateOnlyMedium(isoDate) {
+  const trimmed = String(isoDate ?? "").trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!match) return formatMediumDate(trimmed);
+  const localDate = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return formatMediumDate(localDate);
+}
+
+/**
+ * Format a financial period preset or custom date/range using Medium Date format.
+ * @param {string} period
+ * @param {string|null|undefined} [dateFrom]
+ * @param {string|null|undefined} [dateTo]
+ * @returns {string}
+ */
+export function formatFinancialPeriodLabel(period, dateFrom = "", dateTo = "") {
+  const key = String(period || "all").trim().toLowerCase();
+  if (key !== "custom") {
+    return PRESET_PERIOD_LABELS[key] || "All Time";
+  }
+
+  const from = String(dateFrom ?? "").trim();
+  const to = String(dateTo ?? "").trim();
+
+  if (from && to) {
+    if (from > to) return "Custom Range";
+    if (from === to) return formatIsoDateOnlyMedium(from);
+    return `${formatIsoDateOnlyMedium(from)} to ${formatIsoDateOnlyMedium(to)}`;
+  }
+  if (from) return `From ${formatIsoDateOnlyMedium(from)}`;
+  if (to) return `Up to ${formatIsoDateOnlyMedium(to)}`;
+  return "Custom Range";
+}

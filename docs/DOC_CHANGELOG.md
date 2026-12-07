@@ -25,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased] - Dec 8, 2026
 
 ### Added
+- **Employee Overview Custom Date / Range Financial Period Filter (`docs/SERMS.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
+  - Updated §6.10 in `docs/SERMS.md` to specify `period=custom` (`date_from`, `date_to`) inclusive `created_at` bounds, `422` validation when `date_from > date_to`, and the `Custom` `From`/`To` date inputs in `AdminEmployeesView.vue`.
 - **Admin Employee Overview & Cross-Module Financial Profile (`docs/SERMS.md`, `docs/CHANGELOG.md`, `apps/api`, `apps/web`):**
   - Documented §6.10 in `docs/SERMS.md` covering the read-only Admin Employee Overview directory (`/admin/employees`) and detail modal (`?user=<id>`), `GET /api/admin/employees` and `GET /api/admin/employees/{userId}` SQL-aggregated contracts, period-scoped vs. live exposure/compliance semantics, `AuditLogService::buildUserOverviewTrail()`, and reciprocal deep-linking with Penalty Management (`/admin/penalties?user=<id>`).
 
