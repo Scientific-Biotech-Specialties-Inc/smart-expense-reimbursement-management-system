@@ -162,4 +162,48 @@ describe("DecisionConfirmationModal", () => {
     expect(wrapper.text()).toContain("Reject Request");
     expect(wrapper.text()).not.toContain("Request Revision");
   });
+
+  it("shows a 2-step counter in the header for revise mode and keeps password description on step 2 only", async () => {
+    setActivePinia(createPinia());
+    const wrapper = mount(DecisionConfirmationModal, {
+      props: {
+        isOpen: true,
+        mode: "revise",
+        description: "Enter your password to request revision for this liquidation.",
+        comment: "Please re-upload the itemized hotel receipt.",
+        password: "",
+      },
+      global: { stubs },
+    });
+
+    // Step 1: shows Step 1 of 2 and revision instructions copy, NOT the password prompt
+    expect(wrapper.find('[data-testid="decision-step-counter"]').text()).toBe("Step 1 of 2");
+    expect(wrapper.text()).toContain("Provide revision instructions for the applicant.");
+    expect(wrapper.text()).not.toContain("Enter your password to request revision");
+
+    // Advance to Step 2
+    const nextBtn = wrapper.findAll("button").find((b) => b.text().includes("Continue"));
+    await nextBtn.trigger("click");
+
+    expect(wrapper.find('[data-testid="decision-step-counter"]').text()).toBe("Step 2 of 2");
+    expect(wrapper.text()).toContain("Confirm Revision Request");
+    expect(wrapper.text()).toContain("Enter your password to request revision for this liquidation.");
+    expect(wrapper.text()).not.toContain("Revision instructions");
+    expect(wrapper.text()).not.toContain("Please re-upload the itemized hotel receipt.");
+  });
+
+  it("hides the 2-step counter for single-step flows (approve or passwordless reject)", () => {
+    setActivePinia(createPinia());
+    const approveWrapper = mount(DecisionConfirmationModal, {
+      props: { isOpen: true, mode: "approve" },
+      global: { stubs },
+    });
+    expect(approveWrapper.find('[data-testid="decision-step-counter"]').exists()).toBe(false);
+
+    const passwordlessReject = mount(DecisionConfirmationModal, {
+      props: { isOpen: true, mode: "reject", requirePassword: false },
+      global: { stubs },
+    });
+    expect(passwordlessReject.find('[data-testid="decision-step-counter"]').exists()).toBe(false);
+  });
 });

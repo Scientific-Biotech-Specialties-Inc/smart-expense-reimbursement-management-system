@@ -1946,17 +1946,6 @@ onMounted(async () => {
             : revisionAction || 'revise'
       "
       :is-submitting="isReviewSubmitting"
-      :min-comment-length="10"
-      :title="revertingId ? 'Revert Settlement to Pending' : 'Liquidation Settlement Audit'"
-      :description="
-        approvingId
-          ? 'Enter your password to approve and settle this liquidation.'
-          : revertingId
-            ? 'Enter your password to revert this settlement to Pending.'
-            : revisionAction === 'revise'
-              ? 'Enter your password to request revision for this liquidation.'
-              : 'Enter your password to reject this liquidation.'
-      "
       v-model:password="confirmPassword"
       v-model:comment="rejectionComment"
       @close="
