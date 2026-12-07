@@ -323,7 +323,7 @@ onMounted(async () => {
       search-placeholder="Search reference number, type, payout method, or amount..."
     >
       <template #extra-filters>
-        <div class="flex flex-col gap-3 p-1">
+        <div class="flex flex-col gap-3">
           <div>
             <label class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 block">
               Type

@@ -450,8 +450,8 @@ onBeforeUnmount(() => {
         :categories="categoryFilters"
       >
         <template #extra-filters>
-          <div class="space-y-1.5 rounded-lg bg-slate-50/70 p-2">
-            <p class="input-label !mb-1">Vendor Review</p>
+          <div class="space-y-1.5">
+            <p class="text-xs font-semibold text-slate-500">Vendor Review</p>
             <div class="flex flex-wrap gap-1.5">
               <button
                 v-for="vf in vendorFilters"
