@@ -1,19 +1,7 @@
 import { defineStore } from "pinia";
 import { ref, computed } from "vue";
 import { apiFetch } from "@/utils/apiFetch";
-
-function unwrapPayload(payload) {
-  return payload?.data ?? payload;
-}
-
-async function extractErrorMessage(response, fallback) {
-  const errJson = await response.json().catch(() => ({}));
-  if (errJson?.errors && typeof errJson.errors === "object") {
-    const flattened = Object.values(errJson.errors).flat().filter(Boolean);
-    if (flattened.length > 0) return flattened.join(" ");
-  }
-  return errJson?.message || fallback;
-}
+import { extractErrorMessage, unwrapPayload } from "@/utils/apiResponse";
 
 export const usePenaltyStore = defineStore("penalty", () => {
   const activeStrikesCount = ref(0);

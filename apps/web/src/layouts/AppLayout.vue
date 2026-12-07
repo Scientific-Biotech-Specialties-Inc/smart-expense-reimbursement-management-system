@@ -56,8 +56,6 @@ const navLinks = computed(() => buildNavLinks(auth.isAdmin));
 
 const unreadCount = computed(() => notif.unreadCount);
 
-const pageTitle = computed(() => route.meta?.title || "SERMS");
-
 const hideSidebar = computed(() => {
   return (
     route.meta?.hideSidebar === true ||
@@ -250,7 +248,7 @@ async function confirmLogout() {
       <header
         class="flex items-center justify-between px-4 lg:px-6 py-3 bg-white/90 border-b border-slate-100 shadow-sm backdrop-blur-md z-10 min-h-[70px]"
       >
-        <!-- Left Section: Mobile Sidebar Toggle & Page Title -->
+        <!-- Left Section: Mobile Sidebar Toggle -->
         <div class="flex items-center gap-4">
           <button
             v-if="!hideSidebar"
@@ -263,12 +261,6 @@ async function confirmLogout() {
           >
             <PanelLeft class="w-5 h-5" />
           </button>
-
-          <div v-if="!hideSidebar" class="h-6 w-px bg-slate-200 hidden sm:block lg:hidden" />
-
-          <h1 class="font-sans font-bold text-lg text-slate-700 tracking-tight">
-            {{ pageTitle }}
-          </h1>
         </div>
 
         <!-- Right Section: Utilities & User Dropdown -->

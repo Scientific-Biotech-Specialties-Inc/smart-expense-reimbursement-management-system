@@ -888,11 +888,203 @@ class AuditLogService
             ];
         }
 
-        usort($entries, function ($a, $b) {
-            $cmp = strcmp($a['created_at'] ?? '', $b['created_at'] ?? '');
-            return $cmp !== 0 ? $cmp : strcmp((string) ($a['id'] ?? ''), (string) ($b['id'] ?? ''));
-        });
+        usort($entries, [self::class, 'compareTrailEntries']);
 
         return array_values($entries);
+    }
+
+    /**
+     * Compare trail entries chronologically by normalized UTC timestamp (nulls last), tie-breaking on id.
+     */
+    private static function compareTrailEntries(array $a, array $b): int
+    {
+        $tsA = self::normalizeTrailTimestamp($a['created_at'] ?? null);
+        $tsB = self::normalizeTrailTimestamp($b['created_at'] ?? null);
+
+        if ($tsA !== $tsB) {
+            return $tsA <=> $tsB;
+        }
+
+        return strcmp((string) ($a['id'] ?? ''), (string) ($b['id'] ?? ''));
+    }
+
+    private static function normalizeTrailTimestamp(?string $value): int
+    {
+        if ($value === null || trim($value) === '') {
+            return PHP_INT_MAX;
+        }
+
+        try {
+            return (int) Carbon::parse($value)->getPreciseTimestamp(6);
+        } catch (\Throwable) {
+            return PHP_INT_MAX;
+        }
+    }
+
+    /**
+     * Build a deduplicated, chronological cross-module overview activity trail for an employee.
+     * Queries audit_logs strictly via indexed (entity_type, entity_id) branches and reuses buildUserPenaltyTrail().
+     *
+     * @param  array<int, int>|null  $allUserAdvanceIds  All user cash advance IDs (unfiltered by period) for penalty log deduplication.
+     * @return array<int, array<string, mixed>>
+     */
+    public static function buildUserOverviewTrail(
+        User $user,
+        Collection $reimbursements,
+        Collection $cashAdvances,
+        Collection $liquidations,
+        Collection $strikes,
+        Collection $appeals,
+        Collection $monetaryRecords,
+        bool $canManage,
+        ?array $allUserAdvanceIds = null
+    ): array {
+        $rmbById = $reimbursements->keyBy(fn ($r) => (int) $r->id);
+        $caById = $cashAdvances->keyBy(fn ($ca) => (int) $ca->id);
+        $liqById = $liquidations->keyBy(fn ($liq) => (int) $liq->id);
+
+        $rmbIds = $rmbById->keys()->all();
+        $caIds = $caById->keys()->all();
+        $liqIds = $liqById->keys()->all();
+
+        $logs = AuditLog::with('actor')
+            ->where(function ($q) use ($user, $rmbIds, $caIds, $liqIds) {
+                $q->where(function ($uq) use ($user) {
+                    $uq->where('entity_type', 'user')
+                        ->where('entity_id', (int) $user->id)
+                        ->where('action_type', '!=', 'PENALTY_CYCLE_RESET');
+                });
+
+                if (!empty($rmbIds)) {
+                    $q->orWhere(function ($rq) use ($rmbIds) {
+                        $rq->where('entity_type', 'reimbursement')
+                            ->whereIn('entity_id', $rmbIds);
+                    });
+                }
+
+                if (!empty($caIds)) {
+                    $q->orWhere(function ($cq) use ($caIds) {
+                        $cq->where('entity_type', 'cash_advance')
+                            ->whereIn('entity_id', $caIds)
+                            ->whereNotIn('action_type', ['OVERDUE_PENALTY', 'OVERDUE_PENALTY_REVERTED']);
+                    });
+                }
+
+                if (!empty($liqIds)) {
+                    $q->orWhere(function ($lq) use ($liqIds) {
+                        $lq->where('entity_type', 'liquidation')
+                            ->whereIn('entity_id', $liqIds);
+                    });
+                }
+            })
+            ->orderBy('created_at', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $entries = [];
+        $seenEntityActions = [];
+
+        foreach ($logs as $log) {
+            $entry = self::formatLogEntry($log, $canManage);
+            $entityId = (int) $log->entity_id;
+
+            if ($log->entity_type === 'reimbursement' && $rmbById->has($entityId)) {
+                $entry['domain_label'] = 'Reimbursement · ' . $rmbById->get($entityId)->reference_no;
+            } elseif ($log->entity_type === 'cash_advance' && $caById->has($entityId)) {
+                $entry['domain_label'] = 'Cash Advance · ' . $caById->get($entityId)->reference_no;
+            } elseif ($log->entity_type === 'liquidation' && $liqById->has($entityId)) {
+                $liqRef = 'LIQ-' . str_pad((string) $entityId, 5, '0', STR_PAD_LEFT);
+                $entry['domain_label'] = 'Liquidation · ' . $liqRef;
+            }
+
+            $entries[] = $entry;
+            $seenEntityActions["{$log->entity_type}:{$entityId}:{$log->action_type}"] = true;
+        }
+
+        // Synthesize baseline creation entries for seeded records lacking raw audit_logs rows
+        $submitterName = $user->name ?: 'Employee';
+        $submitterRole = ucfirst($user->role ?? 'employee');
+
+        foreach ($reimbursements as $rmb) {
+            $id = (int) $rmb->id;
+            $hasSubmitLog = isset($seenEntityActions["reimbursement:{$id}:CLAIM_SUBMITTED"])
+                || isset($seenEntityActions["reimbursement:{$id}:TS_REIMBURSEMENT_RECEIVED"]);
+
+            if (!$hasSubmitLog) {
+                $createdAt = $rmb->created_at ?? $rmb->date;
+                $entries[] = [
+                    'id' => 'synth-ov-rmb-' . $id,
+                    'domain' => 'reimbursement',
+                    'domain_label' => 'Reimbursement · ' . $rmb->reference_no,
+                    'action_type' => 'CLAIM_SUBMITTED',
+                    'label' => 'Submitted',
+                    'tone' => 'info',
+                    'actor_name' => $rmb->submitted_by_name ?: $submitterName,
+                    'actor_role' => $submitterRole,
+                    'ip_address' => null,
+                    'comment' => $rmb->description ?: null,
+                    'changes' => [],
+                    'created_at' => $createdAt ? Carbon::parse($createdAt)->toIso8601String() : null,
+                ];
+            }
+        }
+
+        foreach ($cashAdvances as $ca) {
+            $id = (int) $ca->id;
+            if (!isset($seenEntityActions["cash_advance:{$id}:CASH_ADVANCE_SUBMITTED"])) {
+                $createdAt = $ca->submitted_at ?? $ca->created_at;
+                $entries[] = [
+                    'id' => 'synth-ov-ca-' . $id,
+                    'domain' => 'cash_advance',
+                    'domain_label' => 'Cash Advance · ' . $ca->reference_no,
+                    'action_type' => 'CASH_ADVANCE_SUBMITTED',
+                    'label' => 'Submitted',
+                    'tone' => 'info',
+                    'actor_name' => $submitterName,
+                    'actor_role' => $submitterRole,
+                    'ip_address' => null,
+                    'comment' => $ca->purpose ?: null,
+                    'changes' => [],
+                    'created_at' => $createdAt ? Carbon::parse($createdAt)->toIso8601String() : null,
+                ];
+            }
+        }
+
+        foreach ($liquidations as $liq) {
+            $id = (int) $liq->id;
+            if (!isset($seenEntityActions["liquidation:{$id}:LIQUIDATION_SUBMITTED"])) {
+                $liqRef = 'LIQ-' . str_pad((string) $id, 5, '0', STR_PAD_LEFT);
+                $entries[] = [
+                    'id' => 'synth-ov-liq-' . $id,
+                    'domain' => 'liquidation',
+                    'domain_label' => 'Liquidation · ' . $liqRef,
+                    'action_type' => 'LIQUIDATION_SUBMITTED',
+                    'label' => 'Submitted',
+                    'tone' => 'info',
+                    'actor_name' => $submitterName,
+                    'actor_role' => $submitterRole,
+                    'ip_address' => null,
+                    'comment' => $liq->shortfall_explanation ?: null,
+                    'changes' => [],
+                    'created_at' => $liq->created_at ? Carbon::parse($liq->created_at)->toIso8601String() : null,
+                ];
+            }
+        }
+
+        // Reuse compliance/penalty trail synthesis (strikes, appeals, cycle resets, daily overdue penalties)
+        $penaltyEntries = self::buildUserPenaltyTrail(
+            user: $user,
+            strikes: $strikes,
+            appeals: $appeals,
+            monetaryRecords: $monetaryRecords,
+            userAdvanceIds: $allUserAdvanceIds ?? $caIds,
+            canManage: $canManage
+        );
+
+        $merged = array_merge($entries, $penaltyEntries);
+
+        usort($merged, [self::class, 'compareTrailEntries']);
+
+        return array_values($merged);
     }
 }

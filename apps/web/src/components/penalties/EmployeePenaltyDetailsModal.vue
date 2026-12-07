@@ -557,19 +557,30 @@ function handleReviewAppeal(appeal) {
       </div>
 
       <!-- Footer -->
-      <div class="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 px-6 py-4">
-        <BaseButton variant="secondary" @click="emit('close')">
-          Close
-        </BaseButton>
+      <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-6 py-4">
         <BaseButton
-          v-if="pendingAppeal"
-          data-testid="modal-footer-review-appeal-btn"
-          variant="primary"
-          :disabled="isOwnPendingAppeal"
-          @click="handleReviewAppeal(pendingAppeal)"
+          v-if="employee?.id"
+          data-testid="modal-footer-financial-overview-btn"
+          variant="secondary"
+          @click="emit('navigate-record', `/admin/employees?user=${employee.id}`)"
         >
-          Review Pending Appeal
+          <span>Financial Overview</span>
+          <ArrowRight class="h-3.5 w-3.5" aria-hidden="true" />
         </BaseButton>
+        <div class="flex flex-wrap items-center justify-end gap-3 ml-auto">
+          <BaseButton variant="secondary" @click="emit('close')">
+            Close
+          </BaseButton>
+          <BaseButton
+            v-if="pendingAppeal"
+            data-testid="modal-footer-review-appeal-btn"
+            variant="primary"
+            :disabled="isOwnPendingAppeal"
+            @click="handleReviewAppeal(pendingAppeal)"
+          >
+            Review Pending Appeal
+          </BaseButton>
+        </div>
       </div>
     </div>
   </BaseModal>

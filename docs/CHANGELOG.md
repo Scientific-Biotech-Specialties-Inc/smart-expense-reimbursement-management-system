@@ -6,6 +6,25 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
 
 ---
 
+## [Unreleased] - Dec 8, 2026
+
+### Changed
+- **Employee Overview Detail Modal Header & Summary Section (`docs/SERMS.md`, `apps/web`):**
+  - Removed the standing `StatusBadge` chip and inline metadata subtitle from the `EmployeeOverviewDetailsModal.vue` header and moved employee profile (`Employee ID`, `Email Address`, `Department`, `Role`, `Grade`, `Last Login`) and compliance details (`Compliance Standing`, `Active Strikes`, `Overdue Charges`) into a dedicated `Employee Summary` section (`data-testid="modal-summary-section"`) matching the Cash Advance, Reimbursement, and Liquidation detail modals.
+  - Made the employee profile avatar in `EmployeeOverviewDetailsModal.vue` clickable to open the reusable `ImagePreviewModal.vue` lightbox (`z-[110]`) when `avatar_url` is present.
+  - Standardized table pagination inside `EmployeeOverviewDetailsModal.vue` (`pageSize = 10`, rendering `BasePagination` whenever `sortedTabRows.length > 0`) across `Reimbursements`, `Cash Advances`, and `Liquidations` tabs.
+  - Added backend SQL pagination and sorting (`page`, `per_page`, `sort_by`, `sort_dir`, `meta` + `data.pagination`) to `AdminEmployeeController::index()` and `EmployeeOverviewService::getDirectoryOverview()`, and wired `useEmployeeOverviewStore` and `AdminEmployeesView.vue` (`BasePagination` always visible when `total > 0`) with server-side search, sorting, and paging.
+  - Simplified `AdminEmployeesView.vue` table rows by removing per-column subtext (`EMP-XXXX · Department`, pending/settled counts, `open CA`, `X/3 strikes`) and unbolding row cell typography (`py-5`, normal weight) to match other standard tables.
+
+### Removed
+- **Employee Overview Detail Modal Compliance Summary Strip (`docs/SERMS.md`, `apps/web`):**
+  - Removed the Live Compliance & Penalty Management link bar (`Live Compliance: X/3 active strikes`, `Overdue charges`, and `Open in Penalty Management` button) from `EmployeeOverviewDetailsModal.vue` and updated `EmployeeOverviewDetailsModal.test.js`.
+
+### Added
+- **Admin Employee Overview & Cross-Module Financial Profile (`docs/SERMS.md`, `apps/api`, `apps/web`):**
+  - **Backend (`Shared`, `Users`, `AuditLogs`):** Added `EmployeeOverviewService` (SQL `leftJoinSub` aggregation across all SERMS users, `reimbursements`, `cash_advances`, `liquidations`, `penalties`, `penalty_strikes`, and `penalty_appeals` with `period=all|month|quarter|year`, `department`, `standing`, and `search` filters), `AdminEmployeeController` (`GET /api/admin/employees` and `GET /api/admin/employees/{userId}` with `$user->hasAdminPrivileges()` `403` guard), and `AuditLogService::buildUserOverviewTrail()` (indexed `audit_logs` lookup reusing `buildUserPenaltyTrail()`).
+  - **Frontend (`apps/web`):** Added `stores/employeeOverview.js`, `/admin/employees` route (`AdminEmployeesView.vue`, `Employee Overview` sidebar link in `useNavLinks.js`), and `EmployeeOverviewDetailsModal.vue` (`?user=<id>` modal with 4 tabs: `Reimbursements`, `Cash Advances`, `Liquidations`, and `Activity Log` via `BaseAuditTrail`, plus 1-click record deep-links and reciprocal `/admin/penalties?user=<id>` <-> `/admin/employees?user=<id>` cross-links in `AdminPenaltiesView.vue` and `EmployeePenaltyDetailsModal.vue`).
+
 ## [Unreleased] - Dec 7, 2026
 
 ### Added

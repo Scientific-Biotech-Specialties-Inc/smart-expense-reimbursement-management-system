@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Users\Http\Controllers\AdminEmployeeController;
 use App\Modules\Users\Http\Controllers\ProfileController;
 use Illuminate\Support\Facades\Route;
 
@@ -13,4 +14,9 @@ Route::prefix('api')->middleware(['auth.external', 'throttle:serms-api'])->group
     Route::post('/profile/password', [ProfileController::class, 'changePassword'])
         ->middleware('throttle:serms-password');
     Route::get('/profile/activity', [ProfileController::class, 'activity']);
+
+    Route::prefix('admin/employees')->group(function () {
+        Route::get('/', [AdminEmployeeController::class, 'index']);
+        Route::get('/{userId}', [AdminEmployeeController::class, 'show'])->whereNumber('userId');
+    });
 });

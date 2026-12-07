@@ -22,6 +22,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 > **Note for AI Subagents & Developers:** Always consult this file when you need chronological historical context, previous architectural pivots, or design rationale before modifying codebase features or documentation guides.
 
+## [Unreleased] - Dec 8, 2026
+
+### Added
+- **Admin Employee Overview & Cross-Module Financial Profile (`docs/SERMS.md`, `docs/CHANGELOG.md`, `apps/api`, `apps/web`):**
+  - Documented §6.10 in `docs/SERMS.md` covering the read-only Admin Employee Overview directory (`/admin/employees`) and detail modal (`?user=<id>`), `GET /api/admin/employees` and `GET /api/admin/employees/{userId}` SQL-aggregated contracts, period-scoped vs. live exposure/compliance semantics, `AuditLogService::buildUserOverviewTrail()`, and reciprocal deep-linking with Penalty Management (`/admin/penalties?user=<id>`).
+
 ## [Unreleased] - Dec 7, 2026
 
 ### Added

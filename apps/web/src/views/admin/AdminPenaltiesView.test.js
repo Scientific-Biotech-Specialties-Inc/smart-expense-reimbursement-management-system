@@ -303,6 +303,11 @@ describe("AdminPenaltiesView", () => {
 
     await wrapper.find('[data-testid="strike-go-to-301"]').trigger("click");
     expect(routerPushMock).toHaveBeenCalledWith("/cash-advances?view=55");
+
+    await wrapper
+      .find('[data-testid="standing-actions-10"] [data-action-label="View Financial Overview"]')
+      .trigger("click");
+    expect(routerPushMock).toHaveBeenCalledWith("/admin/employees?user=10");
   });
 
   it("handles 409 Conflict during appeal review and cleans malformed ?user= / stale ?appeal= query params", async () => {
