@@ -285,13 +285,13 @@ describe("LiquidationsView — Employee table plumbing", () => {
     // The settlement form no longer renders inline below the table.
     const actions = menus[0].props("actions");
     expect(actions.map((a) => a.label)).toEqual(["Edit", "View", "Delete"]);
-    expect(actions[0].visible).toBe(false);
-    expect(actions[1].visible).not.toBe(false);
-    expect(actions[2].visible).toBe(false);
+    expect(actions.find((a) => a.label === "Edit").visible).toBe(false);
+    expect(actions.find((a) => a.label === "View").visible).not.toBe(false);
+    expect(actions.find((a) => a.label === "Delete").visible).toBe(false);
     expect(wrapper.find(".settlement-form-stub").exists()).toBe(false);
 
     // View opens the modal in read-only mode.
-    actions[1].handler();
+    actions.find((a) => a.label === "View").handler();
     await wrapper.vm.$nextTick();
 
     expect(wrapper.vm.isSettlementModalOpen).toBe(true);
@@ -322,9 +322,9 @@ describe("LiquidationsView — Employee table plumbing", () => {
     const reviseActions = reviseWrapper
       .findAllComponents(ActionDropdownMenu)[0]
       .props("actions");
-    expect(reviseActions[0].visible).toBe(true);
-    expect(reviseActions[1].visible).not.toBe(false);
-    reviseActions[0].handler();
+    expect(reviseActions.find((a) => a.label === "Edit").visible).toBe(true);
+    expect(reviseActions.find((a) => a.label === "View").visible).not.toBe(false);
+    reviseActions.find((a) => a.label === "Edit").handler();
     await reviseWrapper.vm.$nextTick();
 
     expect(reviseWrapper.vm.isSettlementModalOpen).toBe(true);
@@ -368,11 +368,11 @@ describe("LiquidationsView — Employee table plumbing", () => {
     const actions = wrapper
       .findAllComponents(ActionDropdownMenu)[0]
       .props("actions");
-    expect(actions[0].visible).toBe(false);
-    expect(actions[1].visible).not.toBe(false);
-    expect(actions[2].visible).not.toBe(false);
+    expect(actions.find((a) => a.label === "Edit").visible).toBe(false);
+    expect(actions.find((a) => a.label === "View").visible).not.toBe(false);
+    expect(actions.find((a) => a.label === "Delete").visible).not.toBe(false);
 
-    actions[1].handler();
+    actions.find((a) => a.label === "View").handler();
     await wrapper.vm.$nextTick();
     expect(wrapper.vm.isSettlementModalOpen).toBe(true);
     expect(wrapper.vm.settlementModalMode).toBe("view");
@@ -390,7 +390,7 @@ describe("LiquidationsView — Employee table plumbing", () => {
     await wrapper.vm.$nextTick();
     expect(wrapper.vm.showSubmitConfirmModal).toBe(false);
 
-    actions[2].handler();
+    actions.find((a) => a.label === "Delete").handler();
     await wrapper.vm.$nextTick();
     expect(wrapper.vm.deletingLiqId).toBe("liq-1");
     expect(wrapper.vm.isDeleteLiqModalOpen).toBe(true);
@@ -400,8 +400,8 @@ describe("LiquidationsView — Employee table plumbing", () => {
     const approvedActions = approvedWrapper
       .findAllComponents(ActionDropdownMenu)[0]
       .props("actions");
-    expect(approvedActions[0].visible).toBe(false);
-    expect(approvedActions[2].visible).toBe(false);
+    expect(approvedActions.find((a) => a.label === "Edit").visible).toBe(false);
+    expect(approvedActions.find((a) => a.label === "Delete").visible).toBe(false);
   });
 
   it("flags TIN and date edits on hydrated revise settlement receipts as dirty across View and Edit", async () => {
@@ -475,11 +475,11 @@ describe("LiquidationsView — Employee table plumbing", () => {
     const actions = wrapper
       .findAllComponents(ActionDropdownMenu)[0]
       .props("actions");
-    actions[1].handler();
+    actions.find((a) => a.label === "View").handler();
     await wrapper.vm.$nextTick();
     expect(wrapper.vm.isSettlementModalOpen).toBe(true);
 
-    actions[2].handler();
+    actions.find((a) => a.label === "Delete").handler();
     await wrapper.vm.$nextTick();
     expect(wrapper.vm.isDeleteLiqModalOpen).toBe(true);
 
@@ -679,11 +679,10 @@ describe("LiquidationsView — Employee table plumbing", () => {
     }
   });
 
-  it("excludes advances with existing pending, revise, or rejected liquidations from New Liquidation", async () => {
+  it("excludes advances with existing pending or revise liquidations from New Liquidation", async () => {
     mockSettlements.push(
       { id: "liq-p", cash_advance_id: "ca-1", status: "pending", receipts: [] },
       { id: "liq-r", cash_advance_id: "ca-2", status: "revise", receipts: [] },
-      { id: "liq-x", cash_advance_id: "ca-3", status: "rejected", receipts: [] },
     );
     const wrapper = mountView();
 
@@ -695,9 +694,9 @@ describe("LiquidationsView — Employee table plumbing", () => {
       .map((card) => card.attributes("data-advance-id"));
     expect(cardIds).not.toContain("ca-1");
     expect(cardIds).not.toContain("ca-2");
-    expect(cardIds).not.toContain("ca-3");
+    expect(cardIds).toContain("ca-3");
     expect(cardIds).toContain("ca-4");
-    expect(cardIds).toHaveLength(9);
+    expect(cardIds).toHaveLength(10);
   });
 
   it("shows red pending indicator dot on employee liquidation advances only when a row-menu action is needed (revise)", async () => {
@@ -805,12 +804,15 @@ describe("LiquidationsView — Employee table plumbing", () => {
         "Under Review",
         "Revise",
         "Signed",
-        "Incomplete",
         "Overpayment",
         "Liquidated",
-        "Rejected",
         "Overdue",
       ]);
+
+      expect(wrapper.vm.mapBackendStatusToDisplayStatus("revise", {}, 0)).toBe("Revise");
+      expect(wrapper.vm.statusFilters).toContain("Revise");
+      expect(wrapper.vm.statusFilters).not.toContain("Incomplete");
+      expect(wrapper.vm.statusFilters).not.toContain("Rejected");
 
       // Active Advances KPI excludes hidden pre-Phase-2 rows and terminal Liquidated/Rejected rows:
       // counts ca-signed, ca-overdue, ca-incomplete (Revise), and ca-under-review (Under Review) = 4
