@@ -22,6 +22,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 > **Note for AI Subagents & Developers:** Always consult this file when you need chronological historical context, previous architectural pivots, or design rationale before modifying codebase features or documentation guides.
 
+## [Unreleased] - Dec 7, 2026
+
+### Added
+- **Admin Penalty Management Employee Breakdown & Audit Trail (`docs/SERMS.md`, `docs/CHANGELOG.md`, `apps/api`, `apps/web`):**
+  - Updated `docs/SERMS.md` (§6.5) with the `audit_logs_entity_action_idx` composite index migration, expanded SQL-aggregated `GET /api/penalties/admin/overview` standings metrics (`total_strikes_count`, `overdue_monetary_total`, `overdue_monetary_count`), `GET /api/penalties/admin/users/{userId}` per-employee breakdown & deduplicated `audit_trail` contract, and `AdminPenaltiesView.vue` / reusable `EmployeePenaltyDetailsModal.vue` specifications.
+
 ## [Unreleased] - Dec 6, 2026
 
 ### Added

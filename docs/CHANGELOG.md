@@ -8,6 +8,12 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
 
 ## [Unreleased] - Dec 7, 2026
 
+### Added
+- **Admin Penalty Management Employee Breakdown & Audit Trail (`docs/SERMS.md`, `apps/api`, `apps/web`):**
+  - **Database & AuditLogs (`apps/api`):** Added migration `2026_12_07_000001_add_entity_lookup_index_to_audit_logs_table.php` (`audit_logs_entity_action_idx` on `entity_type`, `entity_id`, `action_type`), registered `OVERDUE_PENALTY_REVERTED` and penalty/overdue comment extractors in `AuditLogService`, and added `AuditLogService::buildUserPenaltyTrail()` with empty-branch guards and deduplicated fallback synthesis.
+  - **Penalties API (`apps/api`):** Extended `GET /api/penalties/admin/overview` with SQL-aggregated `total_strikes_count`, `overdue_monetary_total`, and `overdue_monetary_count` (including employees with overdue `penalties` records via `cash_advances`, `max:100` search validation, and SQL `LIKE` wildcard escaping) and added `GET /api/penalties/admin/users/{userId}` (`PenaltyController::adminUserDetail`, `PenaltyStrikeService::getAdminEmployeeDetail`).
+  - **Frontend (`apps/web`):** Added reusable `EmployeePenaltyDetailsModal.vue` (`BaseModal` + `BaseModalTabs` + `BaseAuditTrail` across `Strikes`, `Appeals`, 10-row capped `Overdue Charges`, and `Audit Trail`), shared sanitization/self-appeal helpers in `penaltyFormatters.js`, race-guarded `fetchAdminEmployeeDetail()` with standings row reconciliation in `stores/penalty.js`, and consolidated `AdminPenaltiesView.vue` into a single unified `Employee Standings` table (`All`, `Pending Appeals`, `Penalized (3/3)`, `Warning (1-2/3)`, `Clear (0/3)` filter tabs, `pending_appeals_count DESC` top-sort, `Appeal` column, `Total Strikes` & `Overdue Charges` columns, `ActionDropdownMenu`, `z-[60]` stacked review modal, `409 Conflict` recovery, and validated `?user=<id>` / `?appeal=<id>` deep-linking).
+
 ### Removed
 - **Admin Waive Strike & Manual Reset Strikes (`docs/SERMS.md`, `apps/api`, `apps/web`):**
   - Removed `POST /api/penalties/admin/strikes/{id}/waive` and `POST /api/penalties/admin/users/{userId}/reset` routes, `PenaltyController::waiveStrike` / `resetUserStrikes`, and `PenaltyStrikeService::waiveStrike` / `resetUserStrikes` so strikes can only be reset via approved Compliance Appeal Letters.

@@ -38,6 +38,10 @@ export const usePenaltyStore = defineStore("penalty", () => {
     standings: [],
   });
   const adminStrikes = ref([]);
+  const selectedEmployeeDetail = ref(null);
+  const isEmployeeDetailLoading = ref(false);
+  const employeeDetailError = ref(null);
+  let detailRequestSeq = 0;
 
   const isLoading = ref(false);
   const isAdminLoading = ref(false);
@@ -209,7 +213,9 @@ export const usePenaltyStore = defineStore("penalty", () => {
       });
       if (!response.ok) {
         const msg = await extractErrorMessage(response, "Failed to review appeal.");
-        throw new Error(msg);
+        const err = new Error(msg);
+        err.status = response.status;
+        throw err;
       }
       const json = await response.json();
       return unwrapPayload(json);
@@ -218,6 +224,71 @@ export const usePenaltyStore = defineStore("penalty", () => {
       throw err;
     } finally {
       isSubmitting.value = false;
+    }
+  }
+
+  function clearSelectedEmployeeDetail() {
+    detailRequestSeq += 1;
+    selectedEmployeeDetail.value = null;
+    isEmployeeDetailLoading.value = false;
+    employeeDetailError.value = null;
+  }
+
+  async function fetchAdminEmployeeDetail(userId) {
+    const seq = ++detailRequestSeq;
+    isEmployeeDetailLoading.value = true;
+    employeeDetailError.value = null;
+    try {
+      const response = await apiFetch(`/api/serms/penalties/admin/users/${userId}`);
+      if (!response.ok) {
+        const msg = await extractErrorMessage(response, "Failed to load employee penalty breakdown.");
+        const err = new Error(msg);
+        err.status = response.status;
+        throw err;
+      }
+      const json = await response.json();
+      const data = unwrapPayload(json);
+      if (seq !== detailRequestSeq) {
+        return selectedEmployeeDetail.value;
+      }
+      selectedEmployeeDetail.value = data;
+
+      // Reconcile matching row in adminOverview.standings so background table stays in sync
+      const targetUserId = Number(data?.user?.id ?? userId);
+      if (Array.isArray(adminOverview.value.standings) && targetUserId > 0) {
+        const idx = adminOverview.value.standings.findIndex(
+          (row) => Number(row.user_id ?? row.id) === targetUserId,
+        );
+        if (idx !== -1) {
+          const existing = adminOverview.value.standings[idx];
+          adminOverview.value.standings[idx] = {
+            ...existing,
+            active_strikes_count: Number(data.active_strikes_count ?? existing.active_strikes_count ?? 0),
+            standing: data.standing || existing.standing || "clear",
+            is_penalized: Boolean(data.is_penalized),
+            current_cycle: Number(data.current_cycle ?? existing.current_cycle ?? 1),
+            total_strikes_count: Number(data.totals?.total_strikes_count ?? existing.total_strikes_count ?? 0),
+            overdue_monetary_total: Number(
+              data.totals?.overdue_monetary_total ?? existing.overdue_monetary_total ?? 0,
+            ),
+            overdue_monetary_count: Number(
+              data.totals?.overdue_monetary_count ?? existing.overdue_monetary_count ?? 0,
+            ),
+            pending_appeal: data.pending_appeal ?? null,
+          };
+        }
+      }
+
+      return data;
+    } catch (err) {
+      if (seq === detailRequestSeq) {
+        employeeDetailError.value = err?.message || "Failed to load employee penalty breakdown.";
+      }
+      throw err;
+    } finally {
+      if (seq === detailRequestSeq) {
+        isEmployeeDetailLoading.value = false;
+      }
     }
   }
 
@@ -235,6 +306,9 @@ export const usePenaltyStore = defineStore("penalty", () => {
     overdueMonetaryPenalties,
     adminOverview,
     adminStrikes,
+    selectedEmployeeDetail,
+    isEmployeeDetailLoading,
+    employeeDetailError,
     isLoading,
     isAdminLoading,
     isSubmitting,
@@ -244,6 +318,8 @@ export const usePenaltyStore = defineStore("penalty", () => {
     submitAppeal,
     fetchAdminOverview,
     fetchAdminStrikes,
+    fetchAdminEmployeeDetail,
+    clearSelectedEmployeeDetail,
     reviewAppeal,
   };
 });

@@ -335,18 +335,38 @@ class PenaltyStrikeService
             'history_strikes' => $historyStrikes->values(),
             'appeals' => $appeals->values(),
             'pending_appeal' => $pendingAppeal,
-            'overdue_monetary_penalties' => [
-                'total_amount' => (float) $monetaryRecords->sum('penalty_amount'),
-                'records' => $monetaryRecords->map(fn (PenaltyRecord $rec) => [
-                    'id' => (int) $rec->id,
-                    'cash_advance_id' => (int) $rec->cash_advance_id,
-                    'reference_no' => $rec->cashAdvance?->reference_no ?? ('CA-' . $rec->cash_advance_id),
-                    'days_overdue' => (int) $rec->days_overdue,
-                    'penalty_amount' => (float) $rec->penalty_amount,
-                    'created_at' => $rec->created_at?->toIso8601String(),
-                ])->values()->all(),
-            ],
+            'overdue_monetary_penalties' => $this->formatMonetaryRecords($monetaryRecords),
         ];
+    }
+
+    /**
+     * Format overdue monetary PenaltyRecord rows consistently across employee & admin summaries.
+     *
+     * @return array{total_amount: float, count: int, records: array<int, array<string, mixed>>}
+     */
+    private function formatMonetaryRecords(Collection $monetaryRecords): array
+    {
+        return [
+            'total_amount' => round((float) $monetaryRecords->sum('penalty_amount'), 2),
+            'count' => $monetaryRecords->count(),
+            'records' => $monetaryRecords->map(fn (PenaltyRecord $rec) => [
+                'id' => (int) $rec->id,
+                'cash_advance_id' => (int) $rec->cash_advance_id,
+                'reference_no' => $rec->cashAdvance?->reference_no ?? ('CA-' . $rec->cash_advance_id),
+                'redirect_path' => "/cash-advances?view={$rec->cash_advance_id}",
+                'days_overdue' => (int) $rec->days_overdue,
+                'penalty_amount' => round((float) $rec->penalty_amount, 2),
+                'created_at' => $rec->created_at?->toIso8601String(),
+            ])->values()->all(),
+        ];
+    }
+
+    /**
+     * Escape SQL LIKE wildcard characters so user search input matches literally.
+     */
+    private static function escapeLike(string $value): string
+    {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
     }
 
     /**
@@ -506,35 +526,49 @@ class PenaltyStrikeService
         $activeCountSql = "(SELECT COUNT(*) FROM penalty_strikes WHERE penalty_strikes.user_id = users.id AND penalty_strikes.status = 'active')";
         $waivedCountSql = "(SELECT COUNT(*) FROM penalty_strikes WHERE penalty_strikes.user_id = users.id AND penalty_strikes.status = 'waived')";
         $resetCountSql = "(SELECT COUNT(*) FROM penalty_strikes WHERE penalty_strikes.user_id = users.id AND penalty_strikes.status = 'reset')";
+        $totalStrikesCountSql = "(SELECT COUNT(*) FROM penalty_strikes WHERE penalty_strikes.user_id = users.id)";
         $pendingAppealCountSql = "(SELECT COUNT(*) FROM penalty_appeals WHERE penalty_appeals.user_id = users.id AND penalty_appeals.status = 'pending')";
+        $monetaryTotalSql = "(SELECT COALESCE(SUM(penalties.penalty_amount), 0) FROM penalties INNER JOIN cash_advances ON cash_advances.id = penalties.cash_advance_id WHERE cash_advances.user_id = users.id)";
+        $monetaryCountSql = "(SELECT COUNT(*) FROM penalties INNER JOIN cash_advances ON cash_advances.id = penalties.cash_advance_id WHERE cash_advances.user_id = users.id)";
 
         $usersQuery = User::query()
             ->selectRaw(
-                "users.id, users.auth_id, users.name, users.email, users.department, users.role, users.avatar, "
+                "users.id, users.auth_id, users.name, users.email, users.department, users.role, users.grade, users.avatar, "
                 . "{$activeCountSql} as active_strikes_count, "
                 . "{$waivedCountSql} as waived_strikes_count, "
                 . "{$resetCountSql} as reset_strikes_count, "
-                . "{$pendingAppealCountSql} as pending_appeals_count"
+                . "{$totalStrikesCountSql} as total_strikes_count, "
+                . "{$pendingAppealCountSql} as pending_appeals_count, "
+                . "{$monetaryTotalSql} as overdue_monetary_total, "
+                . "{$monetaryCountSql} as overdue_monetary_count"
             )
             ->where(function ($q) {
                 $q->whereExists(function ($sub) {
                     $sub->selectRaw('1')->from('penalty_strikes')->whereColumn('penalty_strikes.user_id', 'users.id');
                 })->orWhereExists(function ($sub) {
                     $sub->selectRaw('1')->from('penalty_appeals')->whereColumn('penalty_appeals.user_id', 'users.id');
+                })->orWhereExists(function ($sub) {
+                    $sub->selectRaw('1')
+                        ->from('penalties')
+                        ->join('cash_advances', 'cash_advances.id', '=', 'penalties.cash_advance_id')
+                        ->whereColumn('cash_advances.user_id', 'users.id');
                 });
             });
 
         $cleanSearch = trim((string) ($search ?? ''));
         if ($cleanSearch !== '') {
-            $usersQuery->where(function ($q) use ($cleanSearch) {
-                $q->where('users.name', 'like', "%{$cleanSearch}%")
-                    ->orWhere('users.email', 'like', "%{$cleanSearch}%")
-                    ->orWhere('users.department', 'like', "%{$cleanSearch}%");
+            $likeTerm = '%' . self::escapeLike($cleanSearch) . '%';
+            $usersQuery->where(function ($q) use ($likeTerm) {
+                $q->whereRaw("users.name LIKE ? ESCAPE '\\'", [$likeTerm])
+                    ->orWhereRaw("users.email LIKE ? ESCAPE '\\'", [$likeTerm])
+                    ->orWhereRaw("users.department LIKE ? ESCAPE '\\'", [$likeTerm]);
             });
         }
 
         $standingFilter = strtolower(trim($standing));
-        if ($standingFilter === 'penalized') {
+        if ($standingFilter === 'pending_appeal') {
+            $usersQuery->whereRaw("{$pendingAppealCountSql} > 0");
+        } elseif ($standingFilter === 'penalized') {
             $usersQuery->whereRaw("{$activeCountSql} >= ?", [self::STRIKE_LIMIT]);
         } elseif ($standingFilter === 'warning') {
             $usersQuery->whereRaw("{$activeCountSql} >= 1 AND {$activeCountSql} < ?", [self::STRIKE_LIMIT]);
@@ -543,6 +577,7 @@ class PenaltyStrikeService
         }
 
         $standingUsers = $usersQuery
+            ->orderByDesc('pending_appeals_count')
             ->orderByDesc('active_strikes_count')
             ->orderBy('users.name')
             ->get();
@@ -576,6 +611,7 @@ class PenaltyStrikeService
 
             return [
                 'id' => (int) $u->id,
+                'user_id' => (int) $u->id,
                 'employee_id' => $u->employee_id,
                 'name' => $u->name,
                 'email' => $u->email,
@@ -589,6 +625,9 @@ class PenaltyStrikeService
                 'is_penalized' => $activeCount >= self::STRIKE_LIMIT,
                 'waived_strikes_count' => (int) $u->getAttribute('waived_strikes_count'),
                 'reset_strikes_count' => (int) $u->getAttribute('reset_strikes_count'),
+                'total_strikes_count' => (int) $u->getAttribute('total_strikes_count'),
+                'overdue_monetary_total' => round((float) $u->getAttribute('overdue_monetary_total'), 2),
+                'overdue_monetary_count' => (int) $u->getAttribute('overdue_monetary_count'),
                 'pending_appeals_count' => (int) $u->getAttribute('pending_appeals_count'),
                 'pending_appeal' => $userAppeals->firstWhere('status', 'pending'),
                 'active_strikes' => $userStrikes->where('status', 'active')->values()->all(),
@@ -627,18 +666,113 @@ class PenaltyStrikeService
 
         $cleanSearch = trim((string) ($search ?? ''));
         if ($cleanSearch !== '') {
-            $query->where(function ($q) use ($cleanSearch) {
-                $q->where('source_reference', 'like', "%{$cleanSearch}%")
-                    ->orWhere('reason', 'like', "%{$cleanSearch}%")
-                    ->orWhere('issued_by_name', 'like', "%{$cleanSearch}%")
-                    ->orWhereHas('user', function ($uq) use ($cleanSearch) {
-                        $uq->where('name', 'like', "%{$cleanSearch}%")
-                            ->orWhere('email', 'like', "%{$cleanSearch}%");
+            $likeTerm = '%' . self::escapeLike($cleanSearch) . '%';
+            $query->where(function ($q) use ($likeTerm) {
+                $q->whereRaw("source_reference LIKE ? ESCAPE '\\'", [$likeTerm])
+                    ->orWhereRaw("reason LIKE ? ESCAPE '\\'", [$likeTerm])
+                    ->orWhereRaw("issued_by_name LIKE ? ESCAPE '\\'", [$likeTerm])
+                    ->orWhereHas('user', function ($uq) use ($likeTerm) {
+                        $uq->whereRaw("name LIKE ? ESCAPE '\\'", [$likeTerm])
+                            ->orWhereRaw("email LIKE ? ESCAPE '\\'", [$likeTerm]);
                     });
             });
         }
 
         return $query->get();
+    }
+
+    /**
+     * Build the full admin penalty breakdown for a specific employee, including deduplicated audit trail.
+     */
+    public function getAdminEmployeeDetail(int $userId): array
+    {
+        $user = User::findOrFail($userId);
+
+        $this->syncUserStrikes((int) $user->id);
+
+        $allStrikes = PenaltyStrike::where('user_id', $user->id)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $activeStrikes = $allStrikes->where('status', 'active')->values();
+        $historyStrikes = $allStrikes->whereIn('status', ['waived', 'reset'])->values();
+
+        $appeals = PenaltyAppeal::where('user_id', $user->id)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $currentCycle = self::computeCycleFromMax(
+            (int) ($allStrikes->whereIn('status', ['active', 'waived'])->max('cycle_number') ?? 1),
+            (int) ($appeals->where('status', 'approved')->max('cycle_number') ?? 0),
+            (int) ($allStrikes->where('status', 'reset')->max('cycle_number') ?? 0)
+        );
+
+        $pendingAppeal = $appeals->first(
+            fn (PenaltyAppeal $appeal) => (int) $appeal->cycle_number === $currentCycle && $appeal->status === 'pending'
+        ) ?? $appeals->firstWhere('status', 'pending');
+
+        $monetaryRecords = PenaltyRecord::with('cashAdvance:id,user_id,created_at')
+            ->whereHas('cashAdvance', fn ($q) => $q->where('user_id', $user->id))
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $userAdvanceIds = CashAdvance::where('user_id', $user->id)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $formattedMonetary = $this->formatMonetaryRecords($monetaryRecords);
+        $activeCount = $activeStrikes->count();
+        $resolvedCyclesCount = $allStrikes->where('status', 'reset')->pluck('cycle_number')->unique()->count();
+
+        $auditTrail = AuditLogService::buildUserPenaltyTrail(
+            user: $user,
+            strikes: $allStrikes,
+            appeals: $appeals,
+            monetaryRecords: $monetaryRecords,
+            userAdvanceIds: $userAdvanceIds,
+            canManage: true
+        );
+
+        return [
+            'user' => [
+                'id' => (int) $user->id,
+                'employee_id' => $user->employee_id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'department' => $user->department,
+                'role' => $user->role,
+                'grade' => $user->grade,
+                'avatar_url' => $user->avatar_url,
+            ],
+            'active_strikes_count' => $activeCount,
+            'strike_limit' => self::STRIKE_LIMIT,
+            'standing' => self::resolveStanding($activeCount),
+            'is_penalized' => $activeCount >= self::STRIKE_LIMIT,
+            'current_cycle' => $currentCycle,
+            'totals' => [
+                'active_strikes_count' => $activeCount,
+                'waived_strikes_count' => $allStrikes->where('status', 'waived')->count(),
+                'reset_strikes_count' => $allStrikes->where('status', 'reset')->count(),
+                'total_strikes_count' => $allStrikes->count(),
+                'resolved_cycles_count' => $resolvedCyclesCount,
+                'total_appeals_count' => $appeals->count(),
+                'approved_appeals_count' => $appeals->where('status', 'approved')->count(),
+                'rejected_appeals_count' => $appeals->where('status', 'rejected')->count(),
+                'overdue_monetary_total' => $formattedMonetary['total_amount'],
+                'overdue_monetary_count' => $formattedMonetary['count'],
+            ],
+            'active_strikes' => $activeStrikes->all(),
+            'history_strikes' => $historyStrikes->all(),
+            'all_strikes' => $allStrikes->values()->all(),
+            'appeals' => $appeals->values()->all(),
+            'pending_appeal' => $pendingAppeal,
+            'overdue_monetary_penalties' => $formattedMonetary,
+            'audit_trail' => $auditTrail,
+        ];
     }
 
     /**

@@ -63,8 +63,13 @@ class PenaltyController extends Controller
             return $forbidden;
         }
 
-        $standing = (string) $request->query('standing', 'all');
-        $search = $request->query('search');
+        $validated = $request->validate([
+            'standing' => 'nullable|in:all,pending_appeal,penalized,warning,clear',
+            'search' => 'nullable|string|max:100',
+        ]);
+
+        $standing = (string) ($validated['standing'] ?? 'all');
+        $search = $validated['search'] ?? null;
 
         return response()->json([
             'data' => $this->strikeService->getAdminOverview($search, $standing),
@@ -77,14 +82,31 @@ class PenaltyController extends Controller
             return $forbidden;
         }
 
+        $validated = $request->validate([
+            'status' => 'nullable|in:all,active,waived,reset',
+            'module' => 'nullable|in:all,cash_advance,liquidation,reimbursement',
+            'search' => 'nullable|string|max:100',
+        ]);
+
         $strikes = $this->strikeService->getAdminStrikes(
-            $request->query('status'),
-            $request->query('module'),
-            $request->query('search')
+            $validated['status'] ?? null,
+            $validated['module'] ?? null,
+            $validated['search'] ?? null
         );
 
         return response()->json([
             'data' => $strikes,
+        ]);
+    }
+
+    public function adminUserDetail(Request $request, int $userId): JsonResponse
+    {
+        if ($forbidden = $this->authorizeAdmin($request->user())) {
+            return $forbidden;
+        }
+
+        return response()->json([
+            'data' => $this->strikeService->getAdminEmployeeDetail($userId),
         ]);
     }
 
