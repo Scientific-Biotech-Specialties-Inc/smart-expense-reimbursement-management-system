@@ -105,6 +105,25 @@ export const useLiquidationStore = defineStore('liquidation', () => {
     }
   }
 
+  function formatReceiptsPayload(receipts = []) {
+    return receipts.map((r) => ({
+      id: r.ocrData?.id || r.id, // backend DB ID
+      vendor_name: r.merchantName || r.ocrData?.vendor,
+      transaction_date: r.date || r.ocrData?.date || r.transactionDate,
+      total_amount: r.amount || r.ocrData?.amount,
+      vat_amount: r.tax || r.ocrData?.vat || r.vat,
+      tin: r.tin || r.ocrData?.tin || r.tinNumber,
+      invoice_number: r.invoiceNumber || r.ocrData?.invoiceNumber,
+      expense_category_id: r.categoryId ?? r.ocrData?.expense_category_id ?? null,
+      event_type: r.eventType || r.event_type || r.ocrData?.event_type || null,
+      location: r.location || r.ocrData?.location || null,
+      currency: r.currency || 'PHP',
+      vat_classification: r.vatClassification || 'vat',
+      notes: r.notes || r.ocrData?.notes || null,
+      items: Array.isArray(r.items) ? r.items : [],
+    }));
+  }
+
   /**
    * Submit settlement to backend
    */
@@ -124,22 +143,7 @@ export const useLiquidationStore = defineStore('liquidation', () => {
         formData.append('report_template_data', JSON.stringify(payload.reportTemplateData));
       }
 
-      const formattedReceipts = payload.receipts.map(r => ({
-        id: r.ocrData?.id || r.id, // backend DB ID
-        vendor_name: r.merchantName || r.ocrData?.vendor,
-        transaction_date: r.date || r.ocrData?.date || r.transactionDate,
-        total_amount: r.amount || r.ocrData?.amount,
-        vat_amount: r.tax || r.ocrData?.vat || r.vat,
-        tin: r.tin || r.ocrData?.tin || r.tinNumber,
-        invoice_number: r.invoiceNumber || r.ocrData?.invoiceNumber,
-        expense_category_id: r.categoryId ?? r.ocrData?.expense_category_id ?? null,
-        location: r.location || r.ocrData?.location || null,
-        currency: r.currency || 'PHP',
-        vat_classification: r.vatClassification || 'vat',
-        notes: r.notes || r.ocrData?.notes || null,
-        items: Array.isArray(r.items) ? r.items : [],
-      }));
-      formData.append('receipts', JSON.stringify(formattedReceipts));
+      formData.append('receipts', JSON.stringify(formatReceiptsPayload(payload.receipts)));
 
       const response = await apiFetch('/api/serms/liquidations', {
         method: 'POST',
@@ -236,22 +240,7 @@ export const useLiquidationStore = defineStore('liquidation', () => {
         formData.append('report_template_data', JSON.stringify(payload.reportTemplateData));
       }
 
-      const formattedReceipts = payload.receipts.map(r => ({
-        id: r.ocrData?.id || r.id, // backend DB ID
-        vendor_name: r.merchantName || r.ocrData?.vendor,
-        transaction_date: r.date || r.ocrData?.date || r.transactionDate,
-        total_amount: r.amount || r.ocrData?.amount,
-        vat_amount: r.tax || r.ocrData?.vat || r.vat,
-        tin: r.tin || r.ocrData?.tin || r.tinNumber,
-        invoice_number: r.invoiceNumber || r.ocrData?.invoiceNumber,
-        expense_category_id: r.categoryId ?? r.ocrData?.expense_category_id ?? null,
-        location: r.location || r.ocrData?.location || null,
-        currency: r.currency || 'PHP',
-        vat_classification: r.vatClassification || 'vat',
-        notes: r.notes || r.ocrData?.notes || null,
-        items: Array.isArray(r.items) ? r.items : [],
-      }));
-      formData.append('receipts', JSON.stringify(formattedReceipts));
+      formData.append('receipts', JSON.stringify(formatReceiptsPayload(payload.receipts)));
 
       // Laravel file upload via PUT requires POST with _method override
       formData.append('_method', 'PUT');

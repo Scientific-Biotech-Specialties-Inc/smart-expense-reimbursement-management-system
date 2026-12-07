@@ -246,6 +246,9 @@ const hasIncompleteReceiptFields = computed(() => {
     if (receipt.ocrStatus && receipt.ocrStatus !== "done") return true;
     const ocrData = receipt.ocrData || {};
     const amount = Number(ocrData.amount);
+    const eventType = String(
+      receipt.eventType || receipt.event_type || ocrData.event_type || "",
+    ).trim();
 
     return (
       !String(ocrData.vendor || "").trim() ||
@@ -253,6 +256,7 @@ const hasIncompleteReceiptFields = computed(() => {
       !String(ocrData.tin || "").trim() ||
       !String(ocrData.invoiceNumber || "").trim() ||
       !receipt.categoryId ||
+      !eventType ||
       !Number.isFinite(amount) ||
       amount <= 0
     );
@@ -1111,6 +1115,16 @@ function canProceedWithLiquidationSubmission() {
       title: "Acknowledgement Required",
       message:
         "Please acknowledge the cash advance (sign) before submitting a liquidation. Preview only until Phase 2.",
+      type: "danger",
+    });
+    return false;
+  }
+
+  if (hasIncompleteReceiptFields.value) {
+    addToast({
+      title: "Incomplete Receipt Details",
+      message:
+        "Please complete all required receipt fields (including Type of Event) before submitting.",
       type: "danger",
     });
     return false;

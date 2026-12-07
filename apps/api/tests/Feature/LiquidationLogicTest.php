@@ -89,6 +89,7 @@ class LiquidationLogicTest extends TestCase
                     'vat_amount' => 600.00,
                     'tin' => '123-456-789-000',
                     'invoice_number' => 'INV-9999',
+                    'event_type' => 'Client Meeting',
                 ]
             ],
             'total_expense_amount' => 5000.00,
@@ -144,6 +145,7 @@ class LiquidationLogicTest extends TestCase
                     'vendor_name' => 'Edited Vendor',
                     'transaction_date' => '2026-06-12',
                     'total_amount' => 3000.00,
+                    'event_type' => 'Client Meeting',
                 ]
             ],
             'total_expense_amount' => 3000.00,
@@ -363,6 +365,7 @@ class LiquidationLogicTest extends TestCase
                     'vendor_name' => 'Second Round Vendor',
                     'transaction_date' => '2026-06-14',
                     'total_amount' => 2000.00,
+                    'event_type' => 'Client Meeting',
                 ]
             ],
             'total_expense_amount' => 2000.00,
@@ -643,6 +646,7 @@ class LiquidationLogicTest extends TestCase
                     'vat_amount' => 535.71,
                     'tin' => '123-456-789-000',
                     'invoice_number' => 'INV-NOTES-1',
+                    'event_type' => 'Client Meeting',
                     'notes' => 'Client meeting refreshments in Cebu',
                 ],
             ],
@@ -653,7 +657,51 @@ class LiquidationLogicTest extends TestCase
 
         $this->assertDatabaseHas('receipts', [
             'id' => $receipt->id,
+            'event_type' => 'Client Meeting',
             'notes' => 'Client meeting refreshments in Cebu',
         ]);
+    }
+
+    public function test_submit_liquidation_requires_event_type_on_every_receipt(): void
+    {
+        $receipt = Receipt::create([
+            'uploaded_by' => $this->employee->id,
+            'file_path' => 'receipts/test_missing_event_type.png',
+            'file_hash' => str_repeat('e', 64),
+            'file_type' => 'png',
+            'file_size_bytes' => 512,
+            'vendor_name' => 'Bake Shop',
+            'total_amount' => 5000.00,
+            'event_type' => null,
+        ]);
+
+        $token = $this->generateMockToken([
+            'email' => $this->employee->email,
+            'role' => $this->employee->role,
+            'first_name' => 'John',
+            'last_name' => 'Employee',
+        ]);
+
+        $response = $this->withHeaders([
+            'Authorization' => 'Bearer ' . $token,
+        ])->postJson('/api/liquidations', [
+            'cash_advance_id' => $this->cashAdvance->id,
+            'receipts' => [
+                [
+                    'id' => $receipt->id,
+                    'vendor_name' => 'Bake Shop',
+                    'transaction_date' => '2026-06-12',
+                    'total_amount' => 5000.00,
+                    'tin' => '123-456-789-000',
+                    'invoice_number' => 'INV-NO-EVENT-1',
+                    'event_type' => '',
+                ],
+            ],
+            'total_expense_amount' => 5000.00,
+        ]);
+
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors(['receipts']);
+        $this->assertDatabaseCount('liquidations', 0);
     }
 }
