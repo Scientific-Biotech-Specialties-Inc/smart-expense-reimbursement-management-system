@@ -627,40 +627,27 @@ describe("LiquidationReviewModal Header Chipsets", () => {
 
     const pendingWrapper = mountModal("under-review");
     expect(pendingWrapper.find("select").exists()).toBe(false);
+    expect(pendingWrapper.findComponent(ActionDropdownMenu).exists()).toBe(false);
 
-    const actionsMenu = pendingWrapper.findComponent(ActionDropdownMenu);
-    expect(actionsMenu.exists()).toBe(true);
-    expect(actionsMenu.props("label")).toBe("Actions");
-    expect(actionsMenu.props("side")).toBe("top");
-    expect(actionsMenu.props("align")).toBe("end");
-    expect(actionsMenu.props("disabled")).toBe(false);
+    const requestRevisionBtn = pendingWrapper.find('[data-testid="request-revision-btn"]');
+    expect(requestRevisionBtn.exists()).toBe(true);
+    expect(requestRevisionBtn.text()).toContain("Request Revision");
+    expect(pendingWrapper.find('[data-testid="revert-liquidation-btn"]').exists()).toBe(false);
 
-    const pendingVisible = actionsMenu.props("actions").filter((a) => a.visible !== false);
-    expect(pendingVisible.map((a) => a.label)).toEqual(["Request Revision", "Reject"]);
-    expect(pendingVisible.find((a) => a.label === "Reject").variant).toBe("danger");
-
-    pendingVisible.find((a) => a.label === "Request Revision").handler();
+    await requestRevisionBtn.trigger("click");
     expect(pendingWrapper.emitted("reject")?.[0]).toEqual(["revise"]);
 
-    pendingVisible.find((a) => a.label === "Reject").handler();
-    expect(pendingWrapper.emitted("reject")?.[1]).toEqual(["reject"]);
-
     const reviseWrapper = mountModal("revise");
-    const reviseVisible = reviseWrapper
-      .findComponent(ActionDropdownMenu)
-      .props("actions")
-      .filter((a) => a.visible !== false);
-    expect(reviseVisible.map((a) => a.label)).toEqual([
-      "Request Revision",
-      "Reject",
-      "Revert to Pending",
-    ]);
+    expect(reviseWrapper.find('[data-testid="request-revision-btn"]').exists()).toBe(true);
+    const revertBtn = reviseWrapper.find('[data-testid="revert-liquidation-btn"]');
+    expect(revertBtn.exists()).toBe(true);
 
-    reviseVisible.find((a) => a.label === "Revert to Pending").handler();
+    await revertBtn.trigger("click");
     expect(reviseWrapper.emitted("revert")).toHaveLength(1);
 
     const ownWrapper = mountModal("under-review", true);
-    expect(ownWrapper.findComponent(ActionDropdownMenu).props("disabled")).toBe(true);
-    expect(ownWrapper.find('button[title="Actions"]').attributes("disabled")).toBeDefined();
+    expect(
+      ownWrapper.find('[data-testid="request-revision-btn"]').attributes("disabled"),
+    ).toBeDefined();
   });
 });

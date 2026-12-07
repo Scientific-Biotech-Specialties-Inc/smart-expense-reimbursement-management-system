@@ -7,6 +7,8 @@ use App\Modules\Users\Models\User;
 use App\Modules\CashAdvances\Models\CashAdvance;
 use App\Modules\Liquidations\Models\Liquidation;
 use App\Modules\Reimbursements\Models\Receipt;
+use App\Modules\Reimbursements\Models\Reimbursement;
+use App\Modules\Ai\Contracts\AsyncOcrEngineInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Http;
@@ -253,7 +255,7 @@ class LiquidationLogicTest extends TestCase
         $response = $this->withHeaders([
             'Authorization' => 'Bearer ' . $token,
         ])->postJson("/api/liquidations/{$liquidation->id}/audit", [
-            'status' => 'rejected',
+            'status' => 'revise',
             'password' => 'supersecret',
             // admin_note missing
         ]);
@@ -265,28 +267,42 @@ class LiquidationLogicTest extends TestCase
         $response = $this->withHeaders([
             'Authorization' => 'Bearer ' . $token,
         ])->postJson("/api/liquidations/{$liquidation->id}/audit", [
-            'status' => 'rejected',
+            'status' => 'revise',
             'password' => 'supersecret',
-            'admin_note' => 'no', // < 5 chars
+            'admin_note' => 'no', // < 10 chars
         ]);
 
         $response->assertStatus(422);
+        $response->assertJsonValidationErrors(['admin_note']);
+
+        // Rejected status is no longer accepted on liquidation audit
+        $rejectedResp = $this->withHeaders([
+            'Authorization' => 'Bearer ' . $token,
+        ])->postJson("/api/liquidations/{$liquidation->id}/audit", [
+            'status' => 'rejected',
+            'password' => 'supersecret',
+            'admin_note' => 'Attempting to reject liquidation directly.',
+        ]);
+
+        $rejectedResp->assertStatus(422);
+        $rejectedResp->assertJsonValidationErrors(['status']);
     }
 
-    public function test_audit_liquidation_approval_on_shortfall_sets_advance_to_incomplete(): void
+    public function test_audit_liquidation_approval_sets_advance_to_liquidated(): void
     {
         Http::fake([
             '*/api/verify-password' => Http::response(['valid' => true], 200),
         ]);
 
-        // Advance: PHP 5,000 | Submitted: PHP 3,000 → shortfall of PHP 2,000
+        $this->cashAdvance->update(['status' => 'under-review']);
+
         $liquidation = Liquidation::create([
             'cash_advance_id' => $this->cashAdvance->id,
             'user_id' => $this->employee->id,
             'status' => 'pending',
             'reimbursement_ids' => [99],
-            'total_expense_amount' => 3000.00,
-            'outstanding_balance' => 5000.00,            'shortfall_explanation' => 'Unused funds returned to petty cash.',
+            'total_expense_amount' => 5000.00,
+            'outstanding_balance' => 5000.00,
         ]);
 
         $token = $this->generateMockToken([
@@ -306,9 +322,9 @@ class LiquidationLogicTest extends TestCase
 
         $response->assertStatus(200);
 
-        // Shortfall → advance must be incomplete, not liquidated
         $this->cashAdvance->refresh();
-        $this->assertEquals('incomplete', $this->cashAdvance->status);
+        $this->assertEquals('liquidated', $this->cashAdvance->status);
+        $this->assertEquals(0.0, (float) $this->cashAdvance->outstanding_balance);
     }
 
     public function test_resubmission_is_allowed_on_incomplete_advance(): void
@@ -367,23 +383,25 @@ class LiquidationLogicTest extends TestCase
         ]);
     }
 
-    public function test_audit_rejection_on_incomplete_advance_returns_to_incomplete(): void
+    public function test_audit_revise_and_reject_revert_advance_to_signed_or_overdue(): void
     {
         Http::fake([
             '*/api/verify-password' => Http::response(['valid' => true], 200),
         ]);
 
-        // Advance is already incomplete (partial liquidation from a previous round)
-        $this->cashAdvance->update(['status' => 'incomplete']);
+        $this->cashAdvance->update([
+            'status' => 'under-review',
+            'expected_liquidation_date' => Carbon::now()->addDays(5),
+        ]);
 
         $liquidation = Liquidation::create([
             'cash_advance_id' => $this->cashAdvance->id,
             'user_id' => $this->employee->id,
             'status' => 'pending',
-            'reimbursement_ids' => [99],
-            'total_expense_amount' => 1000.00,
-            'outstanding_balance' => 2000.00, // Simulating a second partial liquidation
-            'shortfall_explanation' => 'Still cannot cover full amount.',
+            'revision_count' => 0,
+            'reimbursement_ids' => [],
+            'total_expense_amount' => 5000.00,
+            'outstanding_balance' => 5000.00,
         ]);
 
         $token = $this->generateMockToken([
@@ -394,19 +412,129 @@ class LiquidationLogicTest extends TestCase
             'department' => 'accounting',
         ]);
 
-        $response = $this->withHeaders([
+        // Strike 1 -> liquidation becomes 'revise', advance reverts to 'signed'
+        $reviseResp = $this->withHeaders([
             'Authorization' => 'Bearer ' . $token,
         ])->postJson("/api/liquidations/{$liquidation->id}/audit", [
-            'status' => 'rejected',
+            'status' => 'revise',
+            'password' => 'supersecret',
+            'admin_note' => 'Please clarify the meal receipt date.',
+        ]);
+
+        $reviseResp->assertStatus(200);
+        $liquidation->refresh();
+        $this->cashAdvance->refresh();
+        $this->assertEquals('revise', $liquidation->status);
+        $this->assertEquals('signed', $this->cashAdvance->status);
+
+        // Past-due advance + 3rd+ revision still stays 'revise' (no terminal rejection) and reverts advance to 'overdue'
+        $this->cashAdvance->update([
+            'status' => 'under-review',
+            'expected_liquidation_date' => Carbon::now()->subDays(3),
+        ]);
+        $liquidation->update(['status' => 'pending', 'revision_count' => 2]);
+
+        $thirdReviseResp = $this->withHeaders([
+            'Authorization' => 'Bearer ' . $token,
+        ])->postJson("/api/liquidations/{$liquidation->id}/audit", [
+            'status' => 'revise',
             'password' => 'supersecret',
             'admin_note' => 'Receipts are not valid for the claimed amounts.',
         ]);
 
+        $thirdReviseResp->assertStatus(200);
+        $liquidation->refresh();
+        $this->cashAdvance->refresh();
+        $this->assertEquals('revise', $liquidation->status);
+        $this->assertEquals(3, (int) $liquidation->revision_count);
+        $this->assertEquals('overdue', $this->cashAdvance->status);
+    }
+
+    public function test_destroy_pending_liquidation_hard_deletes_unreferenced_receipts_and_reverts_advance(): void
+    {
+        Http::fake([
+            '*/api/verify-password' => Http::response(['valid' => true], 200),
+        ]);
+
+        Storage::disk('supabase')->put('receipts/liq_only.jpg', 'receipt-bytes');
+        Storage::disk('supabase')->put('receipts/shared.jpg', 'shared-bytes');
+        Storage::disk('supabase')->put('report_letters/report.pdf', 'report-bytes');
+
+        $exclusiveReceipt = Receipt::create([
+            'uploaded_by' => $this->employee->id,
+            'file_path' => 'receipts/liq_only.jpg',
+            'file_hash' => str_repeat('a', 64),
+            'file_type' => 'jpg',
+            'file_size_bytes' => 256,
+            'vendor_name' => 'Exclusive Vendor',
+            'total_amount' => 3000.00,
+        ]);
+
+        $sharedReceipt = Receipt::create([
+            'uploaded_by' => $this->employee->id,
+            'file_path' => 'receipts/shared.jpg',
+            'file_hash' => str_repeat('b', 64),
+            'file_type' => 'jpg',
+            'file_size_bytes' => 256,
+            'vendor_name' => 'Shared Vendor',
+            'total_amount' => 2000.00,
+        ]);
+
+        Reimbursement::create([
+            'user_id' => $this->employee->id,
+            'receipt_id' => $sharedReceipt->id,
+            'description' => 'Shared reimbursement receipt',
+            'status' => 'pending',
+            'amount' => 2000.00,
+            'date' => Carbon::now()->toDateString(),
+        ]);
+
+        $this->cashAdvance->update([
+            'status' => 'under-review',
+            'expected_liquidation_date' => Carbon::now()->addDays(5),
+        ]);
+
+        $liquidation = Liquidation::create([
+            'cash_advance_id' => $this->cashAdvance->id,
+            'user_id' => $this->employee->id,
+            'status' => 'pending',
+            'reimbursement_ids' => [$exclusiveReceipt->id, $sharedReceipt->id],
+            'total_expense_amount' => 5000.00,
+            'outstanding_balance' => 5000.00,
+            'report_file_path' => 'report_letters/report.pdf',
+        ]);
+
+        $ocrEngineMock = $this->createMock(AsyncOcrEngineInterface::class);
+        $ocrEngineMock->expects($this->once())
+            ->method('deleteReceiptEmbedding')
+            ->with($exclusiveReceipt->id);
+        $this->app->instance(AsyncOcrEngineInterface::class, $ocrEngineMock);
+
+        $token = $this->generateMockToken([
+            'email' => $this->employee->email,
+            'role' => $this->employee->role,
+            'first_name' => 'John',
+            'last_name' => 'Employee',
+        ]);
+
+        $response = $this->withHeaders([
+            'Authorization' => 'Bearer ' . $token,
+        ])->deleteJson("/api/liquidations/{$liquidation->id}", [
+            'password' => 'supersecret',
+        ]);
+
         $response->assertStatus(200);
 
-        // Rejected on incomplete → must stay incomplete, not revert to signed/disbursed
+        $this->assertDatabaseMissing('liquidations', ['id' => $liquidation->id]);
+        $this->assertDatabaseMissing('receipts', ['id' => $exclusiveReceipt->id]);
+        $this->assertDatabaseHas('receipts', ['id' => $sharedReceipt->id]);
+
+        Storage::disk('supabase')->assertMissing('report_letters/report.pdf');
+        Storage::disk('supabase')->assertMissing('receipts/liq_only.jpg');
+        Storage::disk('supabase')->assertExists('receipts/shared.jpg');
+
         $this->cashAdvance->refresh();
-        $this->assertEquals('incomplete', $this->cashAdvance->status);
+        $this->assertEquals('signed', $this->cashAdvance->status);
     }
 
     public function test_submit_liquidation_blocks_rejected_receipts(): void

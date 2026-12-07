@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from "vue";
-import { X, ShieldCheck, Eye, FileText, Download, Pencil, RotateCcw, XCircle } from "lucide-vue-next";
+import { X, ShieldCheck, Eye, FileText, Download, Pencil, RotateCcw } from "lucide-vue-next";
 import { formatPeso, formatDate } from "@/utils/formatters";
 import {
   isLiquidationOverdue,
@@ -8,7 +8,6 @@ import {
 } from "@/utils/liquidationPenalties";
 import { downloadSbsiReportPdf } from "@/utils/sbsiPdfGenerator";
 import BaseButton from "@/components/base/BaseButton.vue";
-import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
 import BaseModalTabs from "@/components/base/BaseModalTabs.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
 import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
@@ -261,28 +260,6 @@ const isCaseOverdue = computed(() =>
 function handleRoadmapNavigate(payload) {
   emit("navigate", payload);
 }
-
-const adminFooterActions = computed(() => [
-  {
-    label: "Request Revision",
-    icon: Pencil,
-    visible: true,
-    handler: () => emit("reject", "revise"),
-  },
-  {
-    label: "Reject",
-    icon: XCircle,
-    visible: true,
-    variant: "danger",
-    handler: () => emit("reject", "reject"),
-  },
-  {
-    label: "Revert to Pending",
-    icon: RotateCcw,
-    visible: rawLiquidationStatus.value === "revise",
-    handler: () => emit("revert"),
-  },
-]);
 </script>
 
 <template>
@@ -615,24 +592,39 @@ const adminFooterActions = computed(() => [
               You cannot process your own liquidation settlement.
             </p>
             <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
-              <div class="w-full sm:w-auto">
-                <ActionDropdownMenu
-                  label="Actions"
-                  side="top"
-                  align="end"
-                  :disabled="isReviewingOwnLiquidation"
-                  :actions="adminFooterActions"
-                />
-              </div>
-              <button
-                class="w-full sm:w-auto py-2.5 px-5 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors shadow-sm flex items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60"
+              <BaseButton
+                v-if="rawLiquidationStatus === 'revise'"
+                data-testid="revert-liquidation-btn"
+                variant="secondary"
                 type="button"
+                class="w-full sm:w-auto"
+                :disabled="isReviewingOwnLiquidation"
+                @click="$emit('revert')"
+              >
+                <RotateCcw class="w-4 h-4" />
+                <span>Revert to Pending</span>
+              </BaseButton>
+              <BaseButton
+                data-testid="request-revision-btn"
+                variant="secondary"
+                type="button"
+                class="w-full sm:w-auto"
+                :disabled="isReviewingOwnLiquidation"
+                @click="$emit('reject', 'revise')"
+              >
+                <Pencil class="w-4 h-4" />
+                <span>Request Revision</span>
+              </BaseButton>
+              <BaseButton
+                variant="primary"
+                type="button"
+                class="w-full sm:w-auto"
                 :disabled="isReviewingOwnLiquidation"
                 @click="$emit('approve')"
               >
                 <ShieldCheck class="w-4 h-4" />
-                Approve
-              </button>
+                <span>Approve</span>
+              </BaseButton>
             </div>
           </div>
           <div

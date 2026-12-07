@@ -182,11 +182,10 @@ const statusFilters = [
   "All",
   "Pending",
   "Under Review",
+  "Revise",
   "Approved",
   "Liquidated",
-  "Incomplete",
   "Overpayment",
-  "Rejected",
   "Overdue",
 ];
 const employeeStatusFilters = [
@@ -194,10 +193,8 @@ const employeeStatusFilters = [
   "Under Review",
   "Revise",
   "Signed",
-  "Incomplete",
   "Overpayment",
   "Liquidated",
-  "Rejected",
   "Overdue",
 ];
 const employeeLiquidationColumns = [
@@ -318,7 +315,6 @@ const NON_NEW_LIQUIDATION_STATUSES = new Set([
   "pending",
   "under-review",
   "revise",
-  "rejected",
   "approved",
   "liquidated",
 ]);
@@ -492,9 +488,9 @@ const mapBackendStatusToDisplayStatus = (backendStatus, row, acceptedTotal) => {
   if (backendStatus === "pending") return "Pending";
   if (backendStatus === "under-review" || backendStatus === "under review")
     return "Under Review";
+  if (backendStatus === "revise") return "Revise";
   if (backendStatus === "approved") return "Approved";
   if (backendStatus === "liquidated") return "Liquidated";
-  if (backendStatus === "rejected") return "Rejected";
   if (backendStatus === "incomplete") return "Incomplete";
   return calculateLiquidationStatus(row, acceptedTotal);
 };
@@ -792,7 +788,9 @@ const isReviewingOwnLiquidation = computed(() => {
 
 const liquidationKpis = computed(() => {
   const rows = liquidationRows.value;
-  const incomplete = rows.filter((item) => item.status === "Incomplete").length;
+  const pendingReview = rows.filter((item) =>
+    ["Pending", "Under Review", "Revise"].includes(item.status),
+  ).length;
   const liquidated = rows.filter((item) => item.status === "Liquidated").length;
   const outstanding = rows.reduce(
     (sum, item) => sum + numberOrZero(item.outstandingBalance),
@@ -810,9 +808,9 @@ const liquidationKpis = computed(() => {
       accent: "bg-accent",
     },
     {
-      label: "Incomplete",
-      value: incomplete,
-      sub: "Pending clearance",
+      label: "Pending Review",
+      value: pendingReview,
+      sub: "Awaiting clearance",
       icon: AlertTriangle,
       iconBg: "bg-amber-500/10",
       iconColor: "text-amber-500",
@@ -898,14 +896,11 @@ const employeeLiquidationKpis = computed(() => {
 });
 
 function employeeAdvanceStatus(advance) {
-  const linkedLiquidation = liqStore.settlements.find(
-    (settlement) => settlement.cash_advance_id === advance.id,
-  );
+  const linkedLiquidation = findLiquidationForAdvance(advance);
   const linkedLiquidationStatus = String(
     linkedLiquidation?.status || "",
   ).toLowerCase();
 
-  if (linkedLiquidationStatus === "rejected") return "Rejected";
   if (linkedLiquidationStatus === "revise") return "Revise";
   if (
     linkedLiquidationStatus === "pending" ||
@@ -1048,13 +1043,13 @@ function handleNewLiquidation() {
 
 function findLiquidationForAdvance(advance) {
   if (!advance) return null;
-  return (
-    liqStore.settlements.find(
-      (settlement) =>
-        String(settlement.cash_advance_id ?? settlement.cashAdvanceId) ===
-        String(advance.id),
-    ) || null
+  const matches = liqStore.settlements.filter(
+    (settlement) =>
+      String(settlement.cash_advance_id ?? settlement.cashAdvanceId) ===
+      String(advance.id),
   );
+  if (matches.length <= 1) return matches[0] || null;
+  return [...matches].sort((a, b) => Number(b.id || 0) - Number(a.id || 0))[0];
 }
 
 function employeeAdvanceActions(row) {
@@ -2256,7 +2251,7 @@ onMounted(async () => {
     <DeleteConfirmModal
       v-model="isDeleteLiqModalOpen"
       title="Delete Liquidation Settlement"
-      message="Are you sure you want to delete this pending liquidation request? This will revert the parent cash advance status back to incomplete. This action cannot be undone."
+      message="Are you sure you want to delete this pending liquidation request? This will permanently delete the liquidation and its attached receipts, and revert the parent cash advance back to its active status. This action cannot be undone."
       @confirm="confirmDeleteLiquidation"
     />
   </div>

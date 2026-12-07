@@ -11,6 +11,9 @@ use App\Modules\CashAdvances\Jobs\UpdatePrsCashAdvanceStatusJob;
 use App\Modules\CashAdvances\Models\CashAdvance;
 use App\Modules\CashAdvances\Models\CashAdvanceStatusHistory;
 use App\Modules\Reimbursements\Models\Receipt;
+use App\Modules\Reimbursements\Models\Reimbursement;
+use App\Modules\Reimbursements\Services\ReceiptService;
+use Carbon\Carbon;
 use App\Modules\Shared\Services\CashAdvanceEnrichmentService;
 use App\Modules\Shared\Services\CurrencyConversionService;
 use App\Modules\Shared\Services\PasswordVerificationService;
@@ -59,6 +62,74 @@ class LiquidationController extends Controller
     private function enrichCashAdvanceForRoadmap(?CashAdvance $advance): ?CashAdvance
     {
         return $advance ? $this->enrichmentService->enrich($advance, false) : null;
+    }
+
+    private function resolveReconcilableAdvanceStatus(CashAdvance $advance): string
+    {
+        $isPastDue = $advance->expected_liquidation_date
+            && Carbon::parse($advance->expected_liquidation_date)->startOfDay()->lt(Carbon::now()->startOfDay());
+
+        return ($isPastDue || $advance->penalties()->exists()) ? 'overdue' : 'signed';
+    }
+
+    /**
+     * Hard-delete receipts attached to a deleted liquidation unless referenced elsewhere.
+     *
+     * @return int[]
+     */
+    private function deleteUnreferencedLiquidationReceipts(Liquidation $liquidation): array
+    {
+        $rawIds = is_array($liquidation->reimbursement_ids) ? $liquidation->reimbursement_ids : [];
+        $receiptIds = array_values(array_unique(array_filter(array_map('intval', $rawIds), fn (int $id) => $id > 0)));
+
+        if (empty($receiptIds)) {
+            return [];
+        }
+
+        $referencedByReimbursement = Reimbursement::whereIn('receipt_id', $receiptIds)
+            ->pluck('receipt_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $referencedByPivot = DB::table('reimbursement_receipts')
+            ->whereIn('receipt_id', $receiptIds)
+            ->pluck('receipt_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $referencedByOtherLiquidations = [];
+        $otherLiquidations = Liquidation::where('id', '!=', $liquidation->id)
+            ->get(['id', 'reimbursement_ids']);
+        foreach ($otherLiquidations as $other) {
+            $otherIds = is_array($other->reimbursement_ids) ? array_map('intval', $other->reimbursement_ids) : [];
+            foreach (array_intersect($receiptIds, $otherIds) as $sharedId) {
+                $referencedByOtherLiquidations[] = (int) $sharedId;
+            }
+        }
+
+        $protectedIds = array_unique(array_merge(
+            $referencedByReimbursement,
+            $referencedByPivot,
+            $referencedByOtherLiquidations
+        ));
+        $deletableIds = array_values(array_diff($receiptIds, $protectedIds));
+
+        if (empty($deletableIds)) {
+            return [];
+        }
+
+        $receiptService = app(ReceiptService::class);
+        $receipts = Receipt::withTrashed()->whereIn('id', $deletableIds)->get();
+        $deletedIds = [];
+
+        foreach ($receipts as $receipt) {
+            $receiptService->purgeReceiptArtifacts($receipt);
+            $receipt->items()->delete();
+            $receipt->forceDelete();
+            $deletedIds[] = (int) $receipt->id;
+        }
+
+        return $deletedIds;
     }
 
     private function assertExpenseMeetsBalance(float $expenseAmount, float $outstandingBalance): void
@@ -536,12 +607,13 @@ class LiquidationController extends Controller
             }
 
             // Change advance status to under-review while admin audits
+            $previousAdvanceStatus = $advance->status;
             $advance->update(['status' => 'under-review']);
 
             // Create status history log for cash advance
             \App\Modules\CashAdvances\Models\CashAdvanceStatusHistory::create([
                 'cash_advance_id' => $advance->id,
-                'from_status' => $advance->status,
+                'from_status' => $previousAdvanceStatus,
                 'to_status' => 'under-review',
                 'changed_by' => $user->id,
             ]);
@@ -639,12 +711,12 @@ class LiquidationController extends Controller
         }
 
         $validated = $request->validate([
-            'status' => 'required|in:approved,revise,rejected',
+            'status' => 'required|in:approved,revise',
             'password' => 'required_without_all:encryptedKey,iv,ciphertext|nullable|string',
             'encryptedKey' => 'nullable|string',
             'iv' => 'nullable|string',
             'ciphertext' => 'nullable|string',
-            'admin_note' => 'nullable|string|min:10|required_if:status,revise|required_if:status,rejected',
+            'admin_note' => 'nullable|string|min:10|required_if:status,revise',
         ]);
 
         return DB::transaction(function () use ($user, $id, $validated, $request) {
@@ -665,14 +737,12 @@ class LiquidationController extends Controller
             }
 
             $beforeState = $liquidation->toArray();
+            $previousAdvanceStatus = $advance->status;
 
             if ($validated['status'] === 'approved') {
                 $currentBalance  = (float) ($advance->outstanding_balance ?? $advance->amount);
                 $approvedExpense = (float) $liquidation->total_expense_amount;
                 $newBalance      = max($currentBalance - $approvedExpense, 0);
-                
-                $variance = (float) $liquidation->outstanding_balance - $approvedExpense;
-                $newAdvanceStatus = ($variance > 0) ? 'incomplete' : 'liquidated';
 
                 $liquidation->update([
                     'status'              => 'liquidated',
@@ -688,44 +758,38 @@ class LiquidationController extends Controller
                 }
 
                 $advance->update([
-                    'status'              => $newAdvanceStatus,
+                    'status'              => 'liquidated',
                     'outstanding_balance' => $newBalance,
                 ]);
 
                 $actionType = 'LIQUIDATION_APPROVED';
             } else {
-                // 3-strike workflow (2 revises + 1 terminal = 3 total): both 'revise' and 'rejected' increment revision_count
-                // Admin's choice maps to 'revise' until threshold exceeded, then auto 'rejected' (terminal)
-                // 2 revises allowed (<=2 revise, >=3 rejected) — 1st/2nd = revise, 3rd = terminal rejected, 3 total
-                $currentCount = (int) ($liquidation->revision_count ?? 0);
-                $newCount = $currentCount + 1;
-                $finalStatus = $newCount <= 2 ? 'revise' : 'rejected';
-                $isTerminal = $finalStatus === 'rejected';
+                // Liquidations settle already-disbursed cash advances, so non-approval audits always return for revision.
+                $newCount = (int) ($liquidation->revision_count ?? 0) + 1;
 
                 $liquidation->update([
-                    'status'         => $finalStatus,
+                    'status'         => 'revise',
                     'revision_count' => $newCount,
                     'admin_note'     => $validated['admin_note'],
                 ]);
 
                 if (!empty($receiptIds)) {
                     Receipt::whereIn('id', $receiptIds)->update([
-                        'status' => $finalStatus,
+                        'status' => 'revise',
                         'admin_notes' => $validated['admin_note'],
                     ]);
                 }
 
-                // Balance unchanged on revise/rejection — no payment was accepted.
-                // The cash advance returns to incomplete state.
-                $advance->update(['status' => 'incomplete']);
+                // Balance unchanged on revise — revert advance to signed (or overdue if past due).
+                $advance->update(['status' => $this->resolveReconcilableAdvanceStatus($advance)]);
 
-                $actionType = $isTerminal ? 'LIQUIDATION_REJECTED' : 'LIQUIDATION_REVISED';
+                $actionType = 'LIQUIDATION_REVISED';
             }
 
             // Record status history for cash advance
             \App\Modules\CashAdvances\Models\CashAdvanceStatusHistory::create([
                 'cash_advance_id' => $advance->id,
-                'from_status' => 'under-review',
+                'from_status' => $previousAdvanceStatus,
                 'to_status' => $advance->status,
                 'changed_by' => $user->id,
             ]);
@@ -756,15 +820,12 @@ class LiquidationController extends Controller
                     recordId: $liquidation->id
                 );
             } else {
-                $statusType = $isTerminal ? 'liquidation_rejected' : 'liquidation_revised';
-                $statusTitle = $isTerminal ? 'Liquidation Rejected' : 'Liquidation Needs Revision';
-                $statusVerb = $isTerminal ? 'rejected' : 'returned for revision';
                 NotificationService::notifyUser(
                     userId: $liquidation->user_id,
-                    type: $statusType,
+                    type: 'liquidation_revised',
                     module: 'Liquidation',
-                    title: $statusTitle,
-                    message: "Your liquidation of {$formattedAmount} for Cash Advance #{$advance->id} was {$statusVerb}.{$noteText}",
+                    title: 'Liquidation Needs Revision',
+                    message: "Your liquidation of {$formattedAmount} for Cash Advance #{$advance->id} was returned for revision.{$noteText}",
                     recordLink: "/liquidations?view={$liquidation->id}",
                     recordType: 'liquidation',
                     recordId: $liquidation->id
@@ -1105,23 +1166,37 @@ class LiquidationController extends Controller
 
         return DB::transaction(function () use ($liquidation, $user, $request) {
             $advance = CashAdvance::findOrFail($liquidation->cash_advance_id);
+            $previousAdvanceStatus = $advance->status;
 
             // Remove report file from storage
             if ($liquidation->report_file_path) {
-                Storage::disk('supabase')->delete($liquidation->report_file_path);
+                try {
+                    Storage::disk('supabase')->delete($liquidation->report_file_path);
+                } catch (\Throwable $e) {
+                    Log::warning('LiquidationController@destroy: failed to delete report file from storage', [
+                        'liquidation_id' => $liquidation->id,
+                        'report_file_path' => $liquidation->report_file_path,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
             }
 
-            // Revert cash advance status back to reconcilable state
-            $advance->update(['status' => 'incomplete']);
+            $deletedReceiptIds = $this->deleteUnreferencedLiquidationReceipts($liquidation);
+
+            // Revert cash advance status back to signed (or overdue if past due)
+            $revertedStatus = $this->resolveReconcilableAdvanceStatus($advance);
+            $advance->update(['status' => $revertedStatus]);
 
             \App\Modules\CashAdvances\Models\CashAdvanceStatusHistory::create([
                 'cash_advance_id' => $advance->id,
-                'from_status' => 'under-review',
-                'to_status' => 'incomplete',
-                'changed_by' => auth()->id(),
+                'from_status' => $previousAdvanceStatus,
+                'to_status' => $revertedStatus,
+                'changed_by' => auth()->id() ?? $user->id,
             ]);
 
-            $beforeState = $liquidation->toArray();
+            $beforeState = array_merge($liquidation->toArray(), [
+                'deleted_receipt_ids' => $deletedReceiptIds,
+            ]);
             $liquidationId = $liquidation->id;
             $liquidation->delete();
 

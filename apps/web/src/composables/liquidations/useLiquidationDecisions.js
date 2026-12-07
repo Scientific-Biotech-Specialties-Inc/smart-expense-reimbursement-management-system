@@ -58,7 +58,7 @@ export function useLiquidationDecisions(liqStore, addToast, reviewingCase, refre
       return;
     }
 
-    revisionAction.value = action;
+    revisionAction.value = "revise";
     confirmPassword.value = "";
     rejectionComment.value = initialComment || "";
     rejectingId.value = reviewingCase.value?.databaseId || null;
@@ -135,25 +135,24 @@ export function useLiquidationDecisions(liqStore, addToast, reviewingCase, refre
       });
       return;
     }
-    if (rejectionComment.value.length < 5) {
+    if (rejectionComment.value.trim().length < 10) {
       addToast({
         title: "Validation Error",
-        message: `${revisionAction.value === "revise" ? "Revision" : "Rejection"} comment must be at least 5 characters.`,
+        message: "Revision comment must be at least 10 characters.",
         type: "danger",
       });
       return;
     }
     isReviewSubmitting.value = true;
     try {
-      const result = await liqStore.auditSettlement(rejectingId.value, {
-        status: revisionAction.value,
+      await liqStore.auditSettlement(rejectingId.value, {
+        status: "revise",
         password: confirmPassword.value,
         admin_note: rejectionComment.value,
       });
-      const isRejected = result?.status === "rejected";
       addToast({
-        title: isRejected ? "Settlement Rejected" : "Settlement Returned for Revision",
-        message: isRejected ? "The liquidation settlement was rejected (exceeded revision limit)." : "The liquidation settlement was returned for revision.",
+        title: "Settlement Returned for Revision",
+        message: "The liquidation settlement was returned for revision.",
         type: "success",
       });
 
