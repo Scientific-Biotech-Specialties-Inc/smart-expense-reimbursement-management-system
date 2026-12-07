@@ -89,6 +89,7 @@ function close() {
             :type="showPassword ? 'text' : 'password'"
             class="input w-full pr-10"
             v-model="password"
+            :disabled="loading || isSubmitting"
             placeholder="Enter your password"
             autocomplete="current-password"
             @keyup.enter="handleConfirm"

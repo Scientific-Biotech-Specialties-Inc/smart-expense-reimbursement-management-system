@@ -270,7 +270,10 @@ const currentAdvanceBalance = computed(() =>
 const isExpenseBelowRequiredBalance = computed(
   () =>
     Boolean(selectedAdvance.value) &&
-    isExpenseBelowBalance(totalExpenseAmount.value, currentAdvanceBalance.value),
+    isExpenseBelowBalance(
+      totalExpenseAmount.value,
+      currentAdvanceBalance.value,
+    ),
 );
 
 const variance = computed(() => {
@@ -1078,10 +1081,7 @@ function employeeAdvanceActions(row) {
       icon: Trash2,
       variant: "danger",
       visible: !!settlement && settlementStatus === "pending",
-      handler: () => {
-        deletingLiqId.value = settlement.id;
-        isDeleteLiqModalOpen.value = true;
-      },
+      handler: () => handleDeleteLiquidationForRow(settlement),
     },
   ];
 }
@@ -1093,7 +1093,9 @@ const selectedAdvanceAcknowledged = computed(() =>
 const selectedAdvanceIsPhase2 = computed(() => {
   if (existingLiquidation.value) return true;
   const status = normalizeAdvanceStatus(selectedAdvance.value);
-  return PHASE_2_ADVANCE_STATUSES.has(status) || status === "pending-under-review";
+  return (
+    PHASE_2_ADVANCE_STATUSES.has(status) || status === "pending-under-review"
+  );
 });
 
 const selectedAdvanceCanLiquidate = computed(() => {
@@ -1198,18 +1200,21 @@ const isEditingReviseLiquidation = computed(
 
 const isDeleteLiqModalOpen = ref(false);
 const deletingLiqId = ref(null);
+const isDeletingLiquidation = ref(false);
 
 function handleDeleteLiquidation() {
-  if (!existingLiquidation.value) return;
+  if (!existingLiquidation.value || isDeletingLiquidation.value) return;
   deletingLiqId.value = existingLiquidation.value.id;
   isDeleteLiqModalOpen.value = true;
 }
 
 async function confirmDeleteLiquidation(password) {
-  if (!deletingLiqId.value) return;
+  if (!deletingLiqId.value || isDeletingLiquidation.value) return;
+  const targetId = deletingLiqId.value;
   try {
+    isDeletingLiquidation.value = true;
     submitting.value = true;
-    await liqStore.deleteSettlement(deletingLiqId.value, password);
+    await liqStore.deleteSettlement(targetId, password);
     addToast({
       title: "Deleted",
       message: "Liquidation settlement deleted successfully.",
@@ -1227,6 +1232,7 @@ async function confirmDeleteLiquidation(password) {
       type: "danger",
     });
   } finally {
+    isDeletingLiquidation.value = false;
     submitting.value = false;
   }
 }
@@ -1310,6 +1316,7 @@ function handleEditLiquidation(row) {
 }
 
 function handleDeleteLiquidationForRow(row) {
+  if (isDeletingLiquidation.value) return;
   deletingLiqId.value = row.id;
   isDeleteLiqModalOpen.value = true;
 }
@@ -1508,10 +1515,10 @@ function selectAdvance(adv) {
 async function abortLiquidationDraftReceipts() {
   if (submitted.value) return;
   const existingIds = new Set(
-    (existingLiquidation.value?.receipts || []).map((r) => r.id)
+    (existingLiquidation.value?.receipts || []).map((r) => r.id),
   );
   const draftsToDelete = receipts.value.filter(
-    (r) => r.id && !existingIds.has(r.id) && !String(r.id).startsWith("temp-")
+    (r) => r.id && !existingIds.has(r.id) && !String(r.id).startsWith("temp-"),
   );
 
   if (draftsToDelete.length === 0) return;
@@ -1523,9 +1530,12 @@ async function abortLiquidationDraftReceipts() {
           method: "DELETE",
         });
       } catch (err) {
-        console.error(`Failed to delete liquidation receipt draft ${r.id}:`, err);
+        console.error(
+          `Failed to delete liquidation receipt draft ${r.id}:`,
+          err,
+        );
       }
-    })
+    }),
   );
 }
 
@@ -1773,7 +1783,8 @@ const { checkDeepLink: checkAdvanceDeepLink } = useNotificationDeepLink({
   queryKey: "advance",
   verifyUrl: (id) => `/api/serms/cash-advances/${id}`,
   onOpenRecord: (record) => {
-    const adv = store.items.find((a) => String(a.id) === String(record.id)) || record;
+    const adv =
+      store.items.find((a) => String(a.id) === String(record.id)) || record;
     openSettlementModal(adv, "view");
   },
 });
@@ -1794,11 +1805,7 @@ onMounted(async () => {
         <h1
           class="text-2xl font-bold leading-tight font-heading text-slate-800"
         >
-          {{
-            auth.isAdmin
-              ? "Liquidation Console"
-              : "Liquidation"
-          }}
+          {{ auth.isAdmin ? "Liquidation Console" : "Liquidation" }}
         </h1>
         <p class="mt-1 text-sm text-slate-400">
           {{
@@ -2113,15 +2120,15 @@ onMounted(async () => {
       "
       @close="closeSettlementModal"
     >
-      <div class="flex max-h-[90vh] flex-col w-full min-w-0 max-w-full overflow-x-clip">
+      <div
+        class="flex max-h-[90vh] flex-col w-full min-w-0 max-w-full overflow-x-clip"
+      >
         <div
           class="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 w-full min-w-0 shrink-0"
         >
           <div class="flex min-w-0 items-start gap-2">
             <button
-              v-if="
-                settlementModalStep === 'form' && canReturnToAdvanceList
-              "
+              v-if="settlementModalStep === 'form' && canReturnToAdvanceList"
               id="back-to-advance-selection"
               type="button"
               aria-label="Back to cash advances"
@@ -2183,7 +2190,9 @@ onMounted(async () => {
             </button>
           </div>
         </div>
-        <div class="w-full min-w-0 max-w-full flex-1 overflow-y-auto overflow-x-clip">
+        <div
+          class="w-full min-w-0 max-w-full flex-1 overflow-y-auto overflow-x-clip"
+        >
           <LiquidationAdvancePicker
             v-if="settlementModalStep === 'select'"
             :advances="employeeOutstandingAdvances"
@@ -2254,7 +2263,8 @@ onMounted(async () => {
     <DeleteConfirmModal
       v-model="isDeleteLiqModalOpen"
       title="Delete Liquidation Settlement"
-      message="Are you sure you want to delete this pending liquidation request? This will permanently delete the liquidation and its attached receipts, and revert the parent cash advance back to its active status. This action cannot be undone."
+      message="Are you sure you want to delete this pending liquidation request?"
+      :loading="isDeletingLiquidation"
       @confirm="confirmDeleteLiquidation"
     />
   </div>

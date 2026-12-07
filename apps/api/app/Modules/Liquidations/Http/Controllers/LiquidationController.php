@@ -1148,7 +1148,11 @@ class LiquidationController extends Controller
     public function destroy(Request $request, $id)
     {
         $user = $request->user();
-        $liquidation = Liquidation::findOrFail($id);
+        $liquidation = Liquidation::find($id);
+
+        if (!$liquidation) {
+            return response()->json(['message' => 'Liquidation not found or has already been deleted.'], 404);
+        }
 
         if ($liquidation->user_id !== $user->id) {
             return response()->json(['message' => 'Forbidden. You do not own this liquidation.'], 403);
@@ -1173,23 +1177,33 @@ class LiquidationController extends Controller
         }
 
         return DB::transaction(function () use ($liquidation, $user, $request) {
-            $advance = CashAdvance::findOrFail($liquidation->cash_advance_id);
+            // Re-fetch with row lock so concurrent delete requests cannot double-delete or duplicate audit/history rows.
+            $lockedLiquidation = Liquidation::whereKey($liquidation->id)->lockForUpdate()->first();
+            if (!$lockedLiquidation) {
+                return response()->json(['message' => 'Liquidation not found or has already been deleted.'], 404);
+            }
+
+            if ($lockedLiquidation->status !== 'pending') {
+                return response()->json(['message' => 'Only pending liquidations can be deleted.'], 409);
+            }
+
+            $advance = CashAdvance::whereKey($lockedLiquidation->cash_advance_id)->lockForUpdate()->firstOrFail();
             $previousAdvanceStatus = $advance->status;
 
             // Remove report file from storage
-            if ($liquidation->report_file_path) {
+            if ($lockedLiquidation->report_file_path) {
                 try {
-                    Storage::disk('supabase')->delete($liquidation->report_file_path);
+                    Storage::disk('supabase')->delete($lockedLiquidation->report_file_path);
                 } catch (\Throwable $e) {
                     Log::warning('LiquidationController@destroy: failed to delete report file from storage', [
-                        'liquidation_id' => $liquidation->id,
-                        'report_file_path' => $liquidation->report_file_path,
+                        'liquidation_id' => $lockedLiquidation->id,
+                        'report_file_path' => $lockedLiquidation->report_file_path,
                         'error' => $e->getMessage(),
                     ]);
                 }
             }
 
-            $deletedReceiptIds = $this->deleteUnreferencedLiquidationReceipts($liquidation);
+            $deletedReceiptIds = $this->deleteUnreferencedLiquidationReceipts($lockedLiquidation);
 
             // Revert cash advance status back to signed (or overdue if past due)
             $revertedStatus = $this->resolveReconcilableAdvanceStatus($advance);
@@ -1202,11 +1216,11 @@ class LiquidationController extends Controller
                 'changed_by' => auth()->id() ?? $user->id,
             ]);
 
-            $beforeState = array_merge($liquidation->toArray(), [
+            $beforeState = array_merge($lockedLiquidation->toArray(), [
                 'deleted_receipt_ids' => $deletedReceiptIds,
             ]);
-            $liquidationId = $liquidation->id;
-            $liquidation->delete();
+            $liquidationId = $lockedLiquidation->id;
+            $lockedLiquidation->delete();
 
             AuditLogService::log(
                 actorId: $user->id,

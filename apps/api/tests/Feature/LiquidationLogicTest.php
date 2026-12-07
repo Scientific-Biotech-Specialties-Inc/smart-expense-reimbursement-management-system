@@ -540,6 +540,52 @@ class LiquidationLogicTest extends TestCase
         $this->assertEquals('signed', $this->cashAdvance->status);
     }
 
+    public function test_destroy_already_deleted_liquidation_returns_clean_404_without_model_class_leak(): void
+    {
+        Http::fake([
+            '*/api/verify-password' => Http::response(['valid' => true], 200),
+        ]);
+
+        $this->cashAdvance->update([
+            'status' => 'under-review',
+            'expected_liquidation_date' => Carbon::now()->addDays(5),
+        ]);
+
+        $liquidation = Liquidation::create([
+            'cash_advance_id' => $this->cashAdvance->id,
+            'user_id' => $this->employee->id,
+            'status' => 'pending',
+            'reimbursement_ids' => [],
+            'total_expense_amount' => 5000.00,
+            'outstanding_balance' => 5000.00,
+        ]);
+
+        $token = $this->generateMockToken([
+            'email' => $this->employee->email,
+            'role' => $this->employee->role,
+            'first_name' => 'John',
+            'last_name' => 'Employee',
+        ]);
+
+        $firstResponse = $this->withHeaders([
+            'Authorization' => 'Bearer ' . $token,
+        ])->deleteJson("/api/liquidations/{$liquidation->id}", [
+            'password' => 'supersecret',
+        ]);
+        $firstResponse->assertStatus(200);
+
+        $secondResponse = $this->withHeaders([
+            'Authorization' => 'Bearer ' . $token,
+        ])->deleteJson("/api/liquidations/{$liquidation->id}", [
+            'password' => 'supersecret',
+        ]);
+
+        $secondResponse->assertStatus(404)
+            ->assertExactJson([
+                'message' => 'Liquidation not found or has already been deleted.',
+            ]);
+    }
+
     public function test_submit_liquidation_blocks_rejected_receipts(): void
     {
         $token = $this->generateMockToken([
