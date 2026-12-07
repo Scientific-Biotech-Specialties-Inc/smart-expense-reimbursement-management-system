@@ -6,6 +6,7 @@ import { useNotificationStore } from "@/stores/notification";
 import { useToast } from "@/composables/useToast";
 import { buildNavLinks } from "@/composables/useNavLinks";
 import NotificationPanel from "@/components/base/NotificationPanel.vue";
+import ConfirmModal from "@/components/base/ConfirmModal.vue";
 import ToastNotification from "@/components/ToastNotification.vue";
 import DuplicateReceiptModal from "@/components/expenses/DuplicateReceiptModal.vue";
 const sbsiLogo = `${import.meta.env.BASE_URL}sbsi-logo.webp`;
@@ -49,6 +50,7 @@ onUnmounted(() => {
 const sidebarOpen = ref(true);
 const notifOpen = ref(false);
 const mobileOpen = ref(false);
+const showLogoutConfirm = ref(false);
 
 const navLinks = computed(() => buildNavLinks(auth.isAdmin));
 
@@ -90,7 +92,12 @@ function goToHub() {
   auth.redirectToHub();
 }
 
-async function logout() {
+function requestLogout() {
+  mobileOpen.value = false;
+  showLogoutConfirm.value = true;
+}
+
+async function confirmLogout() {
   auth.logout();
 }
 </script>
@@ -224,7 +231,7 @@ async function logout() {
             sidebarOpen ? 'justify-start' : 'justify-center px-0',
           ]"
           :title="!sidebarOpen ? 'Logout' : undefined"
-          @click="logout"
+          @click="requestLogout"
         >
           <LogOut class="w-4 h-4 text-white flex-shrink-0" />
           <span
@@ -373,6 +380,18 @@ async function logout() {
 
     <!-- Global Duplicate Receipt Modal -->
     <DuplicateReceiptModal />
+
+    <!-- Logout Confirmation Modal -->
+    <ConfirmModal
+      :is-open="showLogoutConfirm"
+      title="Confirm Logout"
+      message="Are you sure you want to logout?"
+      confirm-text="Logout"
+      cancel-text="Cancel"
+      :danger="true"
+      @close="showLogoutConfirm = false"
+      @confirm="confirmLogout"
+    />
   </div>
 </template>
 
