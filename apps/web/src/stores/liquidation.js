@@ -266,10 +266,16 @@ export const useLiquidationStore = defineStore('liquidation', () => {
     }
   }
 
+  const inFlightDeletes = new Set()
+
   /**
    * Delete a pending liquidation settlement.
    */
   async function deleteSettlement(id, password) {
+    const key = String(id)
+    if (inFlightDeletes.has(key)) return false
+
+    inFlightDeletes.add(key)
     isLoading.value = true
     try {
       const body = await withEncryptedPassword(password);
@@ -280,17 +286,20 @@ export const useLiquidationStore = defineStore('liquidation', () => {
       });
 
       if (!response.ok) {
-        const errorData = await response.json()
+        const errorData = await response.json().catch(() => ({}))
         const errMsg = errorData.errors?.password?.[0] || errorData.message || 'Failed to delete liquidation'
         throw new Error(errMsg)
       }
 
+      // Remove immediately so the row cannot be re-deleted before the refetch completes.
+      settlements.value = settlements.value.filter((s) => String(s.id) !== key)
       await fetchSettlements()
       return true
     } catch (err) {
       console.error('Failed to delete liquidation', err)
       throw err;
     } finally {
+      inFlightDeletes.delete(key)
       isLoading.value = false
     }
   }
