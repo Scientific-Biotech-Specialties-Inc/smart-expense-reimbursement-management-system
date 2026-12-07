@@ -993,4 +993,208 @@ class PenaltyModuleTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('itinerary_id', 9105);
     }
+
+    public function test_admin_overview_includes_monetary_only_employee_and_totals_with_escaped_like(): void
+    {
+        $advance = CashAdvance::create([
+            'user_id' => $this->otherEmployee->id,
+            'purpose' => 'Overdue field kit advance',
+            'amount' => 1500.00,
+            'outstanding_balance' => 1600.00,
+            'expected_disbursement_date' => Carbon::now()->subDays(20)->toDateString(),
+            'expected_liquidation_date' => Carbon::now()->addDays(5)->toDateString(),
+            'status' => 'overdue',
+        ]);
+
+        PenaltyRecord::create([
+            'cash_advance_id' => $advance->id,
+            'days_overdue' => 1,
+            'penalty_amount' => 50.00,
+        ]);
+        PenaltyRecord::create([
+            'cash_advance_id' => $advance->id,
+            'days_overdue' => 2,
+            'penalty_amount' => 50.00,
+        ]);
+
+        $response = $this->getJson('/api/penalties/admin/overview', $this->adminHeaders())
+            ->assertOk();
+
+        $standings = collect($response->json('data.standings'));
+        $carlosRow = $standings->firstWhere('user_id', $this->otherEmployee->id);
+
+        $this->assertNotNull($carlosRow);
+        $this->assertSame(0, $carlosRow['active_strikes_count']);
+        $this->assertSame('clear', $carlosRow['standing']);
+        $this->assertSame(0, $carlosRow['total_strikes_count']);
+        $this->assertEquals(100.0, $carlosRow['overdue_monetary_total']);
+        $this->assertSame(2, $carlosRow['overdue_monetary_count']);
+
+        // Literal % search must NOT act as wildcard matching all users
+        $wildcardRes = $this->getJson('/api/penalties/admin/overview?search=' . urlencode('100%'), $this->adminHeaders())
+            ->assertOk();
+        $this->assertCount(0, $wildcardRes->json('data.standings'));
+
+        // Search > 100 chars rejected with 422
+        $tooLong = str_repeat('a', 101);
+        $this->getJson('/api/penalties/admin/overview?search=' . $tooLong, $this->adminHeaders())
+            ->assertStatus(422);
+
+        // pending_appeal filter returns only employees with pending appeals and floats them to top
+        PenaltyAppeal::create([
+            'user_id' => $this->employee->id,
+            'cycle_number' => 1,
+            'explanation' => 'Awaiting admin appeal review.',
+            'letter_file_path' => 'penalties/appeals/test-appeal.pdf',
+            'letter_file_name' => 'test-appeal.pdf',
+            'letter_mime_type' => 'application/pdf',
+            'letter_file_hash' => hash('sha256', 'test-appeal'),
+            'status' => 'pending',
+        ]);
+
+        $pendingOnlyRes = $this->getJson('/api/penalties/admin/overview?standing=pending_appeal', $this->adminHeaders())
+            ->assertOk();
+        $this->assertCount(1, $pendingOnlyRes->json('data.standings'));
+        $this->assertSame($this->employee->id, $pendingOnlyRes->json('data.standings.0.user_id'));
+
+        $allRes = $this->getJson('/api/penalties/admin/overview', $this->adminHeaders())->assertOk();
+        $this->assertSame($this->employee->id, $allRes->json('data.standings.0.user_id'));
+    }
+
+    public function test_admin_employee_detail_enforces_rbac_and_404(): void
+    {
+        // Non-admin receives 403
+        $this->getJson("/api/penalties/admin/users/{$this->employee->id}", $this->employeeHeaders())
+            ->assertForbidden();
+
+        // Non-existent user receives 404
+        $this->getJson('/api/penalties/admin/users/999999', $this->adminHeaders())
+            ->assertNotFound();
+    }
+
+    public function test_admin_employee_detail_returns_deduplicated_audit_trail_and_breakdown(): void
+    {
+        $advance = CashAdvance::create([
+            'user_id' => $this->employee->id,
+            'purpose' => 'Provincial client audit',
+            'amount' => 3000.00,
+            'outstanding_balance' => 3100.00,
+            'expected_disbursement_date' => Carbon::now()->subDays(25)->toDateString(),
+            'expected_liquidation_date' => Carbon::now()->addDays(10)->toDateString(),
+            'status' => 'overdue',
+        ]);
+
+        // Two daily monetary penalty rows backed by ONE batch OVERDUE_PENALTY audit log
+        PenaltyRecord::create([
+            'cash_advance_id' => $advance->id,
+            'days_overdue' => 1,
+            'penalty_amount' => 50.00,
+        ]);
+        PenaltyRecord::create([
+            'cash_advance_id' => $advance->id,
+            'days_overdue' => 2,
+            'penalty_amount' => 50.00,
+        ]);
+
+        \App\Modules\AuditLogs\Services\AuditLogService::log(
+            actorId: 0,
+            actorRole: 'system',
+            actionType: 'OVERDUE_PENALTY',
+            entityType: 'cash_advance',
+            entityId: (int) $advance->id,
+            beforeState: ['outstanding_balance' => 3000.00, 'status' => 'disbursed'],
+            afterState: [
+                'outstanding_balance' => 3100.00,
+                'status' => 'overdue',
+                'days_overdue' => 2,
+                'penalties_added' => 100.00,
+            ],
+            ipAddress: '127.0.0.1'
+        );
+
+        \App\Modules\AuditLogs\Services\AuditLogService::log(
+            actorId: 0,
+            actorRole: 'system',
+            actionType: 'OVERDUE_PENALTY_REVERTED',
+            entityType: 'cash_advance',
+            entityId: (int) $advance->id,
+            beforeState: ['outstanding_balance' => 3150.00, 'status' => 'overdue'],
+            afterState: [
+                'outstanding_balance' => 3100.00,
+                'status' => 'overdue',
+                'reverted_days' => 1,
+            ],
+            ipAddress: '127.0.0.1'
+        );
+
+        // One active strike with raw audit log
+        $strike = PenaltyStrike::create([
+            'user_id' => $this->employee->id,
+            'cycle_number' => 1,
+            'source_module' => 'cash_advance',
+            'source_id' => $advance->id,
+            'source_reference' => $advance->reference_no,
+            'trigger_type' => 'liquidation_overdue',
+            'reason' => 'Liquidation overdue for provincial audit.',
+            'status' => 'active',
+            'issued_by_name' => 'System',
+        ]);
+
+        \App\Modules\AuditLogs\Services\AuditLogService::log(
+            actorId: 0,
+            actorRole: 'system',
+            actionType: 'PENALTY_STRIKE_ISSUED',
+            entityType: 'penalty_strike',
+            entityId: (int) $strike->id,
+            beforeState: null,
+            afterState: $strike->toArray(),
+            ipAddress: '127.0.0.1'
+        );
+
+        $response = $this->getJson("/api/penalties/admin/users/{$this->employee->id}", $this->adminHeaders())
+            ->assertOk()
+            ->assertJsonPath('data.user.id', $this->employee->id)
+            ->assertJsonPath('data.active_strikes_count', 1)
+            ->assertJsonPath('data.standing', 'warning')
+            ->assertJsonPath('data.totals.total_strikes_count', 1)
+            ->assertJsonPath('data.totals.overdue_monetary_count', 2);
+
+        $this->assertEquals(100.0, $response->json('data.totals.overdue_monetary_total'));
+        $this->assertEquals(100.0, $response->json('data.overdue_monetary_penalties.total_amount'));
+        $this->assertStringContainsString(
+            "/cash-advances?view={$advance->id}",
+            $response->json('data.overdue_monetary_penalties.records.0.redirect_path')
+        );
+
+        $trail = collect($response->json('data.audit_trail'));
+        $overdueEvents = $trail->where('action_type', 'OVERDUE_PENALTY');
+        $revertedEvents = $trail->where('action_type', 'OVERDUE_PENALTY_REVERTED');
+        $strikeEvents = $trail->where('action_type', 'PENALTY_STRIKE_ISSUED');
+
+        // Must NOT double-count OVERDUE_PENALTY via synth-pen-* when real audit_log exists
+        $this->assertCount(1, $overdueEvents);
+        $this->assertStringContainsString('PHP 100.00', (string) $overdueEvents->first()['comment']);
+        $this->assertCount(1, $revertedEvents);
+        $this->assertStringContainsString('Reverted 1 overdue penalty day', (string) $revertedEvents->first()['comment']);
+        $this->assertCount(1, $strikeEvents);
+        $this->assertSame('Liquidation overdue for provincial audit.', $strikeEvents->first()['comment']);
+    }
+
+    public function test_admin_employee_detail_handles_spotless_employee_cleanly(): void
+    {
+        $response = $this->getJson("/api/penalties/admin/users/{$this->otherEmployee->id}", $this->adminHeaders())
+            ->assertOk()
+            ->assertJsonPath('data.user.id', $this->otherEmployee->id)
+            ->assertJsonPath('data.active_strikes_count', 0)
+            ->assertJsonPath('data.standing', 'clear')
+            ->assertJsonPath('data.is_penalized', false)
+            ->assertJsonPath('data.totals.total_strikes_count', 0)
+            ->assertJsonPath('data.totals.overdue_monetary_count', 0);
+
+        $this->assertEquals(0.0, $response->json('data.totals.overdue_monetary_total'));
+        $this->assertSame([], $response->json('data.all_strikes'));
+        $this->assertSame([], $response->json('data.appeals'));
+        $this->assertSame([], $response->json('data.overdue_monetary_penalties.records'));
+        $this->assertSame([], $response->json('data.audit_trail'));
+    }
 }
