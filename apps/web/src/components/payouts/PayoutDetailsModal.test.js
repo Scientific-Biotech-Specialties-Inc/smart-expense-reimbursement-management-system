@@ -177,6 +177,54 @@ describe("PayoutDetailsModal", () => {
     expect(wrapper.emitted("acknowledge")).toEqual([["data:image/png;base64,empCaSig"]]);
   });
 
+  it("aligns granter and employee signature pad dimensions across signing, acknowledged, and admin read-only states", async () => {
+    const baseRecord = {
+      ...samplePayout,
+      granterSignature: "data:image/png;base64,granterSig",
+      acknowledged: false,
+    };
+
+    const signingWrapper = mount(PayoutDetailsModal, {
+      props: { record: baseRecord, isAdmin: false },
+      global: {
+        stubs: {
+          StatusBadge: true,
+          BaseAuditTrail: true,
+        },
+      },
+    });
+
+    const granterBox = signingWrapper.find('[data-testid="granter-signature-box"]');
+    const sigPad = signingWrapper.findComponent({ name: "BaseSignaturePad" });
+    expect(granterBox.classes()).toContain("w-full");
+    expect(granterBox.classes()).toContain("h-32");
+    expect(sigPad.props("heightClass")).toBe("h-32");
+    expect(sigPad.props("maxWidthClass")).toBe("max-w-none");
+    expect(sigPad.props("center")).toBe(false);
+    expect(sigPad.classes()).toContain("w-full");
+    expect(sigPad.classes()).toContain("max-w-none");
+    expect(sigPad.classes()).not.toContain("mx-auto");
+
+    await signingWrapper.setProps({
+      record: {
+        ...baseRecord,
+        acknowledged: true,
+        employeeSignature: "data:image/png;base64,empSig",
+      },
+    });
+    const empAckBox = signingWrapper.find('[data-testid="employee-signature-box"]');
+    expect(empAckBox.classes()).toContain("w-full");
+    expect(empAckBox.classes()).toContain("h-32");
+
+    await signingWrapper.setProps({
+      record: baseRecord,
+      isAdmin: true,
+    });
+    const empEmptyBox = signingWrapper.find('[data-testid="employee-signature-empty"]');
+    expect(empEmptyBox.classes()).toContain("w-full");
+    expect(empEmptyBox.classes()).toContain("h-32");
+  });
+
   it("renders read-only awaiting acknowledgement state for admin on cash_advance payout", () => {
     const cashAdvancePayout = {
       ...samplePayout,
