@@ -4,6 +4,7 @@ namespace App\Modules\Reimbursements\Services;
 
 use App\Modules\AuditLogs\Services\AuditLogService;
 use App\Modules\Notifications\Services\NotificationService;
+use App\Modules\Penalties\Services\PenaltyStrikeService;
 use App\Modules\Reimbursements\Models\ExpenseCategory;
 use App\Modules\Reimbursements\Models\Receipt;
 use App\Modules\Reimbursements\Models\Reimbursement;
@@ -42,6 +43,8 @@ class PrsActivityReimbursementService
                 'reimbursement' => $existing,
             ];
         }
+
+        app(PenaltyStrikeService::class)->assertEmailNotPenalized($normalized['employee_email'] ?? null);
 
         $uploadedPaths = [];
         $createdReceipts = [];

@@ -272,6 +272,22 @@ class PenaltyStrikeService
     }
 
     /**
+     * Assert that an employee identified by email (if present in SERMS) has fewer than 3 active strikes.
+     */
+    public function assertEmailNotPenalized(?string $email): void
+    {
+        $normalized = strtolower(trim((string) $email));
+        if ($normalized === '') {
+            return;
+        }
+
+        $userId = User::whereRaw('LOWER(email) = ?', [$normalized])->value('id');
+        if ($userId !== null) {
+            $this->assertUserNotPenalized((int) $userId);
+        }
+    }
+
+    /**
      * Build the authenticated user's full penalty & strike summary.
      */
     public function getEmployeeSummary(User $user): array

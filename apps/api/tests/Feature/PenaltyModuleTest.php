@@ -883,4 +883,128 @@ class PenaltyModuleTest extends TestCase
             'status' => 'active',
         ]);
     }
+
+    public function test_three_active_strikes_blocks_prs_and_ts_cash_advance_and_reimbursement_submissions(): void
+    {
+        config([
+            'services.prs.internal_secret'       => 'prs-test-secret',
+            'services.prs.reimbursement_api_key' => 'prs-api-key',
+            'services.ts.internal_secret'        => 'ts-test-secret',
+        ]);
+
+        for ($i = 1; $i <= 3; $i++) {
+            $this->createStrike($this->employee, $i);
+        }
+
+        // 1. PRS Planned Activity Cash Advance is blocked
+        $this->postJson('/api/internal/prs/cash-advances', [
+            'itinerary_id'               => 9101,
+            'employee_email'             => $this->employee->email,
+            'employee_name'              => $this->employee->name,
+            'purpose'                    => 'Field visit travel advance',
+            'client_name'                => 'St. Luke Medical Center',
+            'amount'                     => 3500.00,
+            'expected_disbursement_date' => Carbon::now()->addDays(2)->toDateString(),
+            'expected_liquidation_date'  => Carbon::now()->addDays(10)->toDateString(),
+        ], [
+            'X-Internal-Secret' => 'prs-test-secret',
+            'Accept'            => 'application/json',
+        ])
+            ->assertForbidden()
+            ->assertJsonPath('code', 'PENALTY_HOLD_ACTIVE')
+            ->assertJsonPath('active_strikes_count', 3);
+
+        $this->assertDatabaseMissing('cash_advances', ['itinerary_id' => 9101]);
+
+        // 2. PRS Activity Reimbursement (multipart) is blocked
+        $this->post('/api/internal/prs/reimbursements', [
+            'activity_id'    => 9102,
+            'employee_email' => $this->employee->email,
+            'employee_name'  => $this->employee->name,
+            'amount'         => 1250.00,
+            'activity_date'  => Carbon::now()->toDateString(),
+            'description'    => 'PRS field meal expense',
+            'receipts'       => [UploadedFile::fake()->image('prs_receipt.jpg', 40, 40)],
+        ], [
+            'X-Internal-Secret' => 'prs-test-secret',
+            'Accept'            => 'application/json',
+        ])
+            ->assertForbidden()
+            ->assertJsonPath('code', 'PENALTY_HOLD_ACTIVE')
+            ->assertJsonPath('active_strikes_count', 3);
+
+        $this->assertDatabaseMissing('reimbursements', ['prs_activity_id' => 9102]);
+
+        // 3. PRS API Reimbursement import is blocked
+        $this->postJson('/api/reimbursements/prs-requests', [
+            'source_system'        => 'prs',
+            'source_submission_id' => '9103',
+            'is_request'           => true,
+            'is_reimbursed'        => false,
+            'source_user'          => [
+                'email'      => $this->employee->email,
+                'name'       => $this->employee->name,
+                'department' => 'Sales',
+            ],
+            'receipt' => [
+                'invoice_number'     => 'INV-PRS-9103',
+                'transaction_date'   => Carbon::now()->toDateString(),
+                'tin'                => '123-456-789-000',
+                'vendor_name'        => 'Test Vendor',
+                'vat_classification' => 'vat',
+                'total_amount'       => 800.00,
+                'vat_amount'         => 85.71,
+            ],
+            'reimbursement' => [
+                'description' => 'PRS API import claim',
+                'amount'      => 800.00,
+                'date'        => Carbon::now()->toDateString(),
+            ],
+        ], [
+            'Authorization' => 'Bearer prs-api-key',
+            'Accept'        => 'application/json',
+        ])
+            ->assertForbidden()
+            ->assertJsonPath('code', 'PENALTY_HOLD_ACTIVE')
+            ->assertJsonPath('active_strikes_count', 3);
+
+        $this->assertDatabaseMissing('reimbursements', ['source_submission_id' => '9103']);
+
+        // 4. TS Ticket Reimbursement is blocked
+        $this->post('/api/internal/ts/reimbursements', [
+            'ticket_id'      => 9104,
+            'ticket_number'  => 'TKT-9104',
+            'employee_email' => $this->employee->email,
+            'employee_name'  => $this->employee->name,
+            'amount'         => 950.00,
+            'expense_date'   => Carbon::now()->toDateString(),
+            'description'    => 'TS onsite repair transport',
+            'receipts'       => [UploadedFile::fake()->image('ts_receipt.jpg', 40, 40)],
+        ], [
+            'X-Internal-Secret' => 'ts-test-secret',
+            'Accept'            => 'application/json',
+        ])
+            ->assertForbidden()
+            ->assertJsonPath('code', 'PENALTY_HOLD_ACTIVE')
+            ->assertJsonPath('active_strikes_count', 3);
+
+        $this->assertDatabaseMissing('reimbursements', ['ticket_id' => 9104]);
+
+        // 5. Non-penalized employee still succeeds via PRS
+        $this->postJson('/api/internal/prs/cash-advances', [
+            'itinerary_id'               => 9105,
+            'employee_email'             => $this->otherEmployee->email,
+            'employee_name'              => $this->otherEmployee->name,
+            'purpose'                    => 'Field visit travel advance',
+            'client_name'                => 'St. Luke Medical Center',
+            'amount'                     => 2500.00,
+            'expected_disbursement_date' => Carbon::now()->addDays(2)->toDateString(),
+            'expected_liquidation_date'  => Carbon::now()->addDays(10)->toDateString(),
+        ], [
+            'X-Internal-Secret' => 'prs-test-secret',
+            'Accept'            => 'application/json',
+        ])
+            ->assertCreated()
+            ->assertJsonPath('itinerary_id', 9105);
+    }
 }

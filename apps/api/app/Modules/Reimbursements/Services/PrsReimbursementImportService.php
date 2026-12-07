@@ -3,6 +3,7 @@
 namespace App\Modules\Reimbursements\Services;
 
 use App\Modules\AuditLogs\Services\AuditLogService;
+use App\Modules\Penalties\Services\PenaltyStrikeService;
 use App\Modules\Reimbursements\Models\ExpenseCategory;
 use App\Modules\Reimbursements\Models\Receipt;
 use App\Modules\Reimbursements\Models\Reimbursement;
@@ -51,6 +52,8 @@ class PrsReimbursementImportService
      */
     public function import(array $payload, array $reimbursementExtra = []): Reimbursement
     {
+        app(PenaltyStrikeService::class)->assertEmailNotPenalized($payload['source_user']['email'] ?? null);
+
         try {
             return DB::transaction(function () use ($payload, $reimbursementExtra) {
                 $sourceUser = $payload['source_user'] ?? [];

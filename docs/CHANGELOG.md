@@ -6,6 +6,13 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
 
 ---
 
+## [Unreleased] - Dec 7, 2026
+
+### Changed
+- **3-Strike Penalty Hold Enforced Across PRS & TS Integrations (`docs/SERMS.md`, `apps/api`):**
+  - Added `PenaltyStrikeService::assertEmailNotPenalized(?string $email)` and wired it before transaction/upload work in `PrsCashAdvanceService::createOrGetForItinerary()`, `PrsActivityReimbursementService::importFromRequest()`, `PrsReimbursementImportService::import()`, and `TsReimbursementImportService::importFromRequest()`.
+  - Updated `InternalPrsController` (`storeReimbursement`, `storeCashAdvance`) and `InternalTsController` (`storeReimbursement`) to catch `PenaltyHoldException` and return its `403 Forbidden` (`PENALTY_HOLD_ACTIVE`) JSON payload instead of `500`, backed by `PenaltyModuleTest`.
+
 ## [Unreleased] - Dec 6, 2026
 
 ### Added
