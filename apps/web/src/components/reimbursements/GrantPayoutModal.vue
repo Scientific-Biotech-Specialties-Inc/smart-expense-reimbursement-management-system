@@ -34,6 +34,11 @@ const props = defineProps({
     type: String,
     default: "Confirm Payout Handover",
   },
+  confirmMessage: {
+    type: String,
+    default:
+      "Has the money been handed to the employee? Enter your password to confirm handover and lock this record for audit.",
+  },
   submitLabel: {
     type: String,
     default: "Submit Payout",
@@ -118,20 +123,29 @@ function handleConfirm() {
       @click="handleClose"
     >
       <div
-        class="relative bg-white w-full max-w-xl rounded-2xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh]"
+        class="relative bg-white w-full rounded-2xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh]"
+        :class="isConfirmStep ? 'max-w-md' : 'max-w-xl'"
         @click.stop
       >
         <!-- Modal Header -->
-        <div class="border-b border-slate-200 bg-emerald-50/80 px-6 py-4 flex items-center justify-between gap-4">
+        <div
+          class="border-b border-slate-200 bg-emerald-50/80 px-6 py-4"
+          :class="!isConfirmStep ? 'flex items-center justify-between gap-4' : ''"
+        >
           <div>
             <h3 class="font-heading text-lg font-bold tracking-tight text-emerald-700">
               {{ isConfirmStep ? confirmTitle : title }}
             </h3>
-            <p class="text-xs text-emerald-700/80 font-medium mt-0.5">
+            <p
+              v-if="!isConfirmStep"
+              data-testid="payout-header-meta"
+              class="text-xs text-emerald-700/80 font-medium mt-0.5 tabular-nums"
+            >
               Ref #{{ record?.id }} &bull; {{ formatAmount(record?.amount || 0, record?.currency || 'PHP') }}
             </p>
           </div>
           <button
+            v-if="!isConfirmStep"
             type="button"
             class="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-200/60 transition-colors"
             aria-label="Close modal"
@@ -142,7 +156,10 @@ function handleConfirm() {
         </div>
 
     <!-- Modal Body -->
-    <div class="px-6 pt-4 pb-5 flex flex-col gap-4 max-h-[80vh] overflow-y-auto">
+    <div
+      class="px-6 pt-4 pb-5 flex flex-col max-h-[80vh] overflow-y-auto"
+      :class="isConfirmStep ? 'gap-3.5' : 'gap-4'"
+    >
       <!-- Step 1: Payout Details & Signature Form -->
       <template v-if="!isConfirmStep">
         <!-- Auto-filled Read-Only Grid (G2-044, G2-045) -->
@@ -252,14 +269,18 @@ function handleConfirm() {
 
       <!-- Step 2: Handover Confirmation & Password (G2-046 Task 3) -->
       <template v-else>
-        <div class="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-1 text-left">
-          <p class="text-sm font-semibold text-amber-900">
-            Has the money been handed to the employee?
-          </p>
-          <p class="text-xs text-slate-600 leading-relaxed">
-            Confirm handover of {{ formatAmount(record?.amount || 0, record?.currency || 'PHP') }}. Once submitted, this payout is marked Granted and locked for audit.
-          </p>
-        </div>
+        <p class="text-sm text-slate-600 leading-relaxed">
+          {{ confirmMessage }}
+        </p>
+
+        <input
+          type="text"
+          :value="auth?.user?.email"
+          autocomplete="username"
+          tabindex="-1"
+          aria-hidden="true"
+          class="sr-only"
+        />
 
         <div class="space-y-1.5">
           <label class="block text-xs font-medium text-slate-700">
@@ -287,13 +308,19 @@ function handleConfirm() {
           </div>
         </div>
 
-        <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-          <BaseButton variant="secondary" :disabled="isSubmitting" @click="isConfirmStep = false">
+        <div class="flex items-center justify-end gap-2 mt-1 pt-3 border-t border-slate-100">
+          <BaseButton
+            variant="secondary"
+            class="min-h-9 px-4"
+            :disabled="isSubmitting"
+            @click="isConfirmStep = false"
+          >
             Back
           </BaseButton>
           <BaseButton
             data-testid="final-grant-proceed-btn"
             variant="primary"
+            class="min-h-9 px-5"
             :loading="isSubmitting"
             :disabled="isProceedDisabled"
             @click="handleConfirm"
@@ -307,4 +334,23 @@ function handleConfirm() {
 </div>
 </Transition>
 </template>
+
+<style scoped>
+.modal-enter-active {
+  transition: opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.modal-leave-active {
+  transition: opacity 130ms cubic-bezier(0.7, 0, 0.84, 0);
+}
+.modal-enter-from,
+.modal-leave-to {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal-enter-active,
+  .modal-leave-active {
+    transition-duration: 0.01ms;
+  }
+}
+</style>
 
