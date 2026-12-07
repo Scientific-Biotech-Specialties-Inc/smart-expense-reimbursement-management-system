@@ -171,4 +171,65 @@ describe('AppLayout Navigation Chrome', () => {
     await backToHubItem.trigger('click')
     expect(redirectSpy).toHaveBeenCalledTimes(1)
   })
+
+  it('asks for confirmation before logging out and cancels cleanly without calling auth.logout', async () => {
+    await router.push('/dashboard')
+    const authStore = useAuthStore()
+    const logoutSpy = vi.spyOn(authStore, 'logout').mockImplementation(() => {})
+
+    const wrapper = mount(AppLayout, {
+      global: {
+        plugins: [router],
+        stubs: {
+          BaseModal: {
+            props: ['isOpen'],
+            template: '<div v-if="isOpen" data-testid="logout-confirm-modal"><slot /></div>',
+          },
+        },
+      },
+    })
+
+    expect(wrapper.find('[data-testid="logout-confirm-modal"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="sidebar-logout-btn"]').trigger('click')
+
+    const modal = wrapper.find('[data-testid="logout-confirm-modal"]')
+    expect(modal.exists()).toBe(true)
+    expect(modal.text()).toContain('Are you sure you want to logout?')
+    expect(logoutSpy).not.toHaveBeenCalled()
+
+    const cancelBtn = modal.findAll('button').find((b) => b.text().trim() === 'Cancel')
+    expect(cancelBtn).toBeDefined()
+    await cancelBtn.trigger('click')
+
+    expect(wrapper.find('[data-testid="logout-confirm-modal"]').exists()).toBe(false)
+    expect(logoutSpy).not.toHaveBeenCalled()
+  })
+
+  it('calls auth.logout when the user confirms logout in the modal', async () => {
+    await router.push('/dashboard')
+    const authStore = useAuthStore()
+    const logoutSpy = vi.spyOn(authStore, 'logout').mockImplementation(() => {})
+
+    const wrapper = mount(AppLayout, {
+      global: {
+        plugins: [router],
+        stubs: {
+          BaseModal: {
+            props: ['isOpen'],
+            template: '<div v-if="isOpen" data-testid="logout-confirm-modal"><slot /></div>',
+          },
+        },
+      },
+    })
+
+    await wrapper.find('[data-testid="sidebar-logout-btn"]').trigger('click')
+
+    const modal = wrapper.find('[data-testid="logout-confirm-modal"]')
+    const confirmBtn = modal.findAll('button').find((b) => b.text().trim() === 'Logout')
+    expect(confirmBtn).toBeDefined()
+    await confirmBtn.trigger('click')
+
+    expect(logoutSpy).toHaveBeenCalledTimes(1)
+  })
 })
