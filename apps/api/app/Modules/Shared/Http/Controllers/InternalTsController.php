@@ -3,6 +3,7 @@
 namespace App\Modules\Shared\Http\Controllers;
 
 use App\Modules\AuditLogs\Services\AuditLogService;
+use App\Modules\Penalties\Exceptions\PenaltyHoldException;
 use App\Modules\Reimbursements\Jobs\UpdateTsReimbursementStatusJob;
 use App\Modules\Reimbursements\Services\TsReimbursementImportService;
 use Illuminate\Http\JsonResponse;
@@ -41,6 +42,8 @@ class InternalTsController extends Controller
                 'message' => 'The given data was invalid.',
                 'errors'  => $e->errors(),
             ], 422);
+        } catch (PenaltyHoldException $e) {
+            return $e->render($request);
         } catch (\Throwable $e) {
             Log::error('InternalTsController::storeReimbursement failed.', [
                 'ticket_id' => $request->input('ticket_id'),

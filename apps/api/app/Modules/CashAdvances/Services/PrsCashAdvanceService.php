@@ -6,6 +6,7 @@ use App\Modules\AuditLogs\Services\AuditLogService;
 use App\Modules\CashAdvances\Models\CashAdvance;
 use App\Modules\CashAdvances\Models\CashAdvanceStatusHistory;
 use App\Modules\Notifications\Services\NotificationService;
+use App\Modules\Penalties\Services\PenaltyStrikeService;
 use App\Modules\Users\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -65,6 +66,8 @@ class PrsCashAdvanceService
                 'cash_advance' => $existing,
             ];
         }
+
+        app(PenaltyStrikeService::class)->assertEmailNotPenalized($normalized['employee_email'] ?? null);
 
         try {
             $txResult = DB::transaction(function () use ($normalized, $itineraryId, $ipAddress) {
