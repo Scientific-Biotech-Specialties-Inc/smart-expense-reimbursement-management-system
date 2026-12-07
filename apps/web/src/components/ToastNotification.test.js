@@ -10,7 +10,7 @@ describe('ToastNotification component and useToast composable', () => {
     toasts.value = []
   })
 
-  it('renders a danger/error toast with solid white background and red border', async () => {
+  it('renders a danger/error toast without a left accent border and with centered icon', async () => {
     const { addToast } = useToast()
     addToast({
       title: 'Audit Failed',
@@ -20,9 +20,14 @@ describe('ToastNotification component and useToast composable', () => {
 
     const wrapper = mount(ToastNotification)
     const toastItem = wrapper.find('.toast-item')
+    const iconBadge = wrapper.find('.toast-icon')
     expect(toastItem.exists()).toBe(true)
     expect(toastItem.classes()).toContain('bg-white')
-    expect(toastItem.classes()).toContain('border-l-danger')
+    expect(toastItem.classes()).toContain('items-center')
+    expect(toastItem.classes()).not.toContain('border-l-4')
+    expect(toastItem.classes()).not.toContain('border-l-danger')
+    expect(iconBadge.classes()).toContain('bg-red-50')
+    expect(iconBadge.classes()).not.toContain('mt-0.5')
     expect(wrapper.text()).toContain('Audit Failed')
     expect(wrapper.text()).toContain('Invalid password. Please try again.')
   })
@@ -36,13 +41,15 @@ describe('ToastNotification component and useToast composable', () => {
 
     const wrapper = mount(ToastNotification)
     const toastItem = wrapper.find('.toast-item')
+    const iconBadge = wrapper.find('.toast-icon')
     expect(toastItem.exists()).toBe(true)
     expect(toastItem.classes()).toContain('bg-white')
-    expect(toastItem.classes()).toContain('border-l-danger')
+    expect(toastItem.classes()).not.toContain('border-l-4')
+    expect(iconBadge.classes()).toContain('text-red-500')
     expect(wrapper.text()).toContain('Something went wrong')
   })
 
-  it('renders a warning toast with warning border', async () => {
+  it('renders a warning toast with warning icon badge and no left accent border', async () => {
     const { addToast } = useToast()
     addToast({
       title: 'Warning',
@@ -52,10 +59,13 @@ describe('ToastNotification component and useToast composable', () => {
 
     const wrapper = mount(ToastNotification)
     const toastItem = wrapper.find('.toast-item')
-    expect(toastItem.classes()).toContain('border-l-warning')
+    const iconBadge = wrapper.find('.toast-icon')
+    expect(toastItem.classes()).not.toContain('border-l-warning')
+    expect(iconBadge.classes()).toContain('bg-amber-50')
+    expect(iconBadge.classes()).toContain('text-amber-500')
   })
 
-  it('renders a success toast with success border', async () => {
+  it('renders a success toast with success icon badge and no left accent border', async () => {
     const { addToast } = useToast()
     addToast({
       title: 'Settlement Approved',
@@ -65,7 +75,10 @@ describe('ToastNotification component and useToast composable', () => {
 
     const wrapper = mount(ToastNotification)
     const toastItem = wrapper.find('.toast-item')
-    expect(toastItem.classes()).toContain('border-l-success')
+    const iconBadge = wrapper.find('.toast-icon')
+    expect(toastItem.classes()).not.toContain('border-l-success')
+    expect(iconBadge.classes()).toContain('bg-emerald-50')
+    expect(iconBadge.classes()).toContain('text-emerald-500')
   })
 
   it('removes a toast when the close button is clicked', async () => {
