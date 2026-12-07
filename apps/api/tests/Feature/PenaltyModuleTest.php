@@ -441,8 +441,6 @@ class PenaltyModuleTest extends TestCase
         $this->withHeaders($this->employeeHeaders())->getJson('/api/penalties/admin/overview')->assertStatus(403);
         $this->withHeaders($this->employeeHeaders())->getJson('/api/penalties/admin/strikes')->assertStatus(403);
         $this->withHeaders($this->employeeHeaders())->postJson('/api/penalties/admin/appeals/1/review', ['decision' => 'approve'])->assertStatus(403);
-        $this->withHeaders($this->employeeHeaders())->postJson('/api/penalties/admin/strikes/1/waive', ['reason' => 'test'])->assertStatus(403);
-        $this->withHeaders($this->employeeHeaders())->postJson('/api/penalties/admin/users/1/reset', ['reason' => 'test'])->assertStatus(403);
     }
 
     public function test_admin_overview_and_strikes_filters(): void
@@ -665,26 +663,14 @@ class PenaltyModuleTest extends TestCase
             $this->assertStringContainsString('manual_admin', $e->getMessage());
         }
 
-        // Waive requires reason -> 422
-        $this->withHeaders($this->adminHeaders())
-            ->postJson("/api/penalties/admin/strikes/{$strike1->id}/waive", ['reason' => ''])
-            ->assertStatus(422);
-
-        // Waive -> 200
+        // Waive and manual reset routes are removed -> 404
         $this->withHeaders($this->adminHeaders())
             ->postJson("/api/penalties/admin/strikes/{$strike1->id}/waive", ['reason' => 'Verified valid exception.'])
-            ->assertOk()
-            ->assertJsonPath('data.status', 'waived');
+            ->assertStatus(404);
 
-        // Reset user -> 200
         $this->withHeaders($this->adminHeaders())
             ->postJson("/api/penalties/admin/users/{$this->employee->id}/reset", ['reason' => 'Quarterly compliance amnesty.'])
-            ->assertOk()
-            ->assertJsonPath('data.reset_count', 1)
-            ->assertJsonPath('data.current_cycle', 2);
-
-        $this->assertDatabaseHas('audit_logs', ['action_type' => 'PENALTY_STRIKE_WAIVED']);
-        $this->assertDatabaseHas('audit_logs', ['action_type' => 'PENALTY_CYCLE_RESET']);
+            ->assertStatus(404);
     }
 
     public function test_penalty_strikes_and_appeals_block_hard_deletes(): void

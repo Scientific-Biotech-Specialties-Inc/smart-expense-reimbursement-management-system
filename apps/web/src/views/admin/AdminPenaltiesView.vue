@@ -17,8 +17,6 @@ import {
 import {
   Search,
   Eye,
-  ShieldOff,
-  RotateCcw,
   ExternalLink,
   AlertCircle,
   X,
@@ -43,13 +41,6 @@ const reviewModalOpen = ref(false);
 const selectedAppeal = ref(null);
 const reviewComment = ref("");
 const reviewCommentError = ref("");
-
-// Waive / Reset Modal
-const actionModalOpen = ref(false);
-const actionMode = ref("waive"); // 'waive' | 'reset'
-const actionTarget = ref(null);
-const actionReason = ref("");
-const actionReasonError = ref("");
 
 onMounted(() => {
   loadAdminData();
@@ -171,41 +162,6 @@ async function submitReview(decision) {
     addToast({ type: "error", message: reviewCommentError.value });
   }
 }
-
-function openActionModal(mode, target) {
-  actionMode.value = mode;
-  actionTarget.value = target;
-  actionReason.value = "";
-  actionReasonError.value = "";
-  actionModalOpen.value = true;
-}
-
-async function submitWaiveOrReset() {
-  if (!actionTarget.value || penaltyStore.isSubmitting) return;
-  actionReasonError.value = "";
-
-  const trimmed = actionReason.value.trim();
-  if (!trimmed) {
-    actionReasonError.value = "A reason is required for audit compliance.";
-    return;
-  }
-
-  try {
-    if (actionMode.value === "waive") {
-      await penaltyStore.waiveStrike(actionTarget.value.id, { reason: trimmed });
-      addToast({ type: "success", message: "Strike waived and recorded in history." });
-    } else {
-      const userId = actionTarget.value.user_id ?? actionTarget.value.id;
-      await penaltyStore.resetUserStrikes(userId, { reason: trimmed });
-      addToast({ type: "success", message: "Active strikes reset to 0/3." });
-    }
-    actionModalOpen.value = false;
-    await loadAdminData();
-  } catch (err) {
-    actionReasonError.value = err?.message || "Action failed.";
-    addToast({ type: "error", message: actionReasonError.value });
-  }
-}
 </script>
 
 <template>
@@ -216,7 +172,7 @@ async function submitWaiveOrReset() {
         Penalty Management
       </h1>
       <p class="mt-1 text-sm text-slate-500">
-        Review employee compliance appeal letters, monitor 3-strike standing, and manage compliance actions.
+        Review employee compliance appeal letters, monitor 3-strike standing, and inspect strike history.
       </p>
     </div>
 
@@ -351,7 +307,6 @@ async function submitWaiveOrReset() {
               <th class="text-center">Active Strikes</th>
               <th>Standing</th>
               <th class="text-center">Cycle</th>
-              <th class="text-right">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -373,19 +328,6 @@ async function submitWaiveOrReset() {
               </td>
               <td class="text-center tabular-nums">
                 {{ row.current_cycle ?? 1 }}
-              </td>
-              <td class="text-right">
-                <div v-if="(row.active_strikes_count ?? 0) > 0" class="inline-flex items-center gap-2">
-                  <BaseButton
-                    :data-testid="`reset-user-${row.user_id ?? row.id}`"
-                    variant="secondary"
-                    size="sm"
-                    @click="openActionModal('reset', row)"
-                  >
-                    <RotateCcw class="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Reset Strikes</span>
-                  </BaseButton>
-                </div>
               </td>
             </tr>
           </tbody>
@@ -453,7 +395,7 @@ async function submitWaiveOrReset() {
               <th>Trigger & Reason</th>
               <th>Issued Date</th>
               <th>Status</th>
-              <th class="text-right">Action</th>
+              <th class="text-right">Resolution</th>
             </tr>
           </thead>
           <tbody>
@@ -480,18 +422,11 @@ async function submitWaiveOrReset() {
                 <StatusBadge :status="strike.status || 'active'" tier="medium" />
               </td>
               <td class="text-right">
-                <BaseButton
-                  v-if="strike.status === 'active'"
-                  :data-testid="`waive-strike-${strike.id}`"
-                  variant="secondary"
-                  size="sm"
-                  @click="openActionModal('waive', strike)"
-                >
-                  <ShieldOff class="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Waive Strike</span>
-                </BaseButton>
-                <span v-else class="text-xs text-slate-500">
+                <span v-if="strike.resolved_at" class="text-xs text-slate-500">
                   Resolved {{ formatMediumDate(strike.resolved_at) }}
+                </span>
+                <span v-else class="text-xs text-slate-400">
+                  Unresolved
                 </span>
               </td>
             </tr>
@@ -620,78 +555,6 @@ async function submitWaiveOrReset() {
           </BaseButton>
         </div>
       </div>
-    </BaseModal>
-
-    <!-- MODAL 2: WAIVE STRIKE OR RESET USER STRIKES -->
-    <BaseModal
-      :is-open="actionModalOpen"
-      max-width-class="max-w-md"
-      :title="actionMode === 'waive' ? 'Waive Compliance Strike' : 'Reset Active Strikes'"
-      description="Provide an audit justification to waive a strike or reset an employee cycle."
-      @close="actionModalOpen = false"
-    >
-      <form class="p-6 space-y-4" novalidate @submit.prevent="submitWaiveOrReset">
-        <div class="flex items-start justify-between border-b border-slate-200 pb-3">
-          <h3 class="text-lg font-bold text-slate-800">
-            {{ actionMode === "waive" ? "Waive Compliance Strike" : "Reset Active Strikes to 0" }}
-          </h3>
-          <button
-            type="button"
-            aria-label="Close modal"
-            class="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-            @click="actionModalOpen = false"
-          >
-            <X class="h-4 w-4" />
-          </button>
-        </div>
-
-        <p v-if="actionTarget" class="text-sm text-slate-600">
-          <template v-if="actionMode === 'waive'">
-            Waiving strike for
-            <span class="font-semibold text-slate-800">
-              {{ actionTarget.user?.name || actionTarget.user_name || `User #${actionTarget.user_id}` }}
-            </span>
-            ({{ actionTarget.source_reference || formatSourceModule(actionTarget.source_module) }}).
-          </template>
-          <template v-else>
-            Resetting all active strikes to 0/3 for
-            <span class="font-semibold text-slate-800">
-              {{ actionTarget.name || actionTarget.user_name || `User #${actionTarget.user_id ?? actionTarget.id}` }}
-            </span>.
-          </template>
-        </p>
-
-        <div>
-          <label for="action-reason" class="block text-sm font-semibold text-slate-700 mb-1.5">
-            Justification Reason
-          </label>
-          <textarea
-            id="action-reason"
-            v-model="actionReason"
-            rows="3"
-            class="input"
-            :class="{ 'input-error': actionReasonError }"
-            placeholder="Enter mandatory audit justification..."
-          />
-          <p v-if="actionReasonError" role="alert" class="mt-1 text-xs text-red-700">
-            {{ actionReasonError }}
-          </p>
-        </div>
-
-        <div class="flex items-center justify-end gap-3 border-t border-slate-200 pt-4">
-          <BaseButton variant="secondary" @click="actionModalOpen = false">
-            Cancel
-          </BaseButton>
-          <BaseButton
-            data-testid="confirm-waive-reset-btn"
-            type="submit"
-            variant="primary"
-            :loading="penaltyStore.isSubmitting"
-          >
-            {{ actionMode === "waive" ? "Confirm Waive" : "Confirm Reset" }}
-          </BaseButton>
-        </div>
-      </form>
     </BaseModal>
   </div>
 </template>
