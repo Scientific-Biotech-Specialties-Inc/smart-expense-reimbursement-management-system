@@ -173,6 +173,13 @@ class LiquidationController extends Controller
                 ]);
             }
 
+            $eventType = trim((string) ($receiptData['event_type'] ?? $receiptData['eventType'] ?? $receipt->event_type ?? ''));
+            if ($eventType === '') {
+                throw ValidationException::withMessages([
+                    'receipts' => ['Type of event is required for every receipt in a liquidation.'],
+                ]);
+            }
+
             $updatePayload = $conversionService->enrichReceiptPayload([
                 'vendor_name' => $receiptData['vendor_name'] ?? $receiptData['vendor'] ?? $receipt->vendor_name,
                 'transaction_date' => $receiptData['transaction_date'] ?? $receiptData['date'] ?? $receipt->transaction_date,
@@ -181,6 +188,7 @@ class LiquidationController extends Controller
                 'tin' => $receiptData['tin'] ?? $receipt->tin,
                 'invoice_number' => $receiptData['invoice_number'] ?? $receiptData['invoiceNumber'] ?? $receipt->invoice_number,
                 'expense_category_id' => $receiptData['expense_category_id'] ?? $receiptData['categoryId'] ?? $receipt->expense_category_id ?? null,
+                'event_type' => $eventType,
                 'location' => $receiptData['location'] ?? $receipt->location ?? null,
                 'currency' => $receiptData['currency'] ?? $receipt->currency ?? 'PHP',
                 'vat_classification' => $receiptData['vat_classification'] ?? $receiptData['vatClassification'] ?? $receipt->vat_classification ?? 'vat',

@@ -235,7 +235,7 @@ class RequestAuditTrailTest extends TestCase
         $resLiq = $this->withHeaders(['Authorization' => 'Bearer ' . $employeeToken])
             ->postJson('/api/liquidations', [
                 'cash_advance_id' => $advance->id,
-                'receipts' => json_encode([['id' => $receipt->id]]),
+                'receipts' => json_encode([['id' => $receipt->id, 'event_type' => 'Client Meeting']]),
                 'total_expense_amount' => 3000.00,
             ]);
         $resLiq->assertStatus(210);

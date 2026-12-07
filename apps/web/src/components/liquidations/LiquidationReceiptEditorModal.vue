@@ -44,7 +44,7 @@ const failedReceipts = computed(() =>
 const hasIncomplete = computed(() =>
   props.receipts.some((r) => {
     if (!r || r.ocrStatus === "processing") return false;
-    return getMissingReceiptFields(r).length > 0;
+    return getMissingReceiptFields(r, { requireEventType: true }).length > 0;
   }),
 );
 

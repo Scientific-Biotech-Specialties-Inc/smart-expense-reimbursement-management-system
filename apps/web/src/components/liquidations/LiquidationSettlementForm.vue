@@ -660,6 +660,9 @@ function isReceiptIncomplete(receipt) {
     receipt.categoryId ??
     receipt.expense_category_id ??
     receipt.ocrData?.expense_category_id;
+  const eventType = String(
+    receipt.eventType || receipt.event_type || receipt.ocrData?.event_type || "",
+  ).trim();
   const amount = getReceiptAmount(receipt);
 
   return (
@@ -668,6 +671,7 @@ function isReceiptIncomplete(receipt) {
     !tin ||
     !invoice ||
     !categoryId ||
+    !eventType ||
     !Number.isFinite(amount) ||
     amount <= 0
   );

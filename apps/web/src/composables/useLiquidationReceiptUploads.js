@@ -75,7 +75,9 @@ export function useLiquidationReceiptUploads({
 
   function notifyMissingFieldsAfterTick(entry) {
     nextTick(() => {
-      const warning = markOcrReturnedAndGetMissingWarning(entry)
+      const warning = markOcrReturnedAndGetMissingWarning(entry, {
+        requireEventType: true,
+      })
       if (warning) {
         addToast({ message: warning, type: 'warning' })
       }

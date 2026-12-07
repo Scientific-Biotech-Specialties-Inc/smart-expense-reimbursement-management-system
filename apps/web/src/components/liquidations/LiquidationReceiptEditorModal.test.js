@@ -119,4 +119,18 @@ describe("LiquidationReceiptEditorModal", () => {
 
     expect(wrapper.find('[data-testid="base-modal-stub"]').exists()).toBe(false);
   });
+
+  it("shows missing-fields warning instead of ready status when eventType is empty", () => {
+    const missingEventTypeReceipt = {
+      ...sampleReceipt,
+      eventType: "",
+    };
+    const wrapper = mountModal({
+      mode: "edit",
+      receipts: [missingEventTypeReceipt],
+    });
+
+    expect(wrapper.text()).toContain("Some required receipt fields are missing");
+    expect(wrapper.text()).not.toContain("1 receipt ready.");
+  });
 });

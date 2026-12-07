@@ -370,6 +370,7 @@ class PenaltyModuleTest extends TestCase
                     'vendor_name' => 'Liq Vendor',
                     'transaction_date' => Carbon::now()->toDateString(),
                     'total_amount' => 1000.00,
+                    'event_type' => 'Client Meeting',
                 ]],
                 'total_expense_amount' => 1000.00,
             ]);
