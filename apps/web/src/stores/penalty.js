@@ -221,50 +221,6 @@ export const usePenaltyStore = defineStore("penalty", () => {
     }
   }
 
-  async function waiveStrike(strikeId, { reason }) {
-    isSubmitting.value = true;
-    error.value = null;
-    try {
-      const response = await apiFetch(`/api/serms/penalties/admin/strikes/${strikeId}/waive`, {
-        method: "POST",
-        body: JSON.stringify({ reason }),
-      });
-      if (!response.ok) {
-        const msg = await extractErrorMessage(response, "Failed to waive strike.");
-        throw new Error(msg);
-      }
-      const json = await response.json();
-      return unwrapPayload(json);
-    } catch (err) {
-      error.value = err?.message || "Failed to waive strike.";
-      throw err;
-    } finally {
-      isSubmitting.value = false;
-    }
-  }
-
-  async function resetUserStrikes(userId, { reason }) {
-    isSubmitting.value = true;
-    error.value = null;
-    try {
-      const response = await apiFetch(`/api/serms/penalties/admin/users/${userId}/reset`, {
-        method: "POST",
-        body: JSON.stringify({ reason }),
-      });
-      if (!response.ok) {
-        const msg = await extractErrorMessage(response, "Failed to reset strikes.");
-        throw new Error(msg);
-      }
-      const json = await response.json();
-      return unwrapPayload(json);
-    } catch (err) {
-      error.value = err?.message || "Failed to reset strikes.";
-      throw err;
-    } finally {
-      isSubmitting.value = false;
-    }
-  }
-
   return {
     activeStrikesCount,
     strikeLimit,
@@ -289,7 +245,5 @@ export const usePenaltyStore = defineStore("penalty", () => {
     fetchAdminOverview,
     fetchAdminStrikes,
     reviewAppeal,
-    waiveStrike,
-    resetUserStrikes,
   };
 });

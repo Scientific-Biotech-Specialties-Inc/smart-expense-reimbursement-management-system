@@ -8,6 +8,11 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
 
 ## [Unreleased] - Dec 7, 2026
 
+### Removed
+- **Admin Waive Strike & Manual Reset Strikes (`docs/SERMS.md`, `apps/api`, `apps/web`):**
+  - Removed `POST /api/penalties/admin/strikes/{id}/waive` and `POST /api/penalties/admin/users/{userId}/reset` routes, `PenaltyController::waiveStrike` / `resetUserStrikes`, and `PenaltyStrikeService::waiveStrike` / `resetUserStrikes` so strikes can only be reset via approved Compliance Appeal Letters.
+  - Removed `waiveStrike` / `resetUserStrikes` from `stores/penalty.js` and removed the Reset Strikes button/column, Waive Strike button, and Waive/Reset modal from `AdminPenaltiesView.vue` (replacing the Strike Ledger `Action` column with read-only `Resolution` status), backed by updated `PenaltyModuleTest` and `AdminPenaltiesView.test.js`.
+
 ### Changed
 - **3-Strike Penalty Hold Enforced Across PRS & TS Integrations (`docs/SERMS.md`, `apps/api`):**
   - Added `PenaltyStrikeService::assertEmailNotPenalized(?string $email)` and wired it before transaction/upload work in `PrsCashAdvanceService::createOrGetForItinerary()`, `PrsActivityReimbursementService::importFromRequest()`, `PrsReimbursementImportService::import()`, and `TsReimbursementImportService::importFromRequest()`.

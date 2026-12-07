@@ -149,7 +149,7 @@ describe("AdminPenaltiesView", () => {
     );
   });
 
-  it("omits manual strike controls and leaves 0/3 standing actions blank while keeping Reset Strikes for 1+ strikes", async () => {
+  it("omits manual strike, reset strikes, and waive strike controls across Employee Standings and Strike History", async () => {
     apiFetchMock.mockImplementation(async (url, opts = {}) => {
       if (url.startsWith("/api/serms/penalties/admin/overview")) {
         return { ok: true, json: async () => makeOverviewPayload() };
@@ -171,51 +171,20 @@ describe("AdminPenaltiesView", () => {
     await standingsTab.trigger("click");
 
     expect(wrapper.text()).not.toContain("Issue Strike");
-    expect(wrapper.find('[data-testid="reset-user-10"]').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain("Reset Strikes");
+    expect(wrapper.find('[data-testid="reset-user-10"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="reset-user-22"]').exists()).toBe(false);
 
     const rows = wrapper.findAll("tbody tr");
     expect(rows).toHaveLength(2);
-    const zeroStrikeActionsCell = rows[1].findAll("td").at(-1);
-    expect(zeroStrikeActionsCell.text().trim()).toBe("");
-  });
-
-  it("requires reason and waives an active strike from Strike History tab", async () => {
-    apiFetchMock.mockImplementation(async (url, opts = {}) => {
-      if (url.startsWith("/api/serms/penalties/admin/overview")) {
-        return { ok: true, json: async () => makeOverviewPayload() };
-      }
-      if (url.startsWith("/api/serms/penalties/admin/strikes") && !opts.method) {
-        return { ok: true, json: async () => makeStrikesPayload() };
-      }
-      if (url === "/api/serms/penalties/admin/strikes/301/waive") {
-        return { ok: true, json: async () => ({ data: { status: "waived" } }) };
-      }
-      return { ok: true, json: async () => ({ data: {} }) };
-    });
-
-    const wrapper = mount(AdminPenaltiesView, mountOptions);
-    await flushPromises();
 
     const historyTab = wrapper
       .findAll("button")
       .find((b) => b.text() === "Strike History");
     await historyTab.trigger("click");
 
-    await wrapper.find('[data-testid="waive-strike-301"]').trigger("click");
-    await wrapper.find("form").trigger("submit");
-    expect(wrapper.text()).toContain("reason is required");
-
-    await wrapper.find("#action-reason").setValue("Approved exception for medical leave");
-    await wrapper.find("form").trigger("submit");
-    await flushPromises();
-
-    expect(apiFetchMock).toHaveBeenCalledWith(
-      "/api/serms/penalties/admin/strikes/301/waive",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ reason: "Approved exception for medical leave" }),
-      }),
-    );
+    expect(wrapper.text()).not.toContain("Waive Strike");
+    expect(wrapper.find('[data-testid="waive-strike-301"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain("Unresolved");
   });
 });
