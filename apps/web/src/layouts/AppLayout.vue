@@ -17,7 +17,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-import { Bell, LogOut, PanelLeft, User } from "lucide-vue-next";
+import { Bell, LayoutGrid, LogOut, PanelLeft, User } from "lucide-vue-next";
 
 const auth = useAuthStore();
 const notif = useNotificationStore();
@@ -84,6 +84,10 @@ function toggleSidebar() {
   } else {
     sidebarOpen.value = !sidebarOpen.value;
   }
+}
+
+function goToHub() {
+  auth.redirectToHub();
 }
 
 async function logout() {
@@ -340,11 +344,11 @@ async function logout() {
               <DropdownMenuSeparator />
 
               <DropdownMenuItem
-                class="text-red-600 hover:bg-red-50 focus:bg-red-50 focus:text-red-700"
-                @select="logout"
+                data-testid="menu-back-to-hub"
+                @select="goToHub"
               >
-                <LogOut class="w-4 h-4 text-red-500 mr-2" />
-                <span>Logout</span>
+                <LayoutGrid class="w-4 h-4 text-slate-500 mr-2" />
+                <span>Back to Hub</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
