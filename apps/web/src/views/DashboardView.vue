@@ -9,6 +9,10 @@ import { usePenaltyStore } from "@/stores/penalty";
 import BaseKpiGrid from "@/components/base/BaseKpiGrid.vue";
 import SkeletonLoader from "@/components/base/SkeletonLoader.vue";
 import { formatPeso } from "@/utils/formatters";
+import {
+  isTerminalLiquidationStatus,
+  resolvePersistedPenalties,
+} from "@/utils/liquidationPenalties";
 import { Bar, Line, Pie } from "vue-chartjs";
 import {
   Chart as ChartJS,
@@ -27,7 +31,6 @@ import {
   Wallet,
   Banknote,
   ReceiptText,
-  Clock,
   AlertTriangle,
 } from "lucide-vue-next";
 
@@ -269,66 +272,88 @@ const employeePieData = computed(() => {
 // ADMIN DASHBOARD
 // ══════════════════════════════════════════════════
 
+const ADMIN_REIMBURSEMENT_STATUSES = new Set(["approved", "granted", "paid"]);
+const ADMIN_CASH_ADVANCE_STATUSES = new Set([
+  "approved",
+  "disbursed",
+  "signed",
+  "unliquidated",
+  "under-review",
+  "incomplete",
+  "overdue",
+  "liquidated",
+  "settled",
+]);
+const ADMIN_LIQUIDATION_STATUSES = new Set(["approved", "liquidated", "settled"]);
+
+function sumByStatuses(items, allowedStatuses, amountKey = "amount") {
+  return (items || []).reduce((sum, item) => {
+    const status = String(item?.status || "").toLowerCase().trim();
+    if (!allowedStatuses.has(status)) return sum;
+    const val = Number(item?.[amountKey]);
+    return sum + (Number.isFinite(val) ? val : 0);
+  }, 0);
+}
+
 const adminKpis = computed(() => {
-  const pendingApproval = rStore.items.filter((i) =>
-    ["pending", "submitted"].includes(String(i.status || "").toLowerCase()),
-  ).length;
-  const pendingCashAdvance = caStore.items.filter(
-    (i) => String(i.status || "").toLowerCase() === "pending",
-  ).length;
-  const pendingLiquidating = liqStore.settlements.filter((i) =>
-    ["pending", "under-review"].includes(String(i.status || "").toLowerCase()),
-  ).length;
+  // Exclude settled/liquidated/rejected advances so only unsettled overdue late fees are summed.
+  const totalAccruedLateFees = (caStore.items || []).reduce((sum, item) => {
+    if (isTerminalLiquidationStatus(item?.status)) return sum;
+    return sum + resolvePersistedPenalties(item);
+  }, 0);
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const overdueLiquidation = caStore.items.filter((i) => {
-    const s = String(i.status || "").toLowerCase();
-    if (s === "overdue") return true;
-    if (!["disbursed", "signed", "approved"].includes(s)) return false;
-    const dueStr = i.expected_liquidation_date || i.dueDate;
-    if (!dueStr) return false;
-    const due = new Date(dueStr);
-    return !isNaN(due.getTime()) && due < today;
-  }).length;
+  const totalReimbursementRequests = sumByStatuses(
+    rStore.items,
+    ADMIN_REIMBURSEMENT_STATUSES,
+    "amount",
+  );
+  const totalCashAdvanceRequests = sumByStatuses(
+    caStore.items,
+    ADMIN_CASH_ADVANCE_STATUSES,
+    "amount",
+  );
+  const totalLiquidationRequests = sumByStatuses(
+    liqStore.settlements,
+    ADMIN_LIQUIDATION_STATUSES,
+    "total_expense_amount",
+  );
 
   return [
     {
-      label: "Pending Approval",
-      value: pendingApproval,
-      sub: "Awaiting sign-off",
-      icon: Clock,
-      iconBg: "bg-amber-100",
-      iconColor: "text-amber-600",
-      accent: "bg-amber-500",
+      label: "Total Accrued Late Fees",
+      value: formatPeso(totalAccruedLateFees),
+      sub: "Unsettled overdue advances",
+      icon: AlertTriangle,
+      iconBg: "bg-red-100",
+      iconColor: "text-red-500",
+      accent: "bg-red-500",
     },
     {
-      label: "Pending Cash Advance",
-      value: pendingCashAdvance,
-      sub: "Unreleased requests",
+      label: "Total Reimbursement Requests",
+      value: formatPeso(totalReimbursementRequests),
+      sub: "Approved & granted claims",
+      icon: Wallet,
+      iconBg: "bg-emerald-100",
+      iconColor: "text-emerald-600",
+      accent: "bg-emerald-500",
+    },
+    {
+      label: "Total Cash Advance Requests",
+      value: formatPeso(totalCashAdvanceRequests),
+      sub: "Approved & disbursed advances",
       icon: Banknote,
       iconBg: "bg-accent-100",
       iconColor: "text-accent-600",
       accent: "bg-accent",
     },
     {
-      label: "Pending Liquidating",
-      value: pendingLiquidating,
-      sub: "Under processing",
+      label: "Total Liquidation Requests",
+      value: formatPeso(totalLiquidationRequests),
+      sub: "Approved & liquidated reports",
       icon: ReceiptText,
       iconBg: "bg-violet-100",
       iconColor: "text-violet-600",
       accent: "bg-violet-500",
-    },
-    {
-      label: "Overdue Liquidation",
-      value: overdueLiquidation,
-      sub: "Past due date",
-      icon: AlertTriangle,
-      iconBg: "bg-red-100",
-      iconColor: "text-red-500",
-      accent: "bg-red-500",
     },
   ];
 });

@@ -34,7 +34,7 @@ defineProps({
     </template>
     <template v-else>
       <div v-for="kpi in kpis" :key="kpi.label" class="kpi-card group">
-        <p class="kpi-value truncate" :title="formatKpiValue(kpi.value)">{{ formatKpiValue(kpi.value) }}</p>
+        <p class="kpi-value tabular-nums truncate" :title="formatKpiValue(kpi.value)">{{ formatKpiValue(kpi.value) }}</p>
         <p class="kpi-label">{{ kpi.label }}</p>
         <div
           v-if="kpi.subtext"
