@@ -5,6 +5,7 @@ import AppLayout from './AppLayout.vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createWebHistory } from 'vue-router'
 import { useNotificationStore } from '@/stores/notification'
+import { useAuthStore } from '@/stores/auth'
 
 const dummy = { template: '<div>Page</div>' }
 const router = createRouter({
@@ -137,5 +138,37 @@ describe('AppLayout Navigation Chrome', () => {
       global: { plugins: [router] }
     })
     expect(wrapper.find('aside').exists()).toBe(false)
+  })
+
+  it('renders Back to Hub instead of Logout in the profile dropdown and navigates to auth hub', async () => {
+    const authStore = useAuthStore()
+    const redirectSpy = vi.spyOn(authStore, 'redirectToHub').mockImplementation(() => {})
+
+    const wrapper = mount(AppLayout, {
+      global: {
+        plugins: [router],
+        stubs: {
+          DropdownMenu: { template: '<div><slot /></div>' },
+          DropdownMenuTrigger: { template: '<div><slot /></div>' },
+          DropdownMenuContent: { template: '<div data-testid="profile-dropdown-content"><slot /></div>' },
+          DropdownMenuSeparator: { template: '<hr />' },
+          DropdownMenuItem: {
+            props: ['disabled'],
+            emits: ['select'],
+            template: '<button type="button" v-bind="$attrs" @click="$emit(\'select\')"><slot /></button>',
+          },
+        },
+      },
+    })
+
+    const dropdown = wrapper.find('[data-testid="profile-dropdown-content"]')
+    const backToHubItem = dropdown.find('[data-testid="menu-back-to-hub"]')
+
+    expect(backToHubItem.exists()).toBe(true)
+    expect(backToHubItem.text()).toContain('Back to Hub')
+    expect(dropdown.text()).not.toContain('Logout')
+
+    await backToHubItem.trigger('click')
+    expect(redirectSpy).toHaveBeenCalledTimes(1)
   })
 })
