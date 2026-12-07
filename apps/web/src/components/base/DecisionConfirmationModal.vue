@@ -38,6 +38,10 @@ const props = defineProps({
     type: String,
     default: "",
   },
+  stepOneDescription: {
+    type: String,
+    default: "",
+  },
   minCommentLength: {
     type: Number,
     default: 10,
@@ -134,6 +138,27 @@ watch(
 const isCommentMode = computed(() =>
   ["reject", "revise", "revert"].includes(effectiveMode.value),
 );
+
+const isTwoStep = computed(() => isCommentMode.value && props.requirePassword);
+
+const stepOneLabel = computed(() => {
+  if (effectiveMode.value === "revert") return "Revert reason";
+  if (effectiveMode.value === "revise") return "Revision instructions";
+  return "Rejection reason";
+});
+
+const stepOneMessage = computed(() => {
+  const defaultMessage =
+    effectiveMode.value === "revert"
+      ? "Provide a reason for reverting this request to Pending."
+      : effectiveMode.value === "revise"
+        ? "Provide revision instructions for the applicant."
+        : "Provide a reason for rejecting this request.";
+  if (isTwoStep.value) {
+    return props.stepOneDescription || defaultMessage;
+  }
+  return props.description || defaultMessage;
+});
 
 const trimmedCommentLength = computed(
   () => (localComment.value || "").trim().length,
@@ -286,14 +311,14 @@ function handleFinalConfirm() {
   <BaseModal
     :isOpen="isOpen"
     :z-index-class="zIndexClass"
-    :title="config.title"
-    :description="config.promptMessage"
+    :title="isConfirmStep && isCommentMode ? config.promptTitle : config.title"
+    :description="isCommentMode && !isConfirmStep ? stepOneMessage : config.promptMessage"
     @close="handleClose"
     contentClass="!p-0 gap-0 overflow-hidden"
   >
     <!-- Header -->
     <div
-      class="border-b border-slate-200 px-6 py-4"
+      class="border-b border-slate-200 px-6 py-4 flex items-center justify-between gap-3"
       :class="config.headerBgClass"
     >
       <h3
@@ -301,12 +326,19 @@ function handleFinalConfirm() {
         :class="config.headerTitleClass"
       >
         {{
-          isConfirmStep &&
-          ["reject", "revise", "revert"].includes(effectiveMode)
+          isConfirmStep && isCommentMode
             ? config.promptTitle
             : config.title
         }}
       </h3>
+      <span
+        v-if="isTwoStep"
+        data-testid="decision-step-counter"
+        class="text-xs font-medium tabular-nums shrink-0 opacity-80"
+        :class="config.headerTitleClass"
+      >
+        Step {{ isConfirmStep ? 2 : 1 }} of 2
+      </span>
     </div>
 
     <!-- Content Area -->
@@ -318,14 +350,7 @@ function handleFinalConfirm() {
         "
       >
         <p class="text-sm text-slate-600 leading-relaxed">
-          {{
-            description ||
-            (effectiveMode === "revert"
-              ? "Provide a reason for reverting this request to Pending."
-              : effectiveMode === "revise"
-                ? "Provide revision instructions for the applicant."
-                : "Provide a reason for rejecting this request.")
-          }}
+          {{ stepOneMessage }}
         </p>
 
         <div class="space-y-1.5">
@@ -333,13 +358,7 @@ function handleFinalConfirm() {
             for="decision-reason-textarea"
             class="block text-xs font-medium text-slate-700"
           >
-            {{
-              effectiveMode === "revert"
-                ? "Revert reason"
-                : effectiveMode === "revise"
-                  ? "Revision instructions"
-                  : "Rejection reason"
-            }}
+            {{ stepOneLabel }}
           </label>
           <textarea
             id="decision-reason-textarea"
@@ -469,18 +488,12 @@ function handleFinalConfirm() {
 
         <div
           v-if="
-            ['reject', 'revise', 'revert'].includes(effectiveMode) && localComment
+            ['reject', 'revert'].includes(effectiveMode) && localComment
           "
           class="rounded-lg bg-slate-50 px-3 py-2.5 space-y-1"
         >
           <p class="text-xs font-medium text-slate-500">
-            {{
-              effectiveMode === "revert"
-                ? "Revert reason"
-                : effectiveMode === "revise"
-                  ? "Revision instructions"
-                  : "Rejection reason"
-            }}
+            {{ stepOneLabel }}
           </p>
           <p class="text-xs text-slate-700 break-words">
             "{{ localComment }}"
