@@ -5,7 +5,8 @@ import { withEncryptedPassword } from '../utils/crypto'
 import {
   DAILY_PENALTY_PHP,
   computePenaltyDaysPastGrace,
-  sumPenaltyRecords,
+  isTerminalLiquidationStatus,
+  resolvePersistedPenalties,
 } from '../utils/liquidationPenalties'
 
 export const useLiquidationStore = defineStore('liquidation', () => {
@@ -60,18 +61,12 @@ export const useLiquidationStore = defineStore('liquidation', () => {
     }
 
     // 1. Calculate sum of persisted penalties from backend
-    let penalty = sumPenaltyRecords(advance.penalties)
-    if (penalty === 0 && advance.penalties_total !== undefined && advance.penalties_total !== null) {
-      const explicitTotal = Number(advance.penalties_total)
-      if (Number.isFinite(explicitTotal) && explicitTotal > 0) {
-        penalty = explicitTotal
-      }
-    }
+    let penalty = resolvePersistedPenalties(advance)
 
     // 2. Overdue calculation (7-day grace period; pauses while pending/under-review/approved)
     const normalizedStatus = String(advance.status || '').toLowerCase().trim()
     const isAuditing = ['pending', 'under-review', 'approved'].includes(normalizedStatus)
-    const isTerminal = ['liquidated', 'settled', 'rejected'].includes(normalizedStatus)
+    const isTerminal = isTerminalLiquidationStatus(normalizedStatus)
     const daysOverdue = computePenaltyDaysPastGrace(dueDate, today)
     const isOverdue = !isTerminal && (
       normalizedStatus === 'overdue' ||
