@@ -245,7 +245,7 @@ describe("CashAdvanceTable Disbursement Column", () => {
     ]);
   });
 
-  it("displays green, orange/amber, red, neutral Disbursed, and dash states matching StatusBadge styling", () => {
+  it("displays green, orange/amber, red, green Disbursed, and dash states matching StatusBadge styling", () => {
     const wrapper = mount(CashAdvanceTable, {
       props: { rows: sampleRows, isAdmin: false, isLoading: false },
     });
@@ -285,10 +285,10 @@ describe("CashAdvanceTable Disbursement Column", () => {
       expect.arrayContaining(["bg-red-50", "text-red-700", "border-red-300"]),
     );
 
-    // Already disbursed -> neutral Disbursed pill with actual date tooltip
+    // Already disbursed -> green success Disbursed pill with actual date tooltip
     expect(badges[5].text()).toBe("Disbursed");
     expect(badges[5].classes()).toEqual(
-      expect.arrayContaining(["bg-slate-100", "text-slate-700", "border-slate-300"]),
+      expect.arrayContaining(["bg-emerald-50", "text-emerald-700", "border-emerald-300"]),
     );
     expect(badges[5].attributes("title")).toBe("Disbursed on Nov 20, 2026");
 

@@ -119,7 +119,7 @@ function getDisbursementBadge(row) {
     const disbursedFormatted = disbursedRaw ? formatDate(disbursedRaw) : null;
     return {
       label: "Disbursed",
-      badgeClass: "bg-slate-100 text-slate-700 border border-slate-300",
+      badgeClass: "bg-emerald-50 text-emerald-700 border border-emerald-300",
       title:
         disbursedFormatted && disbursedFormatted !== "—"
           ? `Disbursed on ${disbursedFormatted}`
