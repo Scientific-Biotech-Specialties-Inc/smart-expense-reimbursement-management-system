@@ -6,6 +6,8 @@ import { extractErrorMessage, unwrapPayload } from "@/utils/apiResponse";
 export const useEmployeeOverviewStore = defineStore("employeeOverview", () => {
   const directory = ref({
     period: "all",
+    date_from: null,
+    date_to: null,
     departments: [],
     kpis: {
       total_employees: 0,
@@ -48,6 +50,8 @@ export const useEmployeeOverviewStore = defineStore("employeeOverview", () => {
     standing = "all",
     department = "all",
     period = "all",
+    dateFrom = "",
+    dateTo = "",
     page = 1,
     perPage = 10,
     sortBy = "",
@@ -68,6 +72,10 @@ export const useEmployeeOverviewStore = defineStore("employeeOverview", () => {
       if (standing && standing !== "all") params.set("standing", standing);
       if (department && department !== "all") params.set("department", department);
       if (period) params.set("period", period);
+      if (period === "custom") {
+        if (dateFrom) params.set("date_from", dateFrom);
+        if (dateTo) params.set("date_to", dateTo);
+      }
       if (sortBy) {
         params.set("sort_by", sortBy);
         params.set("sort_dir", sortDir || "asc");
@@ -102,6 +110,8 @@ export const useEmployeeOverviewStore = defineStore("employeeOverview", () => {
 
       directory.value = {
         period: data.period || period || "all",
+        date_from: data.date_from || (period === "custom" && dateFrom ? dateFrom : null),
+        date_to: data.date_to || (period === "custom" && dateTo ? dateTo : null),
         departments: Array.isArray(data.departments) ? data.departments : [],
         kpis: {
           total_employees: Number(data.kpis?.total_employees ?? 0),
@@ -153,7 +163,7 @@ export const useEmployeeOverviewStore = defineStore("employeeOverview", () => {
     detailError.value = null;
   }
 
-  async function fetchEmployeeDetail(userId, { period = "all" } = {}) {
+  async function fetchEmployeeDetail(userId, { period = "all", dateFrom = "", dateTo = "" } = {}) {
     const seq = ++detailRequestSeq;
     detailAbortController?.abort();
     detailAbortController =
@@ -164,6 +174,10 @@ export const useEmployeeOverviewStore = defineStore("employeeOverview", () => {
     try {
       const params = new URLSearchParams();
       if (period) params.set("period", period);
+      if (period === "custom") {
+        if (dateFrom) params.set("date_from", dateFrom);
+        if (dateTo) params.set("date_to", dateTo);
+      }
       const qs = params.toString();
 
       const response = await apiFetch(

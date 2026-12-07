@@ -11,6 +11,8 @@ import StatusBadge from "@/components/base/StatusBadge.vue";
 import SkeletonLoader from "@/components/base/SkeletonLoader.vue";
 import EmployeeOverviewDetailsModal from "@/components/employees/EmployeeOverviewDetailsModal.vue";
 import {
+  FINANCIAL_PERIOD_OPTIONS,
+  formatFinancialPeriodLabel,
   formatPhpAmount,
   parsePositiveIntParam,
 } from "@/utils/penaltyFormatters";
@@ -56,16 +58,11 @@ const STATUS_TO_STANDING = {
   "Pending Appeals": "pending_appeal",
 };
 
-const PERIOD_OPTIONS = [
-  { value: "all", label: "All Time" },
-  { value: "month", label: "This Month" },
-  { value: "quarter", label: "This Quarter" },
-  { value: "year", label: "This Year" },
-];
-
 const activeStandingStatus = ref("All");
 const selectedDepartment = ref("all");
 const selectedPeriod = ref("all");
+const customDateFrom = ref("");
+const customDateTo = ref("");
 const searchQuery = ref("");
 
 const sortKey = ref("");
@@ -100,10 +97,28 @@ const standingFilter = computed(
 
 const departments = computed(() => overviewStore.directory?.departments || []);
 
-const activePeriodLabel = computed(
-  () =>
-    PERIOD_OPTIONS.find((opt) => opt.value === selectedPeriod.value)?.label ||
-    "All Time",
+const dateRangeError = computed(() => {
+  if (
+    selectedPeriod.value === "custom" &&
+    customDateFrom.value &&
+    customDateTo.value &&
+    customDateFrom.value > customDateTo.value
+  ) {
+    return "Start date must be on or before end date.";
+  }
+  return "";
+});
+
+const hasCustomDates = computed(() =>
+  Boolean(customDateFrom.value || customDateTo.value),
+);
+
+const activePeriodLabel = computed(() =>
+  formatFinancialPeriodLabel(
+    selectedPeriod.value,
+    customDateFrom.value,
+    customDateTo.value,
+  ),
 );
 
 const employees = computed(() => overviewStore.directory?.employees || []);
@@ -144,28 +159,57 @@ onBeforeUnmount(() => {
   cancelPendingSearch();
 });
 
-watch([activeStandingStatus, selectedDepartment, selectedPeriod], () => {
-  cancelPendingSearch();
-  currentPage.value = 1;
-  loadDirectory(1);
-  if (detailModalOpen.value && viewingUserId.value) {
-    overviewStore
-      .fetchEmployeeDetail(viewingUserId.value, {
-        period: selectedPeriod.value,
-      })
-      .catch((err) => {
-        if (err?.status === 404) {
-          closeEmployeeDetailModal();
-          addToast({ type: "error", message: "Employee record not found." });
-          return;
-        }
-        addToast({
-          type: "error",
-          message: err?.message || "Failed to refresh employee details.",
-        });
-      });
+function getActivePeriodPayload() {
+  if (selectedPeriod.value !== "custom") {
+    return { period: selectedPeriod.value, dateFrom: "", dateTo: "" };
   }
-});
+  if (dateRangeError.value) {
+    return {
+      period: overviewStore.directory?.period || "all",
+      dateFrom: overviewStore.directory?.date_from || "",
+      dateTo: overviewStore.directory?.date_to || "",
+    };
+  }
+  return {
+    period: "custom",
+    dateFrom: customDateFrom.value,
+    dateTo: customDateTo.value,
+  };
+}
+
+function clearCustomDates() {
+  customDateFrom.value = "";
+  customDateTo.value = "";
+}
+
+watch(
+  [activeStandingStatus, selectedDepartment, selectedPeriod, customDateFrom, customDateTo],
+  ([, , nextPeriod, nextFrom, nextTo], [, , prevPeriod]) => {
+    if (dateRangeError.value) return;
+    if (nextPeriod === "custom" && prevPeriod !== "custom" && !nextFrom && !nextTo) {
+      return;
+    }
+
+    cancelPendingSearch();
+    currentPage.value = 1;
+    loadDirectory(1);
+    if (detailModalOpen.value && viewingUserId.value) {
+      overviewStore
+        .fetchEmployeeDetail(viewingUserId.value, getActivePeriodPayload())
+        .catch((err) => {
+          if (err?.status === 404) {
+            closeEmployeeDetailModal();
+            addToast({ type: "error", message: "Employee record not found." });
+            return;
+          }
+          addToast({
+            type: "error",
+            message: err?.message || "Failed to refresh employee details.",
+          });
+        });
+    }
+  },
+);
 
 watch(searchQuery, () => {
   cancelPendingSearch();
@@ -263,12 +307,15 @@ async function handleInitialQueryDeepLink() {
 
 async function loadDirectory(page = currentPage.value) {
   currentPage.value = page;
+  const periodPayload = getActivePeriodPayload();
   await overviewStore
     .fetchDirectory({
       search: searchQuery.value.trim(),
       standing: standingFilter.value,
       department: selectedDepartment.value,
-      period: selectedPeriod.value,
+      period: periodPayload.period,
+      dateFrom: periodPayload.dateFrom,
+      dateTo: periodPayload.dateTo,
       page,
       perPage: pageSize,
       sortBy: sortKey.value,
@@ -325,9 +372,7 @@ async function openEmployeeDetailModal(userId) {
   syncQueryParam("user", parsedId);
 
   try {
-    await overviewStore.fetchEmployeeDetail(parsedId, {
-      period: selectedPeriod.value,
-    });
+    await overviewStore.fetchEmployeeDetail(parsedId, getActivePeriodPayload());
   } catch (err) {
     if (err?.status === 404) {
       closeEmployeeDetailModal();
@@ -428,31 +473,111 @@ function getEmployeeActions(row) {
             </select>
           </div>
 
-          <div class="space-y-1.5">
-            <p class="input-label">Financial Period</p>
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <p class="input-label !mb-0">Financial Period</p>
+              <button
+                v-if="selectedPeriod === 'custom'"
+                type="button"
+                data-testid="period-date-clear"
+                :disabled="!hasCustomDates"
+                class="text-[11px] font-semibold text-primary transition-colors duration-150 ease-out hover:text-primary/80 disabled:cursor-not-allowed disabled:text-slate-300"
+                @click="clearCustomDates"
+              >
+                Clear
+              </button>
+            </div>
             <div
               role="radiogroup"
               aria-label="Financial period"
               class="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1"
             >
               <button
-                v-for="opt in PERIOD_OPTIONS"
+                v-for="opt in FINANCIAL_PERIOD_OPTIONS"
                 :key="opt.value"
                 type="button"
                 role="radio"
                 :aria-checked="selectedPeriod === opt.value"
                 :data-testid="`period-filter-${opt.value}`"
                 class="rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors duration-150 ease-out"
-                :class="
+                :class="[
+                  opt.value === 'custom' ? 'col-span-2' : '',
                   selectedPeriod === opt.value
                     ? 'bg-white text-primary shadow-xs'
-                    : 'text-slate-600 hover:text-slate-800'
-                "
+                    : 'text-slate-600 hover:text-slate-800',
+                ]"
                 @click="selectedPeriod = opt.value"
               >
                 {{ opt.label }}
               </button>
             </div>
+
+            <Transition
+              enter-active-class="transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none"
+              enter-from-class="opacity-0 -translate-y-1"
+              enter-to-class="opacity-100 translate-y-0"
+              leave-active-class="transition-[opacity,transform] duration-100 ease-in motion-reduce:transition-none"
+              leave-from-class="opacity-100 translate-y-0"
+              leave-to-class="opacity-0 -translate-y-1"
+            >
+              <div
+                v-if="selectedPeriod === 'custom'"
+                class="space-y-1.5 rounded-lg bg-slate-50/80 p-2.5"
+              >
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div>
+                    <label
+                      for="employee-period-date-from"
+                      class="mb-1 block text-[11px] font-semibold text-slate-500"
+                    >
+                      From
+                    </label>
+                    <input
+                      id="employee-period-date-from"
+                      v-model="customDateFrom"
+                      type="date"
+                      data-testid="period-date-from"
+                      :aria-invalid="Boolean(dateRangeError)"
+                      :aria-describedby="dateRangeError ? 'employee-period-range-error' : undefined"
+                      class="input py-2 text-xs tabular-nums"
+                      :class="dateRangeError ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200' : ''"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      for="employee-period-date-to"
+                      class="mb-1 block text-[11px] font-semibold text-slate-500"
+                    >
+                      To
+                    </label>
+                    <input
+                      id="employee-period-date-to"
+                      v-model="customDateTo"
+                      type="date"
+                      data-testid="period-date-to"
+                      :aria-invalid="Boolean(dateRangeError)"
+                      :aria-describedby="dateRangeError ? 'employee-period-range-error' : undefined"
+                      class="input py-2 text-xs tabular-nums"
+                      :class="dateRangeError ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200' : ''"
+                    />
+                  </div>
+                </div>
+                <p class="min-h-[1rem] text-[11px] leading-tight">
+                  <span
+                    v-if="dateRangeError"
+                    id="employee-period-range-error"
+                    data-testid="period-date-range-error"
+                    role="alert"
+                    class="font-medium text-rose-600"
+                  >
+                    {{ dateRangeError }}
+                  </span>
+                  <span v-else class="text-slate-400">
+                    Set the same date in both fields for a single day.
+                  </span>
+                </p>
+              </div>
+            </Transition>
           </div>
         </div>
       </template>

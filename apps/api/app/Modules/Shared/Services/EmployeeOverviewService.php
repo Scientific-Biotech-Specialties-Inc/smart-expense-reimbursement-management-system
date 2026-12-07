@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Log;
 
 class EmployeeOverviewService
 {
-    public const VALID_PERIODS = ['all', 'month', 'quarter', 'year'];
+    public const VALID_PERIODS = ['all', 'month', 'quarter', 'year', 'custom'];
     public const VALID_STANDINGS = ['all', 'clear', 'warning', 'penalized', 'pending_appeal'];
     public const VALID_SORT_COLUMNS = [
         'name',
@@ -69,6 +69,45 @@ class EmployeeOverviewService
     }
 
     /**
+     * Resolve inclusive start/end Carbon bounds for preset or custom financial periods.
+     *
+     * @return array{start: ?Carbon, end: ?Carbon}
+     */
+    public function resolvePeriodBounds(
+        string $period,
+        ?string $dateFrom = null,
+        ?string $dateTo = null,
+        ?Carbon $now = null
+    ): array {
+        $normalized = strtolower(trim($period));
+        if ($normalized !== 'custom') {
+            return [
+                'start' => $this->resolvePeriodStart($normalized, $now),
+                'end' => null,
+            ];
+        }
+
+        $cleanFrom = $dateFrom !== null ? trim($dateFrom) : null;
+        $cleanTo = $dateTo !== null ? trim($dateTo) : null;
+
+        $start = ($cleanFrom !== null && $cleanFrom !== '')
+            ? Carbon::createFromFormat('!Y-m-d', $cleanFrom)->startOfDay()
+            : null;
+        $end = ($cleanTo !== null && $cleanTo !== '')
+            ? Carbon::createFromFormat('!Y-m-d', $cleanTo)->endOfDay()
+            : null;
+
+        if ($start !== null && $end !== null && $start->gt($end)) {
+            throw new \InvalidArgumentException('Start date must be on or before end date.');
+        }
+
+        return [
+            'start' => $start,
+            'end' => $end,
+        ];
+    }
+
+    /**
      * SQL-aggregated directory of all SERMS users with financial totals, live CA exposure, and penalty standing.
      */
     public function getDirectoryOverview(
@@ -79,18 +118,21 @@ class EmployeeOverviewService
         int $page = 1,
         int $perPage = 10,
         ?string $sortBy = null,
-        string $sortDir = 'asc'
+        string $sortDir = 'asc',
+        ?string $dateFrom = null,
+        ?string $dateTo = null
     ): array {
         $this->syncDirectoryComplianceWithCooldown();
 
         $normalizedPeriod = in_array($period, self::VALID_PERIODS, true) ? $period : 'all';
-        $periodStart = $this->resolvePeriodStart($normalizedPeriod);
-        $periodStartStr = $periodStart?->toDateTimeString();
+        $bounds = $this->resolvePeriodBounds($normalizedPeriod, $dateFrom, $dateTo);
+        $periodStartStr = $bounds['start']?->toDateTimeString();
+        $periodEndStr = $bounds['end']?->toDateTimeString();
 
-        $rmbSub = $this->buildReimbursementsSubquery($periodStartStr);
-        $caPeriodSub = $this->buildCashAdvancesPeriodSubquery($periodStartStr);
+        $rmbSub = $this->buildReimbursementsSubquery($periodStartStr, $periodEndStr);
+        $caPeriodSub = $this->buildCashAdvancesPeriodSubquery($periodStartStr, $periodEndStr);
         $caLiveSub = $this->buildCashAdvancesLiveSubquery();
-        $liqSub = $this->buildLiquidationsSubquery($periodStartStr);
+        $liqSub = $this->buildLiquidationsSubquery($periodStartStr, $periodEndStr);
         $strikeSub = $this->buildStrikesSubquery();
         $appealSub = $this->buildPendingAppealsSubquery();
         $monetarySub = $this->buildMonetaryPenaltiesSubquery();
@@ -247,6 +289,8 @@ class EmployeeOverviewService
 
         return [
             'period' => $normalizedPeriod,
+            'date_from' => $normalizedPeriod === 'custom' && $dateFrom ? trim($dateFrom) : null,
+            'date_to' => $normalizedPeriod === 'custom' && $dateTo ? trim($dateTo) : null,
             'departments' => $departments,
             'kpis' => $kpis,
             'employees' => $employees,
@@ -264,27 +308,32 @@ class EmployeeOverviewService
     /**
      * Detailed cross-module financial and compliance profile for a single employee.
      */
-    public function getEmployeeDetail(int $userId, string $period = 'all'): array
-    {
+    public function getEmployeeDetail(
+        int $userId,
+        string $period = 'all',
+        ?string $dateFrom = null,
+        ?string $dateTo = null
+    ): array {
         $user = User::findOrFail($userId);
 
         $this->penaltySyncService->syncPendingOverdueAdvances((int) $user->id);
         app(PenaltyStrikeService::class)->syncUserStrikes((int) $user->id);
 
         $normalizedPeriod = in_array($period, self::VALID_PERIODS, true) ? $period : 'all';
-        $periodStart = $this->resolvePeriodStart($normalizedPeriod);
-        $periodStartStr = $periodStart?->toDateTimeString();
+        $bounds = $this->resolvePeriodBounds($normalizedPeriod, $dateFrom, $dateTo);
+        $periodStartStr = $bounds['start']?->toDateTimeString();
+        $periodEndStr = $bounds['end']?->toDateTimeString();
 
-        $rmbSummary = $this->buildReimbursementsSubquery($periodStartStr)
+        $rmbSummary = $this->buildReimbursementsSubquery($periodStartStr, $periodEndStr)
             ->where('user_id', $user->id)
             ->first();
-        $caPeriodSummary = $this->buildCashAdvancesPeriodSubquery($periodStartStr)
+        $caPeriodSummary = $this->buildCashAdvancesPeriodSubquery($periodStartStr, $periodEndStr)
             ->where('user_id', $user->id)
             ->first();
         $caLiveSummary = $this->buildCashAdvancesLiveSubquery()
             ->where('user_id', $user->id)
             ->first();
-        $liqSummary = $this->buildLiquidationsSubquery($periodStartStr)
+        $liqSummary = $this->buildLiquidationsSubquery($periodStartStr, $periodEndStr)
             ->where('user_id', $user->id)
             ->first();
 
@@ -293,11 +342,9 @@ class EmployeeOverviewService
         $liquidationsQuery = Liquidation::with('cashAdvance:id,user_id,created_at,purpose')
             ->where('user_id', $user->id);
 
-        if ($periodStartStr !== null) {
-            $reimbursementsQuery->where('created_at', '>=', $periodStartStr);
-            $cashAdvancesQuery->where('created_at', '>=', $periodStartStr);
-            $liquidationsQuery->where('created_at', '>=', $periodStartStr);
-        }
+        $this->applyDateBounds($reimbursementsQuery, $periodStartStr, $periodEndStr);
+        $this->applyDateBounds($cashAdvancesQuery, $periodStartStr, $periodEndStr);
+        $this->applyDateBounds($liquidationsQuery, $periodStartStr, $periodEndStr);
 
         $reimbursements = $reimbursementsQuery
             ->orderByDesc('date')
@@ -351,6 +398,8 @@ class EmployeeOverviewService
 
         return [
             'period' => $normalizedPeriod,
+            'date_from' => $normalizedPeriod === 'custom' && $dateFrom ? trim($dateFrom) : null,
+            'date_to' => $normalizedPeriod === 'custom' && $dateTo ? trim($dateTo) : null,
             'user' => [
                 'id' => (int) $user->id,
                 'employee_id' => $user->employee_id,
@@ -505,14 +554,14 @@ class EmployeeOverviewService
         ];
     }
 
-    private function buildReimbursementsSubquery(?string $periodStartStr)
+    private function buildReimbursementsSubquery(?string $periodStartStr, ?string $periodEndStr = null)
     {
-        return $this->buildReimbursementsAggregate($periodStartStr)
+        return $this->buildReimbursementsAggregate($periodStartStr, $periodEndStr)
             ->addSelect('user_id')
             ->groupBy('user_id');
     }
 
-    private function buildReimbursementsAggregate(?string $periodStartStr)
+    private function buildReimbursementsAggregate(?string $periodStartStr, ?string $periodEndStr = null)
     {
         $approved = self::inClauseList(self::RMB_APPROVED_STATUSES);
         $pending = self::inClauseList(self::RMB_PENDING_STATUSES);
@@ -527,21 +576,19 @@ class EmployeeOverviewService
             . "SUM(CASE WHEN status IN ({$rejected}) THEN 1 ELSE 0 END) as rejected_count"
         );
 
-        if ($periodStartStr !== null) {
-            $q->where('created_at', '>=', $periodStartStr);
-        }
+        $this->applyDateBounds($q, $periodStartStr, $periodEndStr);
 
         return $q;
     }
 
-    private function buildCashAdvancesPeriodSubquery(?string $periodStartStr)
+    private function buildCashAdvancesPeriodSubquery(?string $periodStartStr, ?string $periodEndStr = null)
     {
-        return $this->buildCashAdvancesPeriodAggregate($periodStartStr)
+        return $this->buildCashAdvancesPeriodAggregate($periodStartStr, $periodEndStr)
             ->addSelect('user_id')
             ->groupBy('user_id');
     }
 
-    private function buildCashAdvancesPeriodAggregate(?string $periodStartStr)
+    private function buildCashAdvancesPeriodAggregate(?string $periodStartStr, ?string $periodEndStr = null)
     {
         $released = self::inClauseList(self::CA_RELEASED_STATUSES);
         $pending = self::inClauseList(self::CA_PENDING_STATUSES);
@@ -561,9 +608,7 @@ class EmployeeOverviewService
             . "SUM(CASE WHEN status IN ({$rejected}) THEN 1 ELSE 0 END) as rejected_count"
         );
 
-        if ($periodStartStr !== null) {
-            $q->where('created_at', '>=', $periodStartStr);
-        }
+        $this->applyDateBounds($q, $periodStartStr, $periodEndStr);
 
         return $q;
     }
@@ -585,14 +630,14 @@ class EmployeeOverviewService
         );
     }
 
-    private function buildLiquidationsSubquery(?string $periodStartStr)
+    private function buildLiquidationsSubquery(?string $periodStartStr, ?string $periodEndStr = null)
     {
-        return $this->buildLiquidationsAggregate($periodStartStr)
+        return $this->buildLiquidationsAggregate($periodStartStr, $periodEndStr)
             ->addSelect('user_id')
             ->groupBy('user_id');
     }
 
-    private function buildLiquidationsAggregate(?string $periodStartStr)
+    private function buildLiquidationsAggregate(?string $periodStartStr, ?string $periodEndStr = null)
     {
         $approved = self::inClauseList(self::LIQ_APPROVED_STATUSES);
         $pending = self::inClauseList(self::LIQ_PENDING_STATUSES);
@@ -607,11 +652,19 @@ class EmployeeOverviewService
             . "SUM(CASE WHEN status IN ({$rejected}) THEN 1 ELSE 0 END) as rejected_count"
         );
 
-        if ($periodStartStr !== null) {
-            $q->where('created_at', '>=', $periodStartStr);
-        }
+        $this->applyDateBounds($q, $periodStartStr, $periodEndStr);
 
         return $q;
+    }
+
+    private function applyDateBounds($query, ?string $startStr, ?string $endStr, string $column = 'created_at'): void
+    {
+        if ($startStr !== null) {
+            $query->where($column, '>=', $startStr);
+        }
+        if ($endStr !== null) {
+            $query->where($column, '<=', $endStr);
+        }
     }
 
     private function buildStrikesSubquery()
