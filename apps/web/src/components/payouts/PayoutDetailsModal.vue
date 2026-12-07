@@ -480,13 +480,14 @@ function handleAcknowledge() {
                   </p>
                 </div>
                 <div
-                  class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 flex items-center justify-center min-h-[120px]"
+                  data-testid="granter-signature-box"
+                  class="w-full h-32 rounded-xl border border-slate-200 bg-slate-50/70 p-4 flex items-center justify-center overflow-hidden"
                 >
                   <img
                     v-if="record.granterSignature"
                     :src="record.granterSignature"
                     alt="Granter Signature"
-                    class="max-h-28 object-contain"
+                    class="max-h-full max-w-full object-contain"
                   />
                   <p v-else class="text-xs italic text-slate-400">
                     No granter signature recorded.
@@ -496,25 +497,18 @@ function handleAcknowledge() {
 
               <!-- Employee Acknowledgement Signature Section (G2-050 & G2-052) -->
               <section class="pt-4 border-t border-slate-100">
-                <div class="flex items-center gap-2 mb-2">
-                  <PenTool class="w-3.5 h-3.5 text-slate-400" />
-                  <p
-                    class="text-[11px] text-slate-400 uppercase tracking-wide font-semibold"
-                  >
-                    Employee's Acknowledgement
-                  </p>
-                </div>
 
                 <!-- Case 1: Already Acknowledged (both admin & employee: locked read-only) -->
                 <div v-if="record.acknowledged" class="space-y-2">
                   <div
-                    class="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 flex flex-col items-center justify-center min-h-[120px]"
+                    data-testid="employee-signature-box"
+                    class="w-full h-32 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 flex flex-col items-center justify-center overflow-hidden"
                   >
                     <img
                       v-if="record.employeeSignature"
                       :src="record.employeeSignature"
                       alt="Employee Signature"
-                      class="max-h-28 object-contain"
+                      class="max-h-full max-w-full object-contain"
                     />
                     <p v-else class="text-xs italic text-slate-400">
                       Signed receipt
@@ -537,15 +531,18 @@ function handleAcknowledge() {
                 <!-- Case 2: Unacknowledged & Signer (can draw and submit signature) -->
                 <div
                   v-else-if="canSign"
-                  class="space-y-3 flex flex-col items-center"
+                  class="space-y-3"
                 >
                   <BaseSignaturePad
                     v-model="employeeSignature"
                     label="Employee's Signature *"
                     placeholder="Draw your signature here to acknowledge receipt"
+                    height-class="h-32"
+                    max-width-class="max-w-none"
+                    :center="false"
                     required
                   />
-                  <p class="text-[11px] text-slate-400 w-full max-w-lg">
+                  <p class="text-[11px] text-slate-400 w-full">
                     By signing, you confirm that you have received
                     {{
                       formatAmount(record.amount || 0, record.currency || "PHP")
@@ -557,7 +554,8 @@ function handleAcknowledge() {
                 <!-- Case 3: Unacknowledged & Admin (strictly read-only empty state) -->
                 <div
                   v-else
-                  class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 flex items-center justify-center min-h-[120px]"
+                  data-testid="employee-signature-empty"
+                  class="w-full h-32 rounded-xl border border-slate-200 bg-slate-50/70 p-4 flex items-center justify-center"
                 >
                   <p class="text-xs italic text-slate-400">
                     No employee signature recorded.

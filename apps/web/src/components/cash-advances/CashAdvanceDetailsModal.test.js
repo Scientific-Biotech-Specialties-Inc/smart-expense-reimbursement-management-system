@@ -574,6 +574,23 @@ describe("CashAdvanceDetailsModal — Export Report (G2-056, G2-059)", () => {
       expect(sigPad.exists()).toBe(true);
       expect(sigPad.props("disabled")).toBe(true);
       expect(sigPad.props("placeholder")).toContain("payout modal");
+      expect(sigPad.props("heightClass")).toBe("h-32");
+      expect(sigPad.props("maxWidthClass")).toBe("max-w-none");
+      expect(sigPad.props("center")).toBe(false);
+
+      await wrapper.setProps({
+        record: {
+          ...record,
+          granterSignature: "data:image/png;base64,granterSig",
+        },
+      });
+      const granterBox = wrapper.find('[data-testid="granter-signature-box"]');
+      expect(granterBox.exists()).toBe(true);
+      expect(granterBox.classes()).toContain("w-full");
+      expect(granterBox.classes()).toContain("h-32");
+      expect(granterBox.classes()).not.toContain("max-w-sm");
+
+      await wrapper.setProps({ record });
 
       expect(
         wrapper.findAll("button").find((b) => b.text().includes("I acknowledge")),
