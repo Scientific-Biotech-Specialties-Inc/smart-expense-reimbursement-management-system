@@ -100,5 +100,48 @@ describe("BaseUtilityToolbar — Sort By functionality", () => {
     expect(wrapper.find('[data-testid="custom-filter"]').exists()).toBe(true);
     expect(wrapper.text()).toContain("Custom Filter Content");
   });
+
+  it("renders a flat single-surface Status & Category menu without outer p-3 or nested grey boxes, and emits updates", async () => {
+    const wrapper = mount(BaseUtilityToolbar, {
+      props: {
+        statuses: ["All", "Pending", "Under Review", "Liquidated"],
+        statusValue: "All",
+        categories: ["All", "Meals", "Travel"],
+        categoryValue: "All",
+      },
+    });
+
+    const filterButton = wrapper
+      .findAll("button")
+      .find((btn) => btn.text().includes("Filters"));
+    expect(filterButton.attributes("aria-expanded")).toBe("false");
+
+    await filterButton.trigger("click");
+    expect(filterButton.attributes("aria-expanded")).toBe("true");
+
+    const popover = wrapper.find("div.origin-top-left");
+    expect(popover.exists()).toBe(true);
+    expect(popover.classes()).toContain("p-1.5");
+    expect(popover.classes()).toContain("overflow-y-auto");
+    expect(popover.classes()).toContain("scrollbar-none");
+    expect(popover.classes()).not.toContain("p-3");
+    expect(popover.find(".bg-slate-50\\/70").exists()).toBe(false);
+
+    const pendingBtn = popover
+      .findAll("button")
+      .find((btn) => btn.text().trim() === "Pending");
+    await pendingBtn.trigger("click");
+    expect(wrapper.emitted("update:statusValue")).toEqual([["Pending"]]);
+
+    const mealsBtn = popover
+      .findAll("button")
+      .find((btn) => btn.text().trim() === "Meals");
+    await mealsBtn.trigger("click");
+    expect(wrapper.emitted("update:categoryValue")).toEqual([["Meals"]]);
+
+    await wrapper.trigger("keydown.escape");
+    expect(filterButton.attributes("aria-expanded")).toBe("false");
+    expect(wrapper.find("div.origin-top-left").exists()).toBe(false);
+  });
 });
 

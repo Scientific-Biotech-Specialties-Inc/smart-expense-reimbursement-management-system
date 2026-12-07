@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, useSlots } from "vue";
 import { ArrowUpDown, Filter, Search } from "lucide-vue-next";
+import BaseDropdownOptionList from "@/components/base/BaseDropdownOptionList.vue";
 
 const props = defineProps({
   search: { type: String, default: "" },
@@ -59,6 +60,34 @@ const popoverWidthClass = computed(() =>
     : "w-56",
 );
 
+const filterSections = computed(() => {
+  const sections = [];
+  if (props.statuses.length > 0) {
+    sections.push({
+      key: "status",
+      title: "Status",
+      options: props.statuses,
+      value: props.statusValue,
+      onSelect: chooseStatus,
+    });
+  }
+  if (props.categories.length > 0) {
+    sections.push({
+      key: "category",
+      title: "Category",
+      options: props.categories,
+      value: props.categoryValue,
+      onSelect: chooseCategory,
+    });
+  }
+  return sections;
+});
+
+function closePopovers() {
+  isOpen.value = false;
+  isSortOpen.value = false;
+}
+
 function chooseStatus(status) {
   emit("update:statusValue", status);
 }
@@ -88,8 +117,7 @@ function toggleSort() {
 
 function onDocumentClick(event) {
   if (!root.value || root.value.contains(event.target)) return;
-  isOpen.value = false;
-  isSortOpen.value = false;
+  closePopovers();
 }
 
 onMounted(() => document.addEventListener("click", onDocumentClick));
@@ -97,7 +125,11 @@ onBeforeUnmount(() => document.removeEventListener("click", onDocumentClick));
 </script>
 
 <template>
-  <div ref="root" class="relative flex w-full flex-col gap-2 sm:flex-row sm:items-center">
+  <div
+    ref="root"
+    class="relative flex w-full flex-col gap-2 sm:flex-row sm:items-center"
+    @keydown.escape="closePopovers"
+  >
     <div class="relative min-w-0 w-full max-w-lg">
       <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
       <input
@@ -113,6 +145,8 @@ onBeforeUnmount(() => document.removeEventListener("click", onDocumentClick));
       <button
         class="btn btn-secondary min-h-[42px] shrink-0 !px-4"
         type="button"
+        aria-haspopup="true"
+        :aria-expanded="isOpen"
         @click.stop="toggleFilters"
       >
         <Filter class="h-4 w-4" />
@@ -120,61 +154,49 @@ onBeforeUnmount(() => document.removeEventListener("click", onDocumentClick));
       </button>
 
       <Transition
-        enter-active-class="transition duration-150 ease-out"
+        enter-active-class="transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none"
         enter-from-class="scale-95 opacity-0"
         enter-to-class="scale-100 opacity-100"
-        leave-active-class="transition duration-100 ease-in"
+        leave-active-class="transition-[opacity,transform] duration-100 ease-in motion-reduce:transition-none"
         leave-from-class="scale-100 opacity-100"
         leave-to-class="scale-95 opacity-0"
       >
         <div
           v-if="isOpen"
-          class="absolute left-0 top-[calc(100%+0.5rem)] z-30 origin-top-left rounded-xl border border-slate-200 bg-white p-3 shadow-xl"
+          class="absolute left-0 top-[calc(100%+0.5rem)] z-30 max-h-[75vh] origin-top-left overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl scrollbar-none"
           :class="popoverWidthClass"
           @click.stop
         >
-          <div class="grid gap-3" :class="statuses.length && categories.length ? 'sm:grid-cols-2' : 'grid-cols-1'">
-          <div v-if="statuses.length" class="space-y-1 rounded-lg bg-slate-50/70 p-2">
-            <p class="input-label !mb-2">Status</p>
-            <div class="max-h-64 space-y-1 overflow-y-auto pr-1 scrollbar-thin">
-            <button
-              v-for="status in statuses"
-              :key="`status-${status}`"
-              class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors"
-              :class="statusValue === status ? 'bg-primary text-white' : 'text-slate-600 hover:bg-accent-50 hover:text-accent'"
-              type="button"
-              @click="chooseStatus(status)"
-            >
-              <span>{{ status }}</span>
-              <span
-                class="h-2 w-2 rounded-full"
-                :class="statusValue === status ? 'bg-white' : 'bg-slate-200'"
-              />
-            </button>
-            </div>
+          <div
+            v-if="filterSections.length"
+            class="grid divide-y divide-slate-100 sm:divide-y-0"
+            :class="filterSections.length > 1 ? 'sm:grid-cols-2 sm:divide-x' : 'grid-cols-1'"
+          >
+            <BaseDropdownOptionList
+              v-for="(section, idx) in filterSections"
+              :key="section.key"
+              :title="section.title"
+              :options="section.options"
+              :model-value="section.value"
+              :key-prefix="section.key"
+              :class="
+                filterSections.length > 1
+                  ? idx === 0
+                    ? 'pb-1.5 sm:pb-0 sm:pr-1.5'
+                    : 'pt-1.5 sm:pt-0 sm:pl-1.5'
+                  : ''
+              "
+              @update:model-value="section.onSelect"
+            />
           </div>
-
-          <div v-if="categories.length" class="space-y-1 rounded-lg bg-slate-50/70 p-2">
-            <p class="input-label !mb-2">Category</p>
-            <div class="max-h-64 space-y-1 overflow-y-auto pr-1 scrollbar-thin">
-            <button
-              v-for="category in categories"
-              :key="`category-${category}`"
-              class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors"
-              :class="categoryValue === category ? 'bg-primary text-white' : 'text-slate-600 hover:bg-accent-50 hover:text-accent'"
-              type="button"
-              @click="chooseCategory(category)"
-            >
-              <span>{{ category }}</span>
-              <span
-                class="h-2 w-2 rounded-full"
-                :class="categoryValue === category ? 'bg-white' : 'bg-slate-200'"
-              />
-            </button>
-            </div>
-          </div>
-          </div>
-          <div v-if="$slots['extra-filters']" :class="statuses.length || categories.length ? 'mt-3 pt-3 border-t border-slate-100' : ''">
+          <div
+            v-if="$slots['extra-filters']"
+            :class="
+              filterSections.length
+                ? 'mt-1.5 border-t border-slate-100 px-2.5 pb-1.5 pt-2.5'
+                : 'p-1.5'
+            "
+          >
             <slot name="extra-filters" />
           </div>
         </div>
@@ -186,6 +208,8 @@ onBeforeUnmount(() => document.removeEventListener("click", onDocumentClick));
       <button
         class="btn btn-secondary min-h-[42px] shrink-0 !px-4"
         type="button"
+        aria-haspopup="true"
+        :aria-expanded="isSortOpen"
         @click.stop="toggleSort"
       >
         <ArrowUpDown class="h-4 w-4" />
@@ -193,37 +217,25 @@ onBeforeUnmount(() => document.removeEventListener("click", onDocumentClick));
       </button>
 
       <Transition
-        enter-active-class="transition duration-150 ease-out"
+        enter-active-class="transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none"
         enter-from-class="scale-95 opacity-0"
         enter-to-class="scale-100 opacity-100"
-        leave-active-class="transition duration-100 ease-in"
+        leave-active-class="transition-[opacity,transform] duration-100 ease-in motion-reduce:transition-none"
         leave-from-class="scale-100 opacity-100"
         leave-to-class="scale-95 opacity-0"
       >
         <div
           v-if="isSortOpen"
-          class="absolute left-0 top-[calc(100%+0.5rem)] z-30 w-56 origin-top-left rounded-xl border border-slate-200 bg-white p-3 shadow-xl"
+          class="absolute left-0 top-[calc(100%+0.5rem)] z-30 max-h-[75vh] w-56 origin-top-left overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl scrollbar-none"
           @click.stop
         >
-          <div class="space-y-1 rounded-lg bg-slate-50/70 p-2">
-            <p class="input-label !mb-2">Sort by</p>
-            <div class="max-h-64 space-y-1 overflow-y-auto pr-1 scrollbar-thin">
-              <button
-                v-for="option in normalizedSortOptions"
-                :key="`sort-${option.value}`"
-                class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors"
-                :class="sortValue === option.value ? 'bg-primary text-white' : 'text-slate-600 hover:bg-accent-50 hover:text-accent'"
-                type="button"
-                @click="chooseSort(option.value)"
-              >
-                <span>{{ option.label }}</span>
-                <span
-                  class="h-2 w-2 rounded-full"
-                  :class="sortValue === option.value ? 'bg-white' : 'bg-slate-200'"
-                />
-              </button>
-            </div>
-          </div>
+          <BaseDropdownOptionList
+            title="Sort by"
+            :options="normalizedSortOptions"
+            :model-value="sortValue"
+            key-prefix="sort"
+            @update:model-value="chooseSort"
+          />
         </div>
       </Transition>
     </div>
