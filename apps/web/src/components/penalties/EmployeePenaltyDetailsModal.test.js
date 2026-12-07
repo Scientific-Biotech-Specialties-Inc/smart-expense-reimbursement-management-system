@@ -217,6 +217,10 @@ describe("EmployeePenaltyDetailsModal", () => {
     // Audit Trail tab renders BaseAuditTrail
     await wrapper.find('[data-testid="modal-tab-audit"]').trigger("click");
     expect(wrapper.text()).toContain("Compliance Strike Issued");
+
+    // Footer Financial Overview button deep-links to /admin/employees?user=10
+    await wrapper.find('[data-testid="modal-footer-financial-overview-btn"]').trigger("click");
+    expect(wrapper.emitted("navigate-record")?.[1]).toEqual(["/admin/employees?user=10"]);
   });
 
   it("blocks self-appeal review when currentAdminId matches employee user id", async () => {

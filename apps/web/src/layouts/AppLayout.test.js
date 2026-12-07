@@ -45,12 +45,15 @@ describe('AppLayout Navigation Chrome', () => {
     expect(aside.classes()).toContain('bg-primary')
   })
 
-  it('renders top header with page title and controls', () => {
+  it('renders top header without duplicated page title and keeps controls', async () => {
+    await router.push('/')
     const wrapper = mount(AppLayout, {
       global: { plugins: [router] }
     })
     expect(wrapper.find('header').exists()).toBe(true)
     expect(wrapper.find('header').classes()).toContain('shadow-sm')
+    expect(wrapper.find('header h1').exists()).toBe(false)
+    expect(wrapper.find('header #notif-bell').exists()).toBe(true)
   })
 
   it('renders bottom sidebar footer with Logout action button and label', () => {

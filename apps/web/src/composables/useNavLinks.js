@@ -7,6 +7,7 @@ import {
   Banknote,
   ShieldAlert,
   ShieldCheck,
+  Users,
 } from "lucide-vue-next";
 
 const base = [
@@ -26,6 +27,7 @@ const admin = [
   { divider: true },
   { header: "Administration" },
   { name: "Penalty Management", to: "/admin/penalties", icon: ShieldCheck },
+  { name: "Employee Overview", to: "/admin/employees", icon: Users },
 ];
 
 export function buildNavLinks(isAdmin = false) {

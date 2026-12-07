@@ -27,6 +27,7 @@ import {
   AlertCircle,
   X,
   FileCheck,
+  Users,
   ChevronUp,
   ChevronDown,
   ChevronsUpDown,
@@ -341,6 +342,11 @@ function getStandingActions(row) {
       label: "View Details",
       icon: Eye,
       handler: () => openEmployeeDetailModal(userId),
+    },
+    {
+      label: "View Financial Overview",
+      icon: Users,
+      handler: () => navigateToRecord(`/admin/employees?user=${userId}`),
     },
     {
       label: "Review Pending Appeal",

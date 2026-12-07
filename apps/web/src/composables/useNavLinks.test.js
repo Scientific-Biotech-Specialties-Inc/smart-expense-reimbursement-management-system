@@ -21,11 +21,14 @@ describe("buildNavLinks", () => {
     ]);
   });
 
-  it("includes Penalty Management under Administration when isAdmin is true", () => {
+  it("includes Penalty Management and Employee Overview under Administration when isAdmin is true", () => {
     const links = buildNavLinks(true);
     expect(links.some((l) => l.header === "Administration")).toBe(true);
     expect(
       links.some((l) => l.name === "Penalty Management" && l.to === "/admin/penalties"),
+    ).toBe(true);
+    expect(
+      links.some((l) => l.name === "Employee Overview" && l.to === "/admin/employees"),
     ).toBe(true);
   });
 });
