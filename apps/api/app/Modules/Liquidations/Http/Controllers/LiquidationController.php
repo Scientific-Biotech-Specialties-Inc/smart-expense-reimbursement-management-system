@@ -909,11 +909,13 @@ class LiquidationController extends Controller
                 $previousAdvanceStatus = $advance->status;
 
                 $penaltiesSum = (float) PenaltyRecord::where('cash_advance_id', $advance->id)->sum('penalty_amount');
+                $paidPenaltiesSum = app(\App\Modules\Shared\Services\PenaltyPaymentService::class)
+                    ->getPaidPenaltyTotalForAdvance((int) $advance->id);
                 $otherSettledSum = (float) Liquidation::where('cash_advance_id', $advance->id)
                     ->where('id', '!=', $liquidation->id)
                     ->where('status', 'liquidated')
                     ->sum('total_expense_amount');
-                $restoredBalance = round(max(0.0, (float) $advance->amount + $penaltiesSum - $otherSettledSum), 2);
+                $restoredBalance = round(max(0.0, (float) $advance->amount + $penaltiesSum - $paidPenaltiesSum - $otherSettledSum), 2);
 
                 $currentCount = (int) ($liquidation->revision_count ?? 0);
                 $newCount = in_array($fromStatus, ['revise', 'rejected'], true)
