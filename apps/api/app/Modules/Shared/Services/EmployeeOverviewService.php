@@ -433,7 +433,7 @@ class EmployeeOverviewService
                 'total_strikes_count' => $allStrikes->count(),
                 'standing' => PenaltyStrikeService::resolveStanding($activeStrikesCount),
                 'is_penalized' => $activeStrikesCount >= PenaltyStrikeService::HOLD_THRESHOLD,
-                'overdue_monetary_total' => round((float) $monetaryRecords->sum('penalty_amount'), 2),
+                'overdue_monetary_total' => app(PenaltyPaymentService::class)->getUnpaidPenaltiesForUser((int) $user->id, false)['total_unpaid'],
                 'overdue_monetary_count' => $monetaryRecords->count(),
                 'penalty_redirect_path' => "/admin/penalties?user={$user->id}",
             ],
@@ -659,12 +659,21 @@ class EmployeeOverviewService
 
     private function buildMonetaryPenaltiesSubquery()
     {
-        return DB::table('penalties')
-            ->join('cash_advances', 'cash_advances.id', '=', 'penalties.cash_advance_id')
+        $penSub = DB::table('penalties')
+            ->selectRaw('cash_advance_id, COALESCE(SUM(penalty_amount), 0) as accrued_total, COUNT(*) as penalty_count')
+            ->groupBy('cash_advance_id');
+
+        $paySub = DB::table('penalty_payments')
+            ->selectRaw('cash_advance_id, COALESCE(SUM(amount), 0) as paid_total')
+            ->groupBy('cash_advance_id');
+
+        return DB::table('cash_advances')
+            ->joinSub($penSub, 'pen', 'pen.cash_advance_id', '=', 'cash_advances.id')
+            ->leftJoinSub($paySub, 'pay', 'pay.cash_advance_id', '=', 'cash_advances.id')
             ->selectRaw(
                 "cash_advances.user_id, "
-                . "COALESCE(SUM(penalties.penalty_amount), 0) as overdue_monetary_total, "
-                . "COUNT(*) as overdue_monetary_count"
+                . "COALESCE(SUM(CASE WHEN pen.accrued_total - COALESCE(pay.paid_total, 0) > 0 THEN pen.accrued_total - COALESCE(pay.paid_total, 0) ELSE 0 END), 0) as overdue_monetary_total, "
+                . "COALESCE(SUM(pen.penalty_count), 0) as overdue_monetary_count"
             )
             ->groupBy('cash_advances.user_id');
     }

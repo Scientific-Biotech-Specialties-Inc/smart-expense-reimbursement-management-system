@@ -24,6 +24,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased] - Dec 8, 2026
 
+### Added
+- **Automatic Overdue Monetary Penalty Deduction via Reimbursement (`docs/SERMS.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`, `apps/api`, `apps/web`):**
+  - Documented and implemented automatic FIFO settlement of unpaid liquidation monetary penalties when Finance grants a reimbursement payout, backed by an immutable append-only `penalty_payments` ledger, gross-vs-net payout separation (`Penalty Offset` for `PHP 0.00` net payouts), `outstanding_balance` / revert synchronization, and `PENALTY_SETTLED_VIA_REIMBURSEMENT` audit logging.
+
 ### Changed
 - **Overdue Monetary Penalty Maximum Cap (`docs/SERMS.md`, `docs/PRD.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
   - Documented the **`PHP 500.00` (10 penalty days) per-advance maximum cap** for daily overdue liquidation penalties (`PHP 50.00/day` past the 7-day grace period) and immutability behavior for pre-existing persisted penalty records.

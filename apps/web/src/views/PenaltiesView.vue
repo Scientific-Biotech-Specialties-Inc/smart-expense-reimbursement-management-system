@@ -26,10 +26,19 @@ const standing = computed(
   () => penaltyStore.standing || (activeStrikesCount.value >= 1 ? "penalized" : "clear"),
 );
 const monetaryTotal = computed(
-  () => penaltyStore.overdueMonetaryPenalties?.total_amount ?? 0,
+  () => penaltyStore.overdueMonetaryPenalties?.unpaid_total ?? penaltyStore.overdueMonetaryPenalties?.total_amount ?? 0,
+);
+const monetaryAccruedTotal = computed(
+  () => penaltyStore.overdueMonetaryPenalties?.accrued_total ?? monetaryTotal.value,
+);
+const monetaryPaidTotal = computed(
+  () => penaltyStore.overdueMonetaryPenalties?.paid_total ?? 0,
 );
 const monetaryRecords = computed(
   () => penaltyStore.overdueMonetaryPenalties?.records ?? [],
+);
+const monetaryPayments = computed(
+  () => penaltyStore.overdueMonetaryPenalties?.payments ?? [],
 );
 
 function goToRecord(path) {
@@ -150,12 +159,19 @@ function goToRecord(path) {
             </p>
           </div>
           <div class="text-right">
-            <span class="block text-xs font-medium text-slate-500">Total Recorded Charges</span>
+            <span class="block text-xs font-medium text-slate-500">Unpaid Monetary Balance</span>
             <span
               data-testid="monetary-total"
               class="text-lg font-bold text-slate-800 tabular-nums"
             >
               {{ formatPhpAmount(monetaryTotal) }}
+            </span>
+            <span
+              v-if="monetaryPaidTotal > 0"
+              data-testid="monetary-paid-breakdown"
+              class="block text-xs text-emerald-700 tabular-nums mt-0.5"
+            >
+              {{ formatPhpAmount(monetaryPaidTotal) }} settled via reimbursement (of {{ formatPhpAmount(monetaryAccruedTotal) }} accrued)
             </span>
           </div>
         </div>
@@ -187,6 +203,52 @@ function goToRecord(path) {
               </tr>
             </tbody>
           </table>
+        </div>
+        <div
+          v-if="monetaryPayments.length > 0"
+          data-testid="penalty-payments-section"
+          class="mt-6 pt-5 border-t border-slate-200"
+        >
+          <h3 class="text-sm font-bold text-slate-800">
+            Penalty Settlements via Reimbursement
+          </h3>
+          <p class="text-xs text-slate-500 mt-0.5">
+            Append-only log of overdue liquidation penalties automatically deducted from granted reimbursements.
+          </p>
+          <div class="mt-3 overflow-x-auto">
+            <table class="table-base">
+              <thead>
+                <tr>
+                  <th>Cash Advance Ref</th>
+                  <th>Reimbursement Ref</th>
+                  <th class="text-right">Amount Deducted</th>
+                  <th>Settled Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="payment in monetaryPayments" :key="`pay-${payment.id}`">
+                  <td class="font-semibold text-slate-800 tabular-nums">
+                    {{ payment.cash_advance_reference_no || `CA-${payment.cash_advance_id}` }}
+                  </td>
+                  <td>
+                    <button
+                      v-if="payment.reimbursement_redirect_path"
+                      type="button"
+                      class="font-semibold text-primary hover:underline tabular-nums"
+                      @click="goToRecord(payment.reimbursement_redirect_path)"
+                    >
+                      {{ payment.reimbursement_reference_no || `RMB-${payment.reimbursement_id}` }}
+                    </button>
+                    <span v-else class="text-slate-500">—</span>
+                  </td>
+                  <td class="text-right font-semibold text-emerald-700 tabular-nums">
+                    {{ formatPhpAmount(payment.amount) }}
+                  </td>
+                  <td>{{ formatMediumDate(payment.created_at) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 

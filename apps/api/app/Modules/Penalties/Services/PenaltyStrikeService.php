@@ -5,6 +5,8 @@ namespace App\Modules\Penalties\Services;
 use App\Modules\AuditLogs\Services\AuditLogService;
 use App\Modules\CashAdvances\Models\CashAdvance;
 use App\Modules\Liquidations\Models\PenaltyRecord;
+use App\Modules\Penalties\Models\PenaltyPayment;
+use App\Modules\Shared\Services\PenaltyPaymentService;
 use App\Modules\Notifications\Services\NotificationService;
 use App\Modules\Penalties\Exceptions\PenaltyHoldException;
 use App\Modules\Penalties\Models\PenaltyStrike;
@@ -443,19 +445,43 @@ class PenaltyStrikeService
             'current_cycle' => $this->getCurrentCycle((int) $user->id),
             'active_strikes' => $activeStrikes->values(),
             'history_strikes' => $historyStrikes->values(),
-            'overdue_monetary_penalties' => $this->formatMonetaryRecords($monetaryRecords),
+            'overdue_monetary_penalties' => $this->formatMonetaryRecords($monetaryRecords, (int) $user->id),
         ];
     }
 
     /**
-     * Format overdue monetary PenaltyRecord rows consistently across employee & admin summaries.
+     * Format overdue monetary PenaltyRecord rows consistently across employee & admin summaries,
+     * including settled penalty payments and remaining unpaid balance.
      *
-     * @return array{total_amount: float, count: int, records: array<int, array<string, mixed>>}
+     * @return array{
+     *   total_amount: float,
+     *   accrued_total: float,
+     *   paid_total: float,
+     *   unpaid_total: float,
+     *   count: int,
+     *   records: array<int, array<string, mixed>>,
+     *   payments: array<int, array<string, mixed>>,
+     *   unpaid_advances: array<int, array<string, mixed>>
+     * }
      */
-    private function formatMonetaryRecords(Collection $monetaryRecords): array
+    private function formatMonetaryRecords(Collection $monetaryRecords, int $userId): array
     {
+        $accruedTotal = round((float) $monetaryRecords->sum('penalty_amount'), 2);
+        $paymentRows = PenaltyPayment::with(['cashAdvance:id,purpose,created_at', 'reimbursement:id,created_at'])
+            ->where('user_id', $userId)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $paidTotal = round((float) $paymentRows->sum('amount'), 2);
+        $unpaidSummary = app(PenaltyPaymentService::class)->getUnpaidPenaltiesForUser($userId, false);
+        $unpaidTotal = $unpaidSummary['total_unpaid'];
+
         return [
-            'total_amount' => round((float) $monetaryRecords->sum('penalty_amount'), 2),
+            'total_amount' => $unpaidTotal,
+            'accrued_total' => $accruedTotal,
+            'paid_total' => $paidTotal,
+            'unpaid_total' => $unpaidTotal,
             'count' => $monetaryRecords->count(),
             'records' => $monetaryRecords->map(fn (PenaltyRecord $rec) => [
                 'id' => (int) $rec->id,
@@ -466,6 +492,29 @@ class PenaltyStrikeService
                 'penalty_amount' => round((float) $rec->penalty_amount, 2),
                 'created_at' => $rec->created_at?->toIso8601String(),
             ])->values()->all(),
+            'payments' => $paymentRows->map(fn (PenaltyPayment $payment) => [
+                'id' => (int) $payment->id,
+                'cash_advance_id' => (int) $payment->cash_advance_id,
+                'cash_advance_reference_no' => $payment->cashAdvance?->reference_no ?? ('CA-' . $payment->cash_advance_id),
+                'cash_advance_purpose' => (string) ($payment->cashAdvance?->purpose ?? ''),
+                'reimbursement_id' => $payment->reimbursement_id ? (int) $payment->reimbursement_id : null,
+                'reimbursement_reference_no' => $payment->reimbursement?->reference_no,
+                'reimbursement_redirect_path' => $payment->reimbursement_id ? "/reimbursements?view={$payment->reimbursement_id}" : null,
+                'amount' => round((float) $payment->amount, 2),
+                'payment_method' => (string) $payment->payment_method,
+                'notes' => $payment->notes,
+                'created_at' => $payment->created_at?->toIso8601String(),
+            ])->values()->all(),
+            'unpaid_advances' => array_map(fn (array $row) => [
+                'cash_advance_id' => $row['cash_advance_id'],
+                'reference_no' => $row['reference_no'],
+                'purpose' => $row['purpose'],
+                'expected_liquidation_date' => $row['expected_liquidation_date'],
+                'status' => $row['status'],
+                'accrued_penalty' => $row['accrued_penalty'],
+                'paid_penalty' => $row['paid_penalty'],
+                'unpaid_penalty' => $row['unpaid_penalty'],
+            ], $unpaidSummary['advances']),
         ];
     }
 
@@ -494,13 +543,14 @@ class PenaltyStrikeService
 
         $activeStrikesTotal = (int) PenaltyStrike::where('status', 'active')->count();
         $autoClearedCount = (int) PenaltyStrike::where('status', 'reset')->count();
-        $overdueMonetaryTotalAll = round((float) PenaltyRecord::sum('penalty_amount'), 2);
+        $unpaidByUserAll = app(PenaltyPaymentService::class)->getUnpaidPenaltyTotalsByUser();
+        $overdueMonetaryTotalAll = round(array_sum($unpaidByUserAll), 2);
 
         $activeCountSql = "(SELECT COUNT(*) FROM penalty_strikes WHERE penalty_strikes.user_id = users.id AND penalty_strikes.status = 'active')";
         $waivedCountSql = "(SELECT COUNT(*) FROM penalty_strikes WHERE penalty_strikes.user_id = users.id AND penalty_strikes.status = 'waived')";
         $resetCountSql = "(SELECT COUNT(*) FROM penalty_strikes WHERE penalty_strikes.user_id = users.id AND penalty_strikes.status = 'reset')";
         $totalStrikesCountSql = "(SELECT COUNT(*) FROM penalty_strikes WHERE penalty_strikes.user_id = users.id)";
-        $monetaryTotalSql = "(SELECT COALESCE(SUM(penalties.penalty_amount), 0) FROM penalties INNER JOIN cash_advances ON cash_advances.id = penalties.cash_advance_id WHERE cash_advances.user_id = users.id)";
+        $monetaryTotalSql = "(SELECT COALESCE(SUM(CASE WHEN pen.accrued - COALESCE(pay.paid, 0) > 0 THEN pen.accrued - COALESCE(pay.paid, 0) ELSE 0 END), 0) FROM cash_advances ca INNER JOIN (SELECT cash_advance_id, COALESCE(SUM(penalty_amount), 0) AS accrued FROM penalties GROUP BY cash_advance_id) pen ON pen.cash_advance_id = ca.id LEFT JOIN (SELECT cash_advance_id, COALESCE(SUM(amount), 0) AS paid FROM penalty_payments GROUP BY cash_advance_id) pay ON pay.cash_advance_id = ca.id WHERE ca.user_id = users.id)";
         $monetaryCountSql = "(SELECT COUNT(*) FROM penalties INNER JOIN cash_advances ON cash_advances.id = penalties.cash_advance_id WHERE cash_advances.user_id = users.id)";
 
         $usersQuery = User::query()
@@ -658,7 +708,7 @@ class PenaltyStrikeService
             ->map(fn ($id) => (int) $id)
             ->all();
 
-        $formattedMonetary = $this->formatMonetaryRecords($monetaryRecords);
+        $formattedMonetary = $this->formatMonetaryRecords($monetaryRecords, (int) $user->id);
         $activeCount = $activeStrikes->count();
 
         $auditTrail = AuditLogService::buildUserPenaltyTrail(

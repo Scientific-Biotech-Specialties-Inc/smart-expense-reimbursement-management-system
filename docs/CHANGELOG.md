@@ -8,6 +8,12 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
 
 ## [Unreleased] - Dec 8, 2026
 
+### Added
+- **Automatic Overdue Monetary Penalty Deduction via Reimbursement (`docs/SERMS.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`, `apps/api`, `apps/web`):**
+  - Added immutable append-only `penalty_payments` table (`PenaltyPayment` model) and `PenaltyPaymentService` to track unpaid monetary penalties per cash advance (`max(0, SUM(penalties.penalty_amount) - SUM(penalty_payments.amount))`) and settle them FIFO (`expected_liquidation_date ASC, id ASC`) atomically inside `ReimbursementService::grantReimbursement()`.
+  - Added `penalty_deduction_amount` and `net_payout_amount` columns to `reimbursements` and `gross_amount` / `penalty_deduction_amount` to `payouts` (keeping `reimbursements.amount` as gross receipt total and setting `payouts.amount` to net payout, auto-selecting `payout_method = 'Penalty Offset'` on `PHP 0.00` net payouts with employee signature acknowledgment).
+  - Updated `cash_advances.outstanding_balance` settlement sync, `LiquidationController::revert()` restoration math, `PenaltyStrikeService` / `EmployeeOverviewService` `overdue_monetary_total` (unpaid balance), `AuditLogService` (`PENALTY_SETTLED_VIA_REIMBURSEMENT`), and Reimbursement/Payout/Penalties Vue UI previews and breakdowns.
+
 ### Changed
 - **Overdue Monetary Penalty Maximum Cap (`docs/SERMS.md`, `docs/PRD.md`, `apps/api`, `apps/web`):**
   - Added a hard cap of **`PHP 500.00` (10 penalty days at `PHP 50.00/day`) per overdue cash advance** across `PenaltySyncService` (`MAX_PENALTY_DAYS = 10`, `MAX_PENALTY_PHP = 500.00`, `computeCappedPenalty()`), `CheckLiquidationDeadlines`, `ReportGeneratorService`, and frontend helpers (`liquidationPenalties.js`, `stores/liquidation.js`, `UnifiedRoadmapStepper.vue`) so prolonged overdue or AWOL balances stop accruing once `PHP 500.00` is reached while preserving immutable existing `penalties` rows.

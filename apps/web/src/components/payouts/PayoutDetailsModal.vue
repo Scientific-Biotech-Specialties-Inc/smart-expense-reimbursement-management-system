@@ -15,6 +15,7 @@ import BaseButton from "@/components/base/BaseButton.vue";
 import BaseModalTabs from "@/components/base/BaseModalTabs.vue";
 import BaseSignaturePad from "@/components/base/BaseSignaturePad.vue";
 import BaseAuditTrail from "@/components/base/BaseAuditTrail.vue";
+import PenaltyDeductionSummaryCard from "@/components/reimbursements/PenaltyDeductionSummaryCard.vue";
 import {
   CA_SIGNING_GRACE_DAYS,
   computeSigningDeadline,
@@ -145,6 +146,38 @@ const formattedReferenceNumber = computed(() => {
     "";
   return String(raw).replace(/^Ref\s*#\s*/i, "");
 });
+
+const payoutPenaltyDeduction = computed(() =>
+  Math.max(
+    0,
+    Number(
+      props.record?.penaltyDeductionAmount ??
+        props.record?.payout?.penalty_deduction_amount ??
+        props.record?.penalty_deduction_amount ??
+        0,
+    ),
+  ),
+);
+
+const payoutGrossAmount = computed(() =>
+  Math.max(
+    0,
+    Number(
+      props.record?.grossAmount ??
+        props.record?.payout?.gross_amount ??
+        props.record?.amount ??
+        0,
+    ),
+  ),
+);
+
+const payoutPenaltySettlements = computed(() =>
+  Array.isArray(props.record?.penaltySettlements)
+    ? props.record.penaltySettlements
+    : Array.isArray(props.record?.penalty_settlements)
+      ? props.record.penalty_settlements
+      : [],
+);
 
 const noteText = computed(() =>
   String(
@@ -433,12 +466,22 @@ function handleAcknowledge() {
               <p
                 class="text-[11px] text-slate-500 uppercase tracking-wide font-semibold"
               >
-                Amount Received
+                {{ payoutPenaltyDeduction > 0 ? "Net Amount Received" : "Amount Received" }}
               </p>
-              <p class="text-base font-bold text-primary">
+              <p class="text-base font-bold text-primary tabular-nums">
                 {{ formatAmount(record.amount || 0, record.currency || "PHP") }}
               </p>
             </div>
+
+            <PenaltyDeductionSummaryCard
+              v-if="payoutPenaltyDeduction > 0"
+              :gross-amount="payoutGrossAmount"
+              :deduction-amount="payoutPenaltyDeduction"
+              :net-payout-amount="Number(record.amount || 0)"
+              :allocations="payoutPenaltySettlements"
+              :currency="record.currency || 'PHP'"
+              :is-locked="true"
+            />
           </section>
 
           <!-- 3. Reviewer Note / Explanation Section (always visible) -->

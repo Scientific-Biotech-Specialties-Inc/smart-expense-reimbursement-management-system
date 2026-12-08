@@ -44,6 +44,7 @@ class AuditLogService
 
         'OVERDUE_PENALTY' => ['label' => 'Daily Penalty Applied', 'tone' => 'danger', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
         'OVERDUE_PENALTY_REVERTED' => ['label' => 'Overdue Penalty Reverted', 'tone' => 'warning', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
+        'PENALTY_SETTLED_VIA_REIMBURSEMENT' => ['label' => 'Penalty Settled via Reimbursement', 'tone' => 'success', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
 
         'PENALTY_STRIKE_ISSUED' => ['label' => 'Compliance Strike Issued', 'tone' => 'danger', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
         'PENALTY_STRIKE_AUTO_CLEARED' => ['label' => 'Compliance Strike Auto-Cleared', 'tone' => 'success', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
@@ -67,6 +68,9 @@ class AuditLogService
 
     private const DIFF_FIELDS = [
         'amount' => 'Amount',
+        'penalty_deduction_amount' => 'Penalty Deduction',
+        'net_payout_amount' => 'Net Payout',
+        'gross_amount' => 'Gross Amount',
         'description' => 'Description',
         'purpose' => 'Purpose',
         'date' => 'Date',
@@ -174,7 +178,7 @@ class AuditLogService
             return '—';
         }
 
-        if (in_array($key, ['amount', 'total_expense_amount', 'outstanding_balance'], true) && is_numeric($value)) {
+        if (in_array($key, ['amount', 'total_expense_amount', 'outstanding_balance', 'penalty_deduction_amount', 'net_payout_amount', 'gross_amount'], true) && is_numeric($value)) {
             return '₱' . number_format((float) $value, 2);
         }
 

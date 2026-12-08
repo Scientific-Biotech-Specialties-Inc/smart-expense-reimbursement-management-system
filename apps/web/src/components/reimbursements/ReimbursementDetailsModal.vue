@@ -11,6 +11,7 @@ import MustSignBadge from "@/components/base/MustSignBadge.vue";
 import BaseReceiptCard from "@/components/base/BaseReceiptCard.vue";
 import BaseAuditTrail from "@/components/base/BaseAuditTrail.vue";
 import PayoutSignaturesSection from "@/components/payouts/PayoutSignaturesSection.vue";
+import PenaltyDeductionSummaryCard from "@/components/reimbursements/PenaltyDeductionSummaryCard.vue";
 import SbsiReportPreviewModal from "@/components/base/SbsiReportPreviewModal.vue";
 import { isPayoutAcknowledged } from "@/composables/payouts/usePayoutFilters";
 import { useReportExport } from "@/composables/useReportExport";
@@ -137,6 +138,45 @@ const resolvedAcknowledgedAt = computed(
 const isGrantedStatus = computed(
   () => normalizeStatus(props.viewingRecord?.status) === "granted",
 );
+
+const penaltyDeductionBreakdown = computed(() => {
+  const rec = props.viewingRecord;
+  if (!rec) return null;
+
+  const gross = Number(rec.payout?.gross_amount ?? rec.amount ?? 0);
+  if (isGrantedStatus.value) {
+    const deducted = Number(
+      rec.payout?.penalty_deduction_amount ?? rec.penalty_deduction_amount ?? 0,
+    );
+    if (deducted <= 0) return null;
+    const net = Number(
+      rec.payout?.amount ?? rec.net_payout_amount ?? Math.max(0, gross - deducted),
+    );
+    return {
+      isLocked: true,
+      gross,
+      deduction: deducted,
+      net,
+      unpaidTotal: 0,
+      remainingAfter: 0,
+      allocations: Array.isArray(rec.penalty_settlements) ? rec.penalty_settlements : [],
+    };
+  }
+
+  const preview = rec.penalty_deduction_preview;
+  const estDeduction = Number(preview?.estimated_deduction ?? 0);
+  if (!preview || estDeduction <= 0) return null;
+
+  return {
+    isLocked: false,
+    gross: Number(preview.gross_amount ?? gross),
+    deduction: estDeduction,
+    net: Number(preview.estimated_net_payout ?? Math.max(0, gross - estDeduction)),
+    unpaidTotal: Number(preview.unpaid_penalty_total ?? 0),
+    remainingAfter: Number(preview.remaining_penalty_after ?? 0),
+    allocations: Array.isArray(preview.allocations) ? preview.allocations : [],
+  };
+});
 
 const showSignatureSection = computed(
   () =>
@@ -961,6 +1001,18 @@ const adminFooterActions = computed(() => [
                   }}
                 </span>
               </div>
+
+              <PenaltyDeductionSummaryCard
+                v-if="penaltyDeductionBreakdown"
+                :gross-amount="penaltyDeductionBreakdown.gross"
+                :deduction-amount="penaltyDeductionBreakdown.deduction"
+                :net-payout-amount="penaltyDeductionBreakdown.net"
+                :unpaid-penalty-total="penaltyDeductionBreakdown.unpaidTotal"
+                :remaining-penalty-after="penaltyDeductionBreakdown.remainingAfter"
+                :allocations="penaltyDeductionBreakdown.allocations"
+                :currency="viewingRecord.currency || 'PHP'"
+                :is-locked="penaltyDeductionBreakdown.isLocked"
+              />
             </section>
 
             <!-- 4. Reviewer Note / Explanation Section -->

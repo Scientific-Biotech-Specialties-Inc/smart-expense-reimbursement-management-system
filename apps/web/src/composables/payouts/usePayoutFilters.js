@@ -124,6 +124,17 @@ export function normalizePayoutRow(item, type) {
       : item.description,
     employeeName: resolveEmployeeName(item),
     amount: payout.amount ?? item.amount ?? 0,
+    grossAmount:
+      payout.gross_amount ??
+      (Number(payout.penalty_deduction_amount ?? item.penalty_deduction_amount ?? 0) > 0
+        ? item.amount
+        : payout.amount ?? item.amount ?? 0),
+    penaltyDeductionAmount: Number(
+      payout.penalty_deduction_amount ?? item.penalty_deduction_amount ?? 0,
+    ),
+    penaltySettlements: Array.isArray(item.penalty_settlements)
+      ? item.penalty_settlements
+      : [],
     currency: item.currency || "PHP",
     payoutMethod: resolvePayoutMethod(item),
     requestDate,

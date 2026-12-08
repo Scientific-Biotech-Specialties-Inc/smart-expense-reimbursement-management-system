@@ -34,8 +34,15 @@ class CashAdvanceEnrichmentService
                 ? $advance->penalties->sum(fn ($p) => (float) ($p->penalty_amount ?? 0))
                 : (float) PenaltyRecord::where('cash_advance_id', $advance->id)->sum('penalty_amount');
         }
+        $penaltiesPaidTotal = $advance->relationLoaded('penaltyPayments')
+            ? round((float) $advance->penaltyPayments->sum(fn ($p) => (float) ($p->amount ?? 0)), 2)
+            : app(PenaltyPaymentService::class)->getPaidPenaltyTotalForAdvance((int) $advance->id);
+        $penaltiesUnpaidTotal = round(max(0.0, (float) $penaltiesTotal - $penaltiesPaidTotal), 2);
+
         $advance->setAttribute('penalties_total', (float) $penaltiesTotal);
         $advance->setAttribute('penalties_sum', (float) $penaltiesTotal);
+        $advance->setAttribute('penalties_paid_total', $penaltiesPaidTotal);
+        $advance->setAttribute('penalties_unpaid_total', $penaltiesUnpaidTotal);
 
         $advance->setAttribute('days_overdue', $this->computeDaysOverdue($advance));
 
