@@ -9,7 +9,6 @@ class PenaltyStrike extends Model
 {
     public const ALLOWED_TRIGGER_TYPES = [
         'ca_unsigned_overdue',
-        'liquidation_overdue',
         'rmb_unsigned_overdue',
     ];
 
@@ -26,7 +25,6 @@ class PenaltyStrike extends Model
         'status',
         'issued_by_id',
         'issued_by_name',
-        'appeal_id',
         'resolved_by_id',
         'resolved_at',
         'resolution_note',
@@ -37,7 +35,6 @@ class PenaltyStrike extends Model
         'cycle_number' => 'integer',
         'source_id' => 'integer',
         'issued_by_id' => 'integer',
-        'appeal_id' => 'integer',
         'resolved_by_id' => 'integer',
         'resolved_at' => 'datetime',
     ];
@@ -81,10 +78,5 @@ class PenaltyStrike extends Model
     public function resolvedBy()
     {
         return $this->belongsTo(User::class, 'resolved_by_id');
-    }
-
-    public function appeal()
-    {
-        return $this->belongsTo(PenaltyAppeal::class, 'appeal_id');
     }
 }

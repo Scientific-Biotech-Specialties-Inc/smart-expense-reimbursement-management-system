@@ -46,6 +46,7 @@ class AuditLogService
         'OVERDUE_PENALTY_REVERTED' => ['label' => 'Overdue Penalty Reverted', 'tone' => 'warning', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
 
         'PENALTY_STRIKE_ISSUED' => ['label' => 'Compliance Strike Issued', 'tone' => 'danger', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
+        'PENALTY_STRIKE_AUTO_CLEARED' => ['label' => 'Compliance Strike Auto-Cleared', 'tone' => 'success', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
         'PENALTY_STRIKE_WAIVED' => ['label' => 'Compliance Strike Waived', 'tone' => 'warning', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
         'PENALTY_CYCLE_RESET' => ['label' => 'Compliance Strikes Reset', 'tone' => 'success', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
         'PENALTY_APPEAL_SUBMITTED' => ['label' => 'Penalty Appeal Submitted', 'tone' => 'info', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
@@ -198,7 +199,7 @@ class AuditLogService
         if ($actionType === 'PENALTY_STRIKE_ISSUED' && !empty($after['reason'])) {
             return (string) $after['reason'];
         }
-        if ($actionType === 'PENALTY_STRIKE_WAIVED' && !empty($after['resolution_note'])) {
+        if (in_array($actionType, ['PENALTY_STRIKE_WAIVED', 'PENALTY_STRIKE_AUTO_CLEARED'], true) && !empty($after['resolution_note'])) {
             return (string) $after['resolution_note'];
         }
         if ($actionType === 'PENALTY_APPEAL_SUBMITTED' && !empty($after['explanation'])) {
@@ -715,17 +716,15 @@ class AuditLogService
     public static function buildUserPenaltyTrail(
         User $user,
         Collection $strikes,
-        Collection $appeals,
         Collection $monetaryRecords,
         array $userAdvanceIds,
         bool $canManage
     ): array {
         $strikeIds = $strikes->pluck('id')->map(fn ($id) => (int) $id)->filter()->values()->all();
-        $appealIds = $appeals->pluck('id')->map(fn ($id) => (int) $id)->filter()->values()->all();
         $advanceIds = array_values(array_unique(array_filter(array_map('intval', $userAdvanceIds))));
 
         $logs = AuditLog::with('actor')
-            ->where(function ($q) use ($user, $strikeIds, $appealIds, $advanceIds) {
+            ->where(function ($q) use ($user, $strikeIds, $advanceIds) {
                 $q->where(function ($uq) use ($user) {
                     $uq->where('entity_type', 'user')
                         ->where('entity_id', (int) $user->id)
@@ -736,13 +735,6 @@ class AuditLogService
                     $q->orWhere(function ($sq) use ($strikeIds) {
                         $sq->where('entity_type', 'penalty_strike')
                             ->whereIn('entity_id', $strikeIds);
-                    });
-                }
-
-                if (!empty($appealIds)) {
-                    $q->orWhere(function ($aq) use ($appealIds) {
-                        $aq->where('entity_type', 'penalty_appeal')
-                            ->whereIn('entity_id', $appealIds);
                     });
                 }
 
@@ -761,8 +753,7 @@ class AuditLogService
         $entries = [];
         $loggedStrikeIssued = [];
         $loggedStrikeWaived = [];
-        $loggedAppealSubmitted = [];
-        $loggedAppealReviewed = [];
+        $loggedStrikeAutoCleared = [];
         $loggedOverdueAdvanceIds = [];
 
         foreach ($logs as $log) {
@@ -773,12 +764,8 @@ class AuditLogService
                     $loggedStrikeIssued[(int) $log->entity_id] = true;
                 } elseif ($log->action_type === 'PENALTY_STRIKE_WAIVED') {
                     $loggedStrikeWaived[(int) $log->entity_id] = true;
-                }
-            } elseif ($log->entity_type === 'penalty_appeal') {
-                if ($log->action_type === 'PENALTY_APPEAL_SUBMITTED') {
-                    $loggedAppealSubmitted[(int) $log->entity_id] = true;
-                } elseif (in_array($log->action_type, ['PENALTY_APPEAL_APPROVED', 'PENALTY_APPEAL_REJECTED'], true)) {
-                    $loggedAppealReviewed[(int) $log->entity_id] = true;
+                } elseif ($log->action_type === 'PENALTY_STRIKE_AUTO_CLEARED') {
+                    $loggedStrikeAutoCleared[(int) $log->entity_id] = true;
                 }
             } elseif ($log->entity_type === 'cash_advance' && $log->action_type === 'OVERDUE_PENALTY') {
                 $loggedOverdueAdvanceIds[(int) $log->entity_id] = true;
@@ -820,43 +807,20 @@ class AuditLogService
                     'changes' => [],
                     'created_at' => $strike->resolved_at ? Carbon::parse($strike->resolved_at)->toIso8601String() : null,
                 ];
-            }
-        }
-
-        foreach ($appeals as $appeal) {
-            $appealId = (int) $appeal->id;
-            if (!isset($loggedAppealSubmitted[$appealId])) {
+            } elseif ($strike->status === 'reset' && !isset($loggedStrikeAutoCleared[$strikeId])) {
                 $entries[] = [
-                    'id' => 'synth-appeal-sub-' . $appealId,
+                    'id' => 'synth-strike-cleared-' . $strikeId,
                     'domain' => 'penalty',
                     'domain_label' => 'Penalties & Strikes',
-                    'action_type' => 'PENALTY_APPEAL_SUBMITTED',
-                    'label' => 'Penalty Appeal Submitted',
-                    'tone' => 'info',
-                    'actor_name' => $user->name ?: 'Employee',
-                    'actor_role' => ucfirst($user->role ?? 'employee'),
+                    'action_type' => 'PENALTY_STRIKE_AUTO_CLEARED',
+                    'label' => 'Compliance Strike Auto-Cleared',
+                    'tone' => 'success',
+                    'actor_name' => 'System',
+                    'actor_role' => 'System',
                     'ip_address' => null,
-                    'comment' => $appeal->explanation,
+                    'comment' => $strike->resolution_note,
                     'changes' => [],
-                    'created_at' => $appeal->created_at ? Carbon::parse($appeal->created_at)->toIso8601String() : null,
-                ];
-            }
-
-            if (in_array($appeal->status, ['approved', 'rejected'], true) && !isset($loggedAppealReviewed[$appealId])) {
-                $isApproved = $appeal->status === 'approved';
-                $entries[] = [
-                    'id' => 'synth-appeal-rev-' . $appealId,
-                    'domain' => 'penalty',
-                    'domain_label' => 'Penalties & Strikes',
-                    'action_type' => $isApproved ? 'PENALTY_APPEAL_APPROVED' : 'PENALTY_APPEAL_REJECTED',
-                    'label' => $isApproved ? 'Penalty Appeal Approved' : 'Penalty Appeal Rejected',
-                    'tone' => $isApproved ? 'success' : 'danger',
-                    'actor_name' => $appeal->reviewed_by_name ?: 'Administrator',
-                    'actor_role' => 'Admin',
-                    'ip_address' => null,
-                    'comment' => $appeal->admin_comment,
-                    'changes' => [],
-                    'created_at' => $appeal->reviewed_at ? Carbon::parse($appeal->reviewed_at)->toIso8601String() : null,
+                    'created_at' => $strike->resolved_at ? Carbon::parse($strike->resolved_at)->toIso8601String() : null,
                 ];
             }
         }
@@ -934,7 +898,6 @@ class AuditLogService
         Collection $cashAdvances,
         Collection $liquidations,
         Collection $strikes,
-        Collection $appeals,
         Collection $monetaryRecords,
         bool $canManage,
         ?array $allUserAdvanceIds = null
@@ -1071,11 +1034,10 @@ class AuditLogService
             }
         }
 
-        // Reuse compliance/penalty trail synthesis (strikes, appeals, cycle resets, daily overdue penalties)
+        // Reuse compliance/penalty trail synthesis (strikes, auto-clears, daily overdue penalties)
         $penaltyEntries = self::buildUserPenaltyTrail(
             user: $user,
             strikes: $strikes,
-            appeals: $appeals,
             monetaryRecords: $monetaryRecords,
             userAdvanceIds: $allUserAdvanceIds ?? $caIds,
             canManage: $canManage

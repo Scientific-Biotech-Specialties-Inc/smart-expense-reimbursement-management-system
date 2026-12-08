@@ -8,6 +8,19 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
 
 ## [Unreleased] - Dec 8, 2026
 
+### Changed
+- **Automatic Per-Item Strike Clearing & 1+ Strike Hold (`docs/SERMS.md`, `docs/CHANGELOG.md`, `apps/api`, `apps/web`):**
+  - Replaced the 3-strike cap and `warning` tier with a `1+` active strike hold (`clear` at `0` vs. `penalized` at `>= 1`), blocking new Cash Advance and Reimbursement submissions until overdue payouts are signed.
+  - Restricted automatic strike generation exclusively to unsigned payouts past the 3-day grace period (`ca_unsigned_overdue`, `rmb_unsigned_overdue`); removed `liquidation_overdue` strike triggers while retaining daily `PHP 50.00` overdue monetary penalties.
+  - Added per-item automatic strike clearing (`PenaltyStrikeService::autoResolveStrikeForSource()`, `PENALTY_STRIKE_AUTO_CLEARED`) inside `CashAdvanceService::acknowledgeAdvance()` and `ReimbursementService::acknowledgePayout()` plus reconciliation in `syncUserStrikes()`.
+
+  - Added `PenaltyHoldActionWrapper.vue` and `usePenaltyHoldGuard.js` to disable `New Request` / `To Reimbursement` creation triggers across `ReimbursementsView.vue`, `CashAdvancesView.vue`, and `MyExpenseView.vue` with a red indicator dot and accessible tooltip while penalized, plus direct-route redirect guards on `ReimbursementFormView.vue` / `CashAdvanceFormView.vue` and post-acknowledgement hold refresh in `PayoutView.vue`.
+
+### Removed
+- **Compliance Appeal Letter System (`docs/SERMS.md`, `apps/api`, `apps/web`):**
+  - Added migration `2026_12_08_000001_remove_penalty_appeals_and_liquidation_strike_trigger.php` dropping `penalty_strikes.appeal_id` and `penalty_appeals`, transitioning legacy active `liquidation_overdue` strikes to `reset`, and tightening `penalty_strikes_trigger_type_check` to `('ca_unsigned_overdue', 'rmb_unsigned_overdue')`.
+  - Removed `PenaltyAppeal` model, `POST /api/penalties/appeals`, `POST /api/penalties/admin/appeals/{id}/review`, appeal queries/KPIs in `PenaltyStrikeService` & `EmployeeOverviewService`, and all appeal upload/review UI in `PenaltiesView.vue`, `PenaltyStatusBanner.vue`, `AdminPenaltiesView.vue`, `EmployeePenaltyDetailsModal.vue`, `AdminEmployeesView.vue`, and `EmployeeOverviewDetailsModal.vue`.
+
 ### Added
 - **Employee Overview Custom Date / Range Financial Period Filter (`docs/SERMS.md`, `docs/CHANGELOG.md`, `apps/api`, `apps/web`):**
   - **Backend (`Shared`, `Users`):** Extended `EmployeeOverviewService` and `AdminEmployeeController` (`index`, `show`) with `period=custom` and `date_from` / `date_to` (`YYYY-MM-DD`, inclusive `created_at` day bounds for single-date or range filtering, returning `422` when `date_from > date_to` or date format is invalid).
@@ -20,6 +33,8 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
   - Standardized table pagination inside `EmployeeOverviewDetailsModal.vue` (`pageSize = 10`, rendering `BasePagination` whenever `sortedTabRows.length > 0`) across `Reimbursements`, `Cash Advances`, and `Liquidations` tabs.
   - Added backend SQL pagination and sorting (`page`, `per_page`, `sort_by`, `sort_dir`, `meta` + `data.pagination`) to `AdminEmployeeController::index()` and `EmployeeOverviewService::getDirectoryOverview()`, and wired `useEmployeeOverviewStore` and `AdminEmployeesView.vue` (`BasePagination` always visible when `total > 0`) with server-side search, sorting, and paging.
   - Simplified `AdminEmployeesView.vue` table rows by removing per-column subtext (`EMP-XXXX · Department`, pending/settled counts, `open CA`, `X/3 strikes`) and unbolding row cell typography (`py-5`, normal weight) to match other standard tables.
+
+  - Added `PenaltyHoldActionWrapper.vue` and `usePenaltyHoldGuard.js` to disable `New Request` / `To Reimbursement` creation triggers across `ReimbursementsView.vue`, `CashAdvancesView.vue`, and `MyExpenseView.vue` with a red indicator dot and accessible tooltip while penalized, plus direct-route redirect guards on `ReimbursementFormView.vue` / `CashAdvanceFormView.vue` and post-acknowledgement hold refresh in `PayoutView.vue`.
 
 ### Removed
 - **Employee Overview Detail Modal Compliance Summary Strip (`docs/SERMS.md`, `apps/web`):**
@@ -37,6 +52,8 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
   - **Database & AuditLogs (`apps/api`):** Added migration `2026_12_07_000001_add_entity_lookup_index_to_audit_logs_table.php` (`audit_logs_entity_action_idx` on `entity_type`, `entity_id`, `action_type`), registered `OVERDUE_PENALTY_REVERTED` and penalty/overdue comment extractors in `AuditLogService`, and added `AuditLogService::buildUserPenaltyTrail()` with empty-branch guards and deduplicated fallback synthesis.
   - **Penalties API (`apps/api`):** Extended `GET /api/penalties/admin/overview` with SQL-aggregated `total_strikes_count`, `overdue_monetary_total`, and `overdue_monetary_count` (including employees with overdue `penalties` records via `cash_advances`, `max:100` search validation, and SQL `LIKE` wildcard escaping) and added `GET /api/penalties/admin/users/{userId}` (`PenaltyController::adminUserDetail`, `PenaltyStrikeService::getAdminEmployeeDetail`).
   - **Frontend (`apps/web`):** Added reusable `EmployeePenaltyDetailsModal.vue` (`BaseModal` + `BaseModalTabs` + `BaseAuditTrail` across `Strikes`, `Appeals`, 10-row capped `Overdue Charges`, and `Audit Trail`), shared sanitization/self-appeal helpers in `penaltyFormatters.js`, race-guarded `fetchAdminEmployeeDetail()` with standings row reconciliation in `stores/penalty.js`, and consolidated `AdminPenaltiesView.vue` into a single unified `Employee Standings` table (`All`, `Pending Appeals`, `Penalized (3/3)`, `Warning (1-2/3)`, `Clear (0/3)` filter tabs, `pending_appeals_count DESC` top-sort, `Appeal` column, `Total Strikes` & `Overdue Charges` columns, `ActionDropdownMenu`, `z-[60]` stacked review modal, `409 Conflict` recovery, and validated `?user=<id>` / `?appeal=<id>` deep-linking).
+
+  - Added `PenaltyHoldActionWrapper.vue` and `usePenaltyHoldGuard.js` to disable `New Request` / `To Reimbursement` creation triggers across `ReimbursementsView.vue`, `CashAdvancesView.vue`, and `MyExpenseView.vue` with a red indicator dot and accessible tooltip while penalized, plus direct-route redirect guards on `ReimbursementFormView.vue` / `CashAdvanceFormView.vue` and post-acknowledgement hold refresh in `PayoutView.vue`.
 
 ### Removed
 - **Admin Waive Strike & Manual Reset Strikes (`docs/SERMS.md`, `apps/api`, `apps/web`):**
@@ -66,6 +83,8 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
 - **Reimbursement Unsigned Payout Automatic Compliance Strike (`docs/SERMS.md`, `apps/api`, `apps/web`):**
   - Extended `PenaltyStrikeService::syncUserStrikes()` and `syncAllEligibleStrikes()` with automatic trigger `rmb_unsigned_overdue` (`RMB_SIGNING_GRACE_DAYS = 3`): granted Reimbursements (`status = 'granted'`) whose payout has `acknowledged_at IS NULL` strictly `> 3 days` after `payout.granted_at` (falling back to `payout.created_at`) now record a one-time compliance strike uniformly across manual, PRS, and TS claims while keeping payout signing permitted during a 3-strike hold.
   - Added `rmb_unsigned_overdue` (`Unsigned Reimbursement Payout Overdue`) to `apps/web/src/utils/penaltyFormatters.js`, updated `docs/SERMS.md`, and added PHPUnit (`PenaltyModuleTest.php`) and Vitest (`PenaltiesView.test.js`) test coverage.
+
+  - Added `PenaltyHoldActionWrapper.vue` and `usePenaltyHoldGuard.js` to disable `New Request` / `To Reimbursement` creation triggers across `ReimbursementsView.vue`, `CashAdvancesView.vue`, and `MyExpenseView.vue` with a red indicator dot and accessible tooltip while penalized, plus direct-route redirect guards on `ReimbursementFormView.vue` / `CashAdvanceFormView.vue` and post-acknowledgement hold refresh in `PayoutView.vue`.
 
 ### Removed
 - **Employee Dashboard Penalty Status Banner (`docs/SERMS.md`, `apps/web`):**

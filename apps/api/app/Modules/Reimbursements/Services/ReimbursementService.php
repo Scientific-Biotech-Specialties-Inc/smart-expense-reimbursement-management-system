@@ -680,6 +680,14 @@ class ReimbursementService
                 ipAddress: $ipAddress
             );
 
+            app(PenaltyStrikeService::class)->autoResolveStrikeForSource(
+                userId: (int) $reimbursement->user_id,
+                sourceModule: 'reimbursement',
+                sourceId: (int) $reimbursement->id,
+                actorId: (int) $user->id,
+                sourceReference: $reimbursement->reference_no
+            );
+
             $formattedAmount = NotificationService::formatPeso($reimbursement->amount);
             $payoutLink = "/payout?view={$reimbursement->id}";
 

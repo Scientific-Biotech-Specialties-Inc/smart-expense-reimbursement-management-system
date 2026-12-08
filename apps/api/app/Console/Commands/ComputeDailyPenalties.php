@@ -33,7 +33,7 @@ class ComputeDailyPenalties extends Command
         $strikeSummary = $strikeService->syncAllEligibleStrikes();
 
         $this->info("Checked {$summary['checked']} cash advances: applied {$summary['applied']} penalties, reverted {$summary['reverted']}.");
-        $this->info("Checked {$strikeSummary['users_checked']} users for compliance strikes: issued {$strikeSummary['strikes_created']} strikes.");
+        $this->info("Checked {$strikeSummary['users_checked']} users for compliance strikes: issued {$strikeSummary['strikes_created']}, cleared {$strikeSummary['strikes_cleared']} strikes.");
         $this->info('Daily penalty calculation complete.');
 
         $this->call('notifications:check-liquidation-deadlines');

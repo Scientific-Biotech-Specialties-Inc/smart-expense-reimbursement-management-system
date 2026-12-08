@@ -6,7 +6,6 @@ use App\Modules\AuditLogs\Services\AuditLogService;
 use App\Modules\CashAdvances\Models\CashAdvance;
 use App\Modules\Liquidations\Models\Liquidation;
 use App\Modules\Liquidations\Models\PenaltyRecord;
-use App\Modules\Penalties\Models\PenaltyAppeal;
 use App\Modules\Penalties\Models\PenaltyStrike;
 use App\Modules\Reimbursements\Models\Reimbursement;
 use App\Modules\Users\Models\User;
@@ -108,7 +107,6 @@ class EmployeeOverviewTest extends TestCase
         $data = $response->json('data');
         $this->assertSame(4, $data['kpis']['total_employees']);
         $this->assertSame(0, $data['kpis']['penalized_count']);
-        $this->assertSame(0, $data['kpis']['warning_count']);
 
         $ids = collect($data['employees'])->pluck('user_id')->all();
         $this->assertContains($this->admin->id, $ids);
@@ -290,17 +288,17 @@ class EmployeeOverviewTest extends TestCase
             'purpose' => 'Old Advance Still Outstanding',
             'amount' => 2000.00,
             'outstanding_balance' => 2000.00,
-            'status' => 'signed',
+            'status' => 'disbursed',
             'expected_disbursement_date' => $oldDate->toDateString(),
             'expected_liquidation_date' => Carbon::now()->addDays(15)->toDateString(),
-            'acknowledged_at' => $oldDate,
+            'acknowledged_at' => null,
         ]);
         $oldCa->timestamps = false;
         $oldCa->created_at = $oldDate;
         $oldCa->updated_at = $oldDate;
         $oldCa->save();
 
-        // Give salesEmployee 1 active strike (warning)
+        // Give salesEmployee 1 active strike (penalized)
         PenaltyStrike::create([
             'user_id' => $this->salesEmployee->id,
             'cycle_number' => 1,
@@ -315,7 +313,7 @@ class EmployeeOverviewTest extends TestCase
 
         // Month preset excludes oldRmb and oldCa from period totals, but keeps live_outstanding_balance and standing
         $monthResp = $this->withHeaders($this->authHeaders($this->admin))
-            ->getJson('/api/admin/employees?period=month&department=Sales&standing=warning')
+            ->getJson('/api/admin/employees?period=month&department=Sales&standing=penalized')
             ->assertOk();
 
         $rows = $monthResp->json('data.employees');
@@ -324,7 +322,7 @@ class EmployeeOverviewTest extends TestCase
         $this->assertEquals(750.00, $rows[0]['reimbursements_approved_total']);
         $this->assertEquals(0.00, $rows[0]['cash_advances_disbursed_total']);
         $this->assertEquals(2000.00, $rows[0]['live_outstanding_balance']);
-        $this->assertSame('warning', $rows[0]['standing']);
+        $this->assertSame('penalized', $rows[0]['standing']);
 
         // Literal % wildcard should NOT match everyone
         $wildcardResp = $this->withHeaders($this->authHeaders($this->admin))
@@ -581,7 +579,6 @@ class EmployeeOverviewTest extends TestCase
                     'created_at' => '2026-12-07T16:45:00Z',
                 ],
             ]),
-            appeals: collect(),
             monetaryRecords: collect(),
             canManage: true
         );

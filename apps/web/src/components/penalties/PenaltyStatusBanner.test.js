@@ -29,12 +29,11 @@ describe("PenaltyStatusBanner", () => {
     expect(wrapper.find('[data-testid="penalty-status-banner"]').exists()).toBe(false);
   });
 
-  it("renders amber warning banner on 1-2 strikes and navigates via Go to Record", async () => {
+  it("renders crimson hold banner on 1+ active strikes with Go to Record links and no appeal CTA", async () => {
     const store = usePenaltyStore();
-    store.activeStrikesCount = 2;
-    store.strikeLimit = 3;
-    store.standing = "warning";
-    store.isPenalized = false;
+    store.activeStrikesCount = 1;
+    store.standing = "penalized";
+    store.isPenalized = true;
     store.activeStrikes = [
       {
         id: 11,
@@ -49,41 +48,13 @@ describe("PenaltyStatusBanner", () => {
     const wrapper = mount(PenaltyStatusBanner);
     const banner = wrapper.find('[data-testid="penalty-status-banner"]');
     expect(banner.exists()).toBe(true);
-    expect(banner.classes()).toContain("bg-amber-50");
-    expect(wrapper.find('[data-testid="banner-strike-counter"]').text()).toBe("2/3");
+    expect(banner.classes()).toContain("bg-red-50");
+    expect(wrapper.find('[data-testid="banner-strike-counter"]').text()).toBe("1 active strike");
     expect(wrapper.text()).toContain("Nov 25, 2026");
+    expect(wrapper.text()).toContain("Sign each overdue payout below");
+    expect(wrapper.find('[data-testid="banner-appeal-cta"]').exists()).toBe(false);
 
     await wrapper.find('[data-testid="go-to-record-11"]').trigger("click");
     expect(pushMock).toHaveBeenCalledWith("/cash-advances?view=11");
-  });
-
-  it("renders crimson hold banner on 3 strikes with appeal CTA", async () => {
-    const store = usePenaltyStore();
-    store.activeStrikesCount = 3;
-    store.strikeLimit = 3;
-    store.standing = "penalized";
-    store.isPenalized = true;
-    store.pendingAppeal = null;
-
-    const wrapper = mount(PenaltyStatusBanner);
-    const banner = wrapper.find('[data-testid="penalty-status-banner"]');
-    expect(banner.classes()).toContain("bg-red-50");
-    expect(wrapper.find('[data-testid="banner-strike-counter"]').text()).toBe("3/3");
-    expect(wrapper.text()).toContain("New Reimbursements and Cash Advances are paused");
-
-    const cta = wrapper.find('[data-testid="banner-appeal-cta"]');
-    expect(cta.text()).toContain("Submit Appeal Letter");
-    await cta.trigger("click");
-    expect(pushMock).toHaveBeenCalledWith("/penalties");
-  });
-
-  it("shows View Pending Appeal CTA when an appeal is pending", () => {
-    const store = usePenaltyStore();
-    store.activeStrikesCount = 3;
-    store.isPenalized = true;
-    store.pendingAppeal = { id: 4, status: "pending" };
-
-    const wrapper = mount(PenaltyStatusBanner);
-    expect(wrapper.find('[data-testid="banner-appeal-cta"]').text()).toContain("View Pending Appeal");
   });
 });

@@ -45,17 +45,13 @@ try {
 const STANDING_STATUSES = [
   "All",
   "Clear",
-  "Warning",
   "Penalized",
-  "Pending Appeals",
 ];
 
 const STATUS_TO_STANDING = {
   All: "all",
   Clear: "clear",
-  Warning: "warning",
   Penalized: "penalized",
-  "Pending Appeals": "pending_appeal",
 };
 
 const activeStandingStatus = ref("All");
@@ -340,7 +336,7 @@ const kpis = computed(() => {
     {
       label: "Total Employees",
       value: k.total_employees ?? 0,
-      sub: `${k.penalized_count ?? 0} penalized · ${k.warning_count ?? 0} warning`,
+      sub: `${k.penalized_count ?? 0} penalized`,
     },
     {
       label: "Approved Reimbursements",
@@ -730,8 +726,6 @@ function getEmployeeActions(row) {
                   <ActionDropdownMenu
                     :data-testid="`employee-actions-${row.user_id ?? row.id}`"
                     :actions="getEmployeeActions(row)"
-                    :show-indicator="(row.pending_appeals_count ?? 0) > 0"
-                    indicator-label="Pending compliance appeal"
                   />
                 </td>
               </tr>

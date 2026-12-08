@@ -1,28 +1,24 @@
 import { defineStore } from "pinia";
-import { ref, computed } from "vue";
+import { ref } from "vue";
 import { apiFetch } from "@/utils/apiFetch";
 import { extractErrorMessage, unwrapPayload } from "@/utils/apiResponse";
 
 export const usePenaltyStore = defineStore("penalty", () => {
   const activeStrikesCount = ref(0);
-  const strikeLimit = ref(3);
   const standing = ref("clear");
   const isPenalized = ref(false);
   const currentCycle = ref(1);
   const activeStrikes = ref([]);
   const historyStrikes = ref([]);
-  const appeals = ref([]);
-  const pendingAppeal = ref(null);
   const overdueMonetaryPenalties = ref({ total_amount: 0, records: [] });
 
   const adminOverview = ref({
     kpis: {
       penalized_count: 0,
-      pending_appeals_count: 0,
-      warning_count: 0,
-      resolved_cycles_count: 0,
+      active_strikes_total: 0,
+      auto_cleared_count: 0,
+      overdue_monetary_total: 0,
     },
-    pending_appeals: [],
     standings: [],
   });
   const adminStrikes = ref([]);
@@ -33,27 +29,17 @@ export const usePenaltyStore = defineStore("penalty", () => {
 
   const isLoading = ref(false);
   const isAdminLoading = ref(false);
-  const isSubmitting = ref(false);
   const error = ref(null);
 
   const hasLoaded = ref(false);
 
-  const latestAppeal = computed(() => {
-    if (pendingAppeal.value) return pendingAppeal.value;
-    if (!Array.isArray(appeals.value) || appeals.value.length === 0) return null;
-    return appeals.value[0];
-  });
-
   function applyMySummary(data = {}) {
     activeStrikesCount.value = Number(data.active_strikes_count ?? 0);
-    strikeLimit.value = Number(data.strike_limit ?? 3);
-    standing.value = data.standing || "clear";
-    isPenalized.value = Boolean(data.is_penalized);
+    standing.value = data.standing || (activeStrikesCount.value >= 1 ? "penalized" : "clear");
+    isPenalized.value = Boolean(data.is_penalized ?? activeStrikesCount.value >= 1);
     currentCycle.value = Number(data.current_cycle ?? 1);
     activeStrikes.value = Array.isArray(data.active_strikes) ? data.active_strikes : [];
     historyStrikes.value = Array.isArray(data.history_strikes) ? data.history_strikes : [];
-    appeals.value = Array.isArray(data.appeals) ? data.appeals : [];
-    pendingAppeal.value = data.pending_appeal ?? null;
     overdueMonetaryPenalties.value = {
       total_amount: Number(data.overdue_monetary_penalties?.total_amount ?? 0),
       records: Array.isArray(data.overdue_monetary_penalties?.records)
@@ -84,43 +70,6 @@ export const usePenaltyStore = defineStore("penalty", () => {
     }
   }
 
-  async function submitAppeal(payload) {
-    isSubmitting.value = true;
-    error.value = null;
-    try {
-      let formData;
-      if (payload instanceof FormData) {
-        formData = payload;
-      } else {
-        formData = new FormData();
-        formData.append("explanation", payload.explanation);
-        if (payload.letter_file) {
-          formData.append("letter_file", payload.letter_file);
-        }
-      }
-
-      const response = await apiFetch("/api/serms/penalties/appeals", {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const msg = await extractErrorMessage(response, "Failed to submit appeal letter.");
-        throw new Error(msg);
-      }
-
-      const json = await response.json();
-      const created = unwrapPayload(json);
-      await fetchMyPenalties();
-      return created;
-    } catch (err) {
-      error.value = err?.message || "Failed to submit appeal letter.";
-      throw err;
-    } finally {
-      isSubmitting.value = false;
-    }
-  }
-
   async function fetchAdminOverview({ search = "", standing: standingFilter = "" } = {}) {
     isAdminLoading.value = true;
     error.value = null;
@@ -144,11 +93,10 @@ export const usePenaltyStore = defineStore("penalty", () => {
       adminOverview.value = {
         kpis: {
           penalized_count: Number(data.kpis?.penalized_count ?? 0),
-          pending_appeals_count: Number(data.kpis?.pending_appeals_count ?? 0),
-          warning_count: Number(data.kpis?.warning_count ?? 0),
-          resolved_cycles_count: Number(data.kpis?.resolved_cycles_count ?? 0),
+          active_strikes_total: Number(data.kpis?.active_strikes_total ?? 0),
+          auto_cleared_count: Number(data.kpis?.auto_cleared_count ?? 0),
+          overdue_monetary_total: Number(data.kpis?.overdue_monetary_total ?? 0),
         },
-        pending_appeals: Array.isArray(data.pending_appeals) ? data.pending_appeals : [],
         standings: Array.isArray(data.standings) ? data.standings : [],
       };
       return adminOverview.value;
@@ -191,30 +139,6 @@ export const usePenaltyStore = defineStore("penalty", () => {
     }
   }
 
-  async function reviewAppeal(appealId, { decision, comment = "" }) {
-    isSubmitting.value = true;
-    error.value = null;
-    try {
-      const response = await apiFetch(`/api/serms/penalties/admin/appeals/${appealId}/review`, {
-        method: "POST",
-        body: JSON.stringify({ decision, comment }),
-      });
-      if (!response.ok) {
-        const msg = await extractErrorMessage(response, "Failed to review appeal.");
-        const err = new Error(msg);
-        err.status = response.status;
-        throw err;
-      }
-      const json = await response.json();
-      return unwrapPayload(json);
-    } catch (err) {
-      error.value = err?.message || "Failed to review appeal.";
-      throw err;
-    } finally {
-      isSubmitting.value = false;
-    }
-  }
-
   function clearSelectedEmployeeDetail() {
     detailRequestSeq += 1;
     selectedEmployeeDetail.value = null;
@@ -249,11 +173,12 @@ export const usePenaltyStore = defineStore("penalty", () => {
         );
         if (idx !== -1) {
           const existing = adminOverview.value.standings[idx];
+          const count = Number(data.active_strikes_count ?? existing.active_strikes_count ?? 0);
           adminOverview.value.standings[idx] = {
             ...existing,
-            active_strikes_count: Number(data.active_strikes_count ?? existing.active_strikes_count ?? 0),
-            standing: data.standing || existing.standing || "clear",
-            is_penalized: Boolean(data.is_penalized),
+            active_strikes_count: count,
+            standing: data.standing || (count >= 1 ? "penalized" : "clear"),
+            is_penalized: Boolean(data.is_penalized ?? count >= 1),
             current_cycle: Number(data.current_cycle ?? existing.current_cycle ?? 1),
             total_strikes_count: Number(data.totals?.total_strikes_count ?? existing.total_strikes_count ?? 0),
             overdue_monetary_total: Number(
@@ -262,7 +187,6 @@ export const usePenaltyStore = defineStore("penalty", () => {
             overdue_monetary_count: Number(
               data.totals?.overdue_monetary_count ?? existing.overdue_monetary_count ?? 0,
             ),
-            pending_appeal: data.pending_appeal ?? null,
           };
         }
       }
@@ -282,15 +206,11 @@ export const usePenaltyStore = defineStore("penalty", () => {
 
   return {
     activeStrikesCount,
-    strikeLimit,
     standing,
     isPenalized,
     currentCycle,
     activeStrikes,
     historyStrikes,
-    appeals,
-    pendingAppeal,
-    latestAppeal,
     overdueMonetaryPenalties,
     adminOverview,
     adminStrikes,
@@ -299,15 +219,12 @@ export const usePenaltyStore = defineStore("penalty", () => {
     employeeDetailError,
     isLoading,
     isAdminLoading,
-    isSubmitting,
     error,
     hasLoaded,
     fetchMyPenalties,
-    submitAppeal,
     fetchAdminOverview,
     fetchAdminStrikes,
     fetchAdminEmployeeDetail,
     clearSelectedEmployeeDetail,
-    reviewAppeal,
   };
 });

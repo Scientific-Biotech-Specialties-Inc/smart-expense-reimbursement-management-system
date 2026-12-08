@@ -3,10 +3,12 @@ import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import { useRouter } from "vue-router";
 import { useReimbursementStore } from "@/stores/reimbursement";
 import { useAuthStore } from "@/stores/auth";
+import { usePenaltyHoldGuard } from "@/composables/usePenaltyHoldGuard";
 import { useToast } from "@/composables/useToast";
 import BaseKpiGrid from "@/components/base/BaseKpiGrid.vue";
 import BaseUtilityToolbar from "@/components/base/BaseUtilityToolbar.vue";
 import BaseButton from "@/components/base/BaseButton.vue";
+import PenaltyHoldActionWrapper from "@/components/base/PenaltyHoldActionWrapper.vue";
 import ReimbursementDetailsModal from "@/components/reimbursements/ReimbursementDetailsModal.vue";
 import ReceiptDetailsModal from "@/components/reimbursements/ReceiptDetailsModal.vue";
 import DecisionConfirmationModal from "@/components/base/DecisionConfirmationModal.vue";
@@ -38,6 +40,7 @@ import {
 
 const store = useReimbursementStore();
 const auth = useAuthStore();
+const { isPenalized, activeStrikesCount, refreshPenaltyHold } = usePenaltyHoldGuard();
 const router = useRouter();
 const { addToast } = useToast();
 const activeTab = ref("all");
@@ -260,6 +263,7 @@ async function handleAcknowledgePayout(signature) {
   try {
     await store.acknowledgePayout(targetId, signature);
     await store.fetchAll();
+    refreshPenaltyHold();
     addToast({ message: "Payout acknowledged successfully!", type: "success" });
     const updated = store.items.find((r) => String(r.id) === String(targetId));
     if (updated) {
@@ -278,6 +282,7 @@ async function handleAcknowledgePayout(signature) {
 }
 
 function triggerNewRequestUpload(mode) {
+  if (isPenalized.value) return;
   newRequestUploadMode.value = mode;
   isDropdownOpen.value = false;
   if (newRequestFileInput.value) {
@@ -357,6 +362,7 @@ function handleWindowClick(event) {
 
 onMounted(async () => {
   window.addEventListener("click", handleWindowClick);
+  refreshPenaltyHold();
   await store.fetchAll();
   checkDeepLink();
 });
@@ -476,16 +482,22 @@ onBeforeUnmount(() => {
             class="relative inline-block text-left w-full sm:w-auto"
             @click.stop
           >
-            <BaseButton
-              id="new-reimbursement-btn"
-              variant="primary"
-              class="min-h-[42px] px-5 w-full sm:w-fit font-bold whitespace-nowrap"
-              @click="isDropdownOpen = !isDropdownOpen"
+            <PenaltyHoldActionWrapper
+              :is-penalized="isPenalized"
+              :active-strikes-count="activeStrikesCount"
             >
-              <Plus class="w-4 h-4" />
-              <span>New Request</span>
-              <ChevronDown class="w-3.5 h-3.5 ml-1 -mr-1" aria-hidden="true" />
-            </BaseButton>
+              <BaseButton
+                id="new-reimbursement-btn"
+                variant="primary"
+                :disabled="isPenalized"
+                class="min-h-[42px] px-5 w-full sm:w-fit font-bold whitespace-nowrap"
+                @click="if (!isPenalized) isDropdownOpen = !isDropdownOpen;"
+              >
+                <Plus class="w-4 h-4" />
+                <span>New Request</span>
+                <ChevronDown class="w-3.5 h-3.5 ml-1 -mr-1" aria-hidden="true" />
+              </BaseButton>
+            </PenaltyHoldActionWrapper>
 
             <transition
               enter-active-class="transition duration-100 ease-out"
@@ -496,7 +508,7 @@ onBeforeUnmount(() => {
               leave-to-class="transform scale-95 opacity-0"
             >
               <div
-                v-if="isDropdownOpen"
+                v-if="isDropdownOpen && !isPenalized"
                 class="absolute z-30 w-48 mt-2 origin-top-right right-0 bg-white divide-y divide-gray-100 rounded-md shadow-lg ring-1 ring-black ring-opacity-5 focus:outline-none"
               >
                 <div class="px-1 py-1">

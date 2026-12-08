@@ -5,6 +5,7 @@ import { usePolicyStore } from "@/stores/policy";
 import { useReceiptStore } from "@/stores/receipts";
 import { useReimbursementStore } from "@/stores/reimbursement";
 import { useAuthStore } from "@/stores/auth";
+import { usePenaltyHoldGuard } from "@/composables/usePenaltyHoldGuard";
 import { useToast } from "@/composables/useToast";
 import { createDefaultTemplateData, validateTemplateData } from "@/utils/sbsiReportTemplateUtils";
 import { Save, Send, Ticket } from "lucide-vue-next";
@@ -70,6 +71,7 @@ try {
 } catch {
   auth = null;
 }
+const { isPenalized: isPenaltyHoldActive, refreshPenaltyHold } = usePenaltyHoldGuard();
 const { addToast } = useToast();
 const router = typeof vueRouter.useRouter === "function" ? vueRouter.useRouter() : null;
 
@@ -337,6 +339,21 @@ const handleOpenReceiptUpload = () => {
 };
 
 onMounted(async () => {
+  if (!isEditMode.value) {
+    await refreshPenaltyHold();
+    if (isPenaltyHoldActive.value) {
+      addToast({
+        message: "Submissions are paused due to active unsigned payout strikes. Sign overdue payouts in Penalties first.",
+        type: "error",
+      });
+      if (!isEmbeddedForwardedMode.value && router?.replace) {
+        router.replace("/reimbursements");
+        return;
+      }
+      emit("close");
+      return;
+    }
+  }
   policyStore.fetchAll();
   receiptsStore.fetchCategories();
   fetchRates();

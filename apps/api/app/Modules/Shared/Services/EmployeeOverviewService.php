@@ -6,7 +6,6 @@ use App\Modules\AuditLogs\Services\AuditLogService;
 use App\Modules\CashAdvances\Models\CashAdvance;
 use App\Modules\Liquidations\Models\Liquidation;
 use App\Modules\Liquidations\Models\PenaltyRecord;
-use App\Modules\Penalties\Models\PenaltyAppeal;
 use App\Modules\Penalties\Models\PenaltyStrike;
 use App\Modules\Penalties\Services\PenaltyStrikeService;
 use App\Modules\Reimbursements\Models\Reimbursement;
@@ -20,7 +19,7 @@ use Illuminate\Support\Facades\Log;
 class EmployeeOverviewService
 {
     public const VALID_PERIODS = ['all', 'month', 'quarter', 'year', 'custom'];
-    public const VALID_STANDINGS = ['all', 'clear', 'warning', 'penalized', 'pending_appeal'];
+    public const VALID_STANDINGS = ['all', 'clear', 'penalized'];
     public const VALID_SORT_COLUMNS = [
         'name',
         'reimbursements_approved_total',
@@ -134,7 +133,6 @@ class EmployeeOverviewService
         $caLiveSub = $this->buildCashAdvancesLiveSubquery();
         $liqSub = $this->buildLiquidationsSubquery($periodStartStr, $periodEndStr);
         $strikeSub = $this->buildStrikesSubquery();
-        $appealSub = $this->buildPendingAppealsSubquery();
         $monetarySub = $this->buildMonetaryPenaltiesSubquery();
 
         $query = User::query()
@@ -143,7 +141,6 @@ class EmployeeOverviewService
             ->leftJoinSub($caLiveSub, 'ca_l', fn ($join) => $join->on('ca_l.user_id', '=', 'users.id'))
             ->leftJoinSub($liqSub, 'liq', fn ($join) => $join->on('liq.user_id', '=', 'users.id'))
             ->leftJoinSub($strikeSub, 'st', fn ($join) => $join->on('st.user_id', '=', 'users.id'))
-            ->leftJoinSub($appealSub, 'ap', fn ($join) => $join->on('ap.user_id', '=', 'users.id'))
             ->leftJoinSub($monetarySub, 'mon', fn ($join) => $join->on('mon.user_id', '=', 'users.id'))
             ->selectRaw(
                 'users.id, users.auth_id, users.name, users.email, users.department, users.role, users.grade, users.avatar, users.last_login_at, '
@@ -165,7 +162,6 @@ class EmployeeOverviewService
                 . 'COALESCE(liq.rejected_count, 0) as liquidations_rejected_count, '
                 . 'COALESCE(st.active_strikes_count, 0) as active_strikes_count, '
                 . 'COALESCE(st.total_strikes_count, 0) as total_strikes_count, '
-                . 'COALESCE(ap.pending_appeals_count, 0) as pending_appeals_count, '
                 . 'COALESCE(mon.overdue_monetary_total, 0) as overdue_monetary_total, '
                 . 'COALESCE(mon.overdue_monetary_count, 0) as overdue_monetary_count'
             );
@@ -194,13 +190,9 @@ class EmployeeOverviewService
 
         $standingFilter = strtolower(trim($standing));
         if ($standingFilter === 'penalized') {
-            $query->whereRaw('COALESCE(st.active_strikes_count, 0) >= ?', [PenaltyStrikeService::STRIKE_LIMIT]);
-        } elseif ($standingFilter === 'warning') {
-            $query->whereRaw('COALESCE(st.active_strikes_count, 0) >= 1 AND COALESCE(st.active_strikes_count, 0) < ?', [PenaltyStrikeService::STRIKE_LIMIT]);
+            $query->whereRaw('COALESCE(st.active_strikes_count, 0) >= ?', [PenaltyStrikeService::HOLD_THRESHOLD]);
         } elseif ($standingFilter === 'clear') {
             $query->whereRaw('COALESCE(st.active_strikes_count, 0) = 0');
-        } elseif ($standingFilter === 'pending_appeal') {
-            $query->whereRaw('COALESCE(ap.pending_appeals_count, 0) > 0');
         }
 
         $kpis = $this->buildFilteredDirectoryKpis(clone $query);
@@ -217,8 +209,8 @@ class EmployeeOverviewService
             'live_outstanding_balance' => $query->orderByRaw("COALESCE(ca_l.live_outstanding_balance, 0) {$normalizedSortDir}"),
             'liquidations_approved_total' => $query->orderByRaw("COALESCE(liq.approved_total, 0) {$normalizedSortDir}"),
             'standing' => $query->orderByRaw(
-                "CASE WHEN COALESCE(st.active_strikes_count, 0) >= ? THEN 'penalized' WHEN COALESCE(st.active_strikes_count, 0) >= 1 THEN 'warning' ELSE 'clear' END {$normalizedSortDir}",
-                [PenaltyStrikeService::STRIKE_LIMIT]
+                "CASE WHEN COALESCE(st.active_strikes_count, 0) >= ? THEN 'penalized' ELSE 'clear' END {$normalizedSortDir}",
+                [PenaltyStrikeService::HOLD_THRESHOLD]
             ),
             'user_id' => $query->orderBy('users.id', $normalizedSortDir),
             default => $query->orderBy('users.name', 'asc'),
@@ -268,11 +260,9 @@ class EmployeeOverviewService
                 'liquidations_pending_count' => (int) $u->getAttribute('liquidations_pending_count'),
                 'liquidations_rejected_count' => (int) $u->getAttribute('liquidations_rejected_count'),
                 'active_strikes_count' => $activeStrikes,
-                'strike_limit' => PenaltyStrikeService::STRIKE_LIMIT,
                 'total_strikes_count' => (int) $u->getAttribute('total_strikes_count'),
-                'pending_appeals_count' => (int) $u->getAttribute('pending_appeals_count'),
                 'standing' => PenaltyStrikeService::resolveStanding($activeStrikes),
-                'is_penalized' => $activeStrikes >= PenaltyStrikeService::STRIKE_LIMIT,
+                'is_penalized' => $activeStrikes >= PenaltyStrikeService::HOLD_THRESHOLD,
                 'overdue_monetary_total' => round((float) $u->getAttribute('overdue_monetary_total'), 2),
                 'overdue_monetary_count' => (int) $u->getAttribute('overdue_monetary_count'),
             ];
@@ -367,12 +357,6 @@ class EmployeeOverviewService
             ->get();
         $activeStrikesCount = $allStrikes->where('status', 'active')->count();
 
-        $appeals = PenaltyAppeal::where('user_id', $user->id)
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->get();
-        $pendingAppealsCount = $appeals->where('status', 'pending')->count();
-
         $monetaryRecords = PenaltyRecord::with('cashAdvance:id,user_id,created_at')
             ->whereHas('cashAdvance', fn ($q) => $q->where('user_id', $user->id))
             ->orderByDesc('created_at')
@@ -390,7 +374,6 @@ class EmployeeOverviewService
             cashAdvances: $cashAdvances,
             liquidations: $liquidations,
             strikes: $allStrikes,
-            appeals: $appeals,
             monetaryRecords: $monetaryRecords,
             canManage: true,
             allUserAdvanceIds: $allUserAdvanceIds
@@ -447,11 +430,9 @@ class EmployeeOverviewService
             ],
             'compliance' => [
                 'active_strikes_count' => $activeStrikesCount,
-                'strike_limit' => PenaltyStrikeService::STRIKE_LIMIT,
                 'total_strikes_count' => $allStrikes->count(),
                 'standing' => PenaltyStrikeService::resolveStanding($activeStrikesCount),
-                'is_penalized' => $activeStrikesCount >= PenaltyStrikeService::STRIKE_LIMIT,
-                'pending_appeals_count' => $pendingAppealsCount,
+                'is_penalized' => $activeStrikesCount >= PenaltyStrikeService::HOLD_THRESHOLD,
                 'overdue_monetary_total' => round((float) $monetaryRecords->sum('penalty_amount'), 2),
                 'overdue_monetary_count' => $monetaryRecords->count(),
                 'penalty_redirect_path' => "/admin/penalties?user={$user->id}",
@@ -524,7 +505,6 @@ class EmployeeOverviewService
             ->selectRaw(
                 'COUNT(*) as total_employees, '
                 . 'COALESCE(SUM(CASE WHEN active_strikes_count >= ? THEN 1 ELSE 0 END), 0) as penalized_count, '
-                . 'COALESCE(SUM(CASE WHEN active_strikes_count >= 1 AND active_strikes_count < ? THEN 1 ELSE 0 END), 0) as warning_count, '
                 . 'COALESCE(SUM(reimbursements_approved_total), 0) as reimbursements_approved_total, '
                 . 'COALESCE(SUM(reimbursements_approved_count), 0) as reimbursements_approved_count, '
                 . 'COALESCE(SUM(reimbursements_pending_count), 0) as reimbursements_pending_count, '
@@ -534,14 +514,13 @@ class EmployeeOverviewService
                 . 'COALESCE(SUM(liquidations_approved_total), 0) as liquidations_approved_total, '
                 . 'COALESCE(SUM(liquidations_approved_count), 0) as liquidations_approved_count, '
                 . 'COALESCE(SUM(overdue_monetary_total), 0) as overdue_monetary_total',
-                [PenaltyStrikeService::STRIKE_LIMIT, PenaltyStrikeService::STRIKE_LIMIT]
+                [PenaltyStrikeService::HOLD_THRESHOLD]
             )
             ->first();
 
         return [
             'total_employees' => (int) ($row->total_employees ?? 0),
             'penalized_count' => (int) ($row->penalized_count ?? 0),
-            'warning_count' => (int) ($row->warning_count ?? 0),
             'reimbursements_approved_total' => round((float) ($row->reimbursements_approved_total ?? 0), 2),
             'reimbursements_approved_count' => (int) ($row->reimbursements_approved_count ?? 0),
             'reimbursements_pending_count' => (int) ($row->reimbursements_pending_count ?? 0),
@@ -675,14 +654,6 @@ class EmployeeOverviewService
                 . "SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active_strikes_count, "
                 . "COUNT(*) as total_strikes_count"
             )
-            ->groupBy('user_id');
-    }
-
-    private function buildPendingAppealsSubquery()
-    {
-        return DB::table('penalty_appeals')
-            ->selectRaw("user_id, COUNT(*) as pending_appeals_count")
-            ->where('status', 'pending')
             ->groupBy('user_id');
     }
 

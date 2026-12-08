@@ -102,13 +102,13 @@ const employeeKpis = computed(() => [
     accent: "bg-emerald-500",
   },
   {
-    label: "Total Current Penalties",
+    label: "Active Penalty Strikes",
     value: penaltyStore.activeStrikesCount ?? 0,
-    sub: "Current cycle strikes",
+    sub: penaltyStore.isPenalized ? "Sign overdue payouts to lift hold" : "Account clear",
     icon: AlertTriangle,
-    iconBg: penaltyStore.isPenalized ? "bg-red-100" : "bg-amber-100",
-    iconColor: penaltyStore.isPenalized ? "text-red-600" : "text-amber-600",
-    accent: penaltyStore.isPenalized ? "bg-red-500" : "bg-amber-500",
+    iconBg: penaltyStore.isPenalized ? "bg-red-100" : "bg-emerald-100",
+    iconColor: penaltyStore.isPenalized ? "text-red-600" : "text-emerald-600",
+    accent: penaltyStore.isPenalized ? "bg-red-500" : "bg-emerald-500",
   },
   {
     label: "Total Filed Cash Advance",
