@@ -10,9 +10,17 @@ import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
 import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
 
-const { addToastMock, mockItems, mockSettlements } = vi.hoisted(() => ({
+const {
+  addToastMock,
+  mockItems,
+  mockSettlements,
+  mockOverdueMonetaryPenalties,
+  fetchMyPenaltiesMock,
+} = vi.hoisted(() => ({
   addToastMock: vi.fn(),
   mockSettlements: [],
+  mockOverdueMonetaryPenalties: { total_amount: 0, records: [] },
+  fetchMyPenaltiesMock: vi.fn().mockResolvedValue({}),
   mockItems: Array.from({ length: 12 }, (_, i) => ({
     id: `ca-${i + 1}`,
     amount: 1000 + i * 100, // ca-1 = 1000 … ca-12 = 2100
@@ -47,6 +55,15 @@ vi.mock("@/stores/receipts", () => ({
   useReceiptStore: () => ({
     categories: [],
     fetchCategories: vi.fn(),
+  }),
+}));
+
+vi.mock("@/stores/penalty", () => ({
+  usePenaltyStore: () => ({
+    overdueMonetaryPenalties: mockOverdueMonetaryPenalties,
+    isLoading: false,
+    hasLoaded: true,
+    fetchMyPenalties: fetchMyPenaltiesMock,
   }),
 }));
 
@@ -112,6 +129,8 @@ describe("LiquidationsView — Employee table plumbing", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockSettlements.length = 0;
+    mockOverdueMonetaryPenalties.total_amount = 0;
+    delete mockOverdueMonetaryPenalties.unpaid_total;
   });
 
   function seedPendingSettlement() {
@@ -814,17 +833,40 @@ describe("LiquidationsView — Employee table plumbing", () => {
       expect(wrapper.vm.statusFilters).not.toContain("Incomplete");
       expect(wrapper.vm.statusFilters).not.toContain("Rejected");
 
-      // Active Advances KPI excludes hidden pre-Phase-2 rows and terminal Liquidated/Rejected rows:
-      // counts ca-signed, ca-overdue, ca-incomplete (Revise), and ca-under-review (Under Review) = 4
-      const activeKpi = wrapper.vm.employeeLiquidationKpis.find(
-        (k) => k.label === "Active Advances",
-      );
-      expect(activeKpi?.value).toBe(4);
+      // Active Advances KPI was replaced by Current Penalties beside Outstanding Balance
+      const labels = wrapper.vm.employeeLiquidationKpis.map((k) => k.label);
+      expect(labels).toEqual([
+        "Ready to Liquidate",
+        "Overdue",
+        "Outstanding Balance",
+        "Current Penalties",
+      ]);
+      expect(labels).not.toContain("Active Advances");
     } finally {
       mockItems.length = 0;
       mockItems.push(...backup);
       mockSettlements.length = 0;
     }
+  });
+
+  it("displays remaining overdue penalties amount beside Outstanding Balance and fetches employee penalties", () => {
+    mockOverdueMonetaryPenalties.total_amount = 350;
+    const wrapper = mountView();
+
+    expect(fetchMyPenaltiesMock).toHaveBeenCalledTimes(1);
+
+    const kpis = wrapper.vm.employeeLiquidationKpis;
+    const labels = kpis.map((k) => k.label);
+    expect(labels).toEqual([
+      "Ready to Liquidate",
+      "Overdue",
+      "Outstanding Balance",
+      "Current Penalties",
+    ]);
+
+    const penaltiesKpi = kpis.find((k) => k.label === "Current Penalties");
+    expect(penaltiesKpi?.value).toContain("350.00");
+    expect(penaltiesKpi?.iconColor).toBe("text-red-500");
   });
 });
 

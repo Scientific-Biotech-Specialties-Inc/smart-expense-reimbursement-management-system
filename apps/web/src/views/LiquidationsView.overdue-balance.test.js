@@ -94,6 +94,15 @@ vi.mock("@/stores/receipts", () => ({
   useReceiptStore: () => ({ categories: [], fetchCategories: vi.fn() }),
 }));
 
+vi.mock("@/stores/penalty", () => ({
+  usePenaltyStore: () => ({
+    overdueMonetaryPenalties: { total_amount: 0, records: [] },
+    isLoading: false,
+    hasLoaded: true,
+    fetchMyPenalties: vi.fn().mockResolvedValue({}),
+  }),
+}));
+
 vi.mock("@/stores/auth", () => ({
   useAuthStore: () => ({
     isAdmin: true,
