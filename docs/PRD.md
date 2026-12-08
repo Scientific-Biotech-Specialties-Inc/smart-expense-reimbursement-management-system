@@ -43,7 +43,7 @@
 - **Cash Advance & Liquidation Lifecycle:** Track cash disbursements, enforce liquidation expenses equal to or exceeding the current outstanding balance (including accrued penalties), track overpayment variance for reimbursement forwarding, and handle settlement closure.
 - **Revise / 3-Strike Rejection Workflow:** Returned submissions transition to `revise` status with incremented `revision_count`; submissions exceeding 3 revision cycles automatically transition to terminal `rejected`.
 - **Admin Password Verification:** Enforce mandatory password re-verification on all high-privilege approval, rejection, and disbursement actions.
-- **Daily Penalty Assessment:** Apply a strict 7-day grace period followed by a daily penalty (PHP 50.00/day) for unliquidated funds.
+- **Daily Penalty Assessment:** Apply a strict 7-day grace period followed by a daily penalty (`PHP 50.00/day`) capped at **`PHP 500.00` (10 penalty days) per cash advance** for unliquidated funds.
 - **Duplicate Receipt Detection:** 90-day lookup window based on vendor, date, amount, and invoice number. Require override justification (minimum 20 characters) if a duplicate is flagged.
 - **Immutable Audit Logging:** Append-only audit logging of all state transitions (actor, role, action, entity, state before/after, IP, timestamp).
 - **Role-Based Access Control (RBAC):** Strict permissions and role-scoped dashboards mediated via `capstone-auth-module`.

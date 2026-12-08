@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { apiFetch } from '../utils/apiFetch'
 import { withEncryptedPassword } from '../utils/crypto'
 import {
-  DAILY_PENALTY_PHP,
+  computeCappedPenalty,
   computePenaltyDaysPastGrace,
   isTerminalLiquidationStatus,
   resolvePersistedPenalties,
@@ -48,7 +48,7 @@ export const useLiquidationStore = defineStore('liquidation', () => {
 
   /**
    * Calculates the aging and penalty for a cash advance.
-   * Logic: 7-day grace period after expected_liquidation_date, then flat 50 PHP penalty per day.
+   * Logic: 7-day grace period after expected_liquidation_date, then flat 50 PHP penalty per day capped at 500 PHP (10 days).
    */
   function calculateAging(advance) {
     const today = new Date()
@@ -76,7 +76,7 @@ export const useLiquidationStore = defineStore('liquidation', () => {
 
     // 3. Fallback dynamic penalty only when overdue past grace period and not auditing
     if (isOverdue && penalty === 0 && !isAuditing && daysOverdue > 0) {
-      penalty = daysOverdue * DAILY_PENALTY_PHP
+      penalty = computeCappedPenalty(daysOverdue)
     }
 
     // 4. Calculate days since issue

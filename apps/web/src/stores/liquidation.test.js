@@ -52,6 +52,16 @@ describe("useLiquidationStore.calculateAging & overdue balance normalization", (
     expect(pastGrace.isOverdue).toBe(true);
     expect(pastGrace.daysOverdue).toBe(3);
     expect(pastGrace.penalty).toBe(150);
+
+    // 32 days past due -> 25 days past grace period -> capped at ₱500 (10 days)
+    const longOverdue = store.calculateAging({
+      status: "signed",
+      expected_liquidation_date: "2026-10-19",
+      penalties: [],
+    });
+    expect(longOverdue.isOverdue).toBe(true);
+    expect(longOverdue.daysOverdue).toBe(25);
+    expect(longOverdue.penalty).toBe(500);
   });
 
   it("uses persisted backend penalties total when penalties exist and pauses fallback accrual while auditing", () => {
