@@ -5,6 +5,8 @@
 export const GRACE_PERIOD_DAYS = 7;
 export const CA_SIGNING_GRACE_DAYS = 3;
 export const DAILY_PENALTY_PHP = 50;
+export const MAX_PENALTY_DAYS = 10;
+export const MAX_PENALTY_PHP = 500;
 export const TERMINAL_LIQUIDATION_STATUSES = [
   "liquidated",
   "settled",
@@ -77,6 +79,19 @@ export function computePenaltyDaysPastGrace(dueDateValue, referenceDate = new Da
 
   const daysPastDue = Math.floor((today.getTime() - due.getTime()) / (1000 * 60 * 60 * 24));
   return Math.max(0, daysPastDue - GRACE_PERIOD_DAYS);
+}
+
+/**
+ * Compute overdue monetary penalty capped at PHP 500 (10 penalty days).
+ *
+ * @param {number} penaltyDays
+ * @returns {number}
+ */
+export function computeCappedPenalty(penaltyDays) {
+  const days = Number(penaltyDays);
+  if (!Number.isFinite(days) || days <= 0) return 0;
+  const billableDays = Math.min(Math.floor(days), MAX_PENALTY_DAYS);
+  return Math.min(billableDays * DAILY_PENALTY_PHP, MAX_PENALTY_PHP);
 }
 
 /**

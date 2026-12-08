@@ -14,9 +14,21 @@ class PenaltySyncService
 {
     public const GRACE_PERIOD_DAYS = 7;
     public const DAILY_PENALTY_PHP = 50.00;
+    public const MAX_PENALTY_DAYS = 10;
+    public const MAX_PENALTY_PHP = 500.00;
 
     private const ELIGIBLE_STATUSES = ['disbursed', 'signed', 'overdue', 'incomplete'];
     private const PAUSED_LIQUIDATION_STATUSES = ['pending', 'under-review', 'approved', 'liquidated', 'settled'];
+
+    /**
+     * Compute the overdue monetary penalty capped at PHP 500.00 (10 penalty days).
+     */
+    public static function computeCappedPenalty(int $penaltyDays): float
+    {
+        $billableDays = min(max(0, $penaltyDays), self::MAX_PENALTY_DAYS);
+
+        return min($billableDays * self::DAILY_PENALTY_PHP, self::MAX_PENALTY_PHP);
+    }
 
     /**
      * Number of penalty-bearing days past the 7-day grace period after expected_liquidation_date.
@@ -151,19 +163,27 @@ class PenaltySyncService
                 );
             }
 
-            // 2. Apply missing daily ₱50 penalties past the 7-day grace period
-            if ($shouldApply && $penaltyDays > 0) {
-                $existingDays = PenaltyRecord::where('cash_advance_id', $locked->id)
+            // 2. Apply missing daily ₱50 penalties past the 7-day grace period, capped at ₱500 (10 days)
+            $billablePenaltyDays = min($penaltyDays, self::MAX_PENALTY_DAYS);
+            if ($shouldApply && $billablePenaltyDays > 0) {
+                $existingRecords = PenaltyRecord::where('cash_advance_id', $locked->id)
+                    ->get(['days_overdue', 'penalty_amount']);
+                $existingDays = $existingRecords
                     ->pluck('days_overdue')
                     ->map(fn ($d) => (int) $d)
                     ->all();
+                $currentPenaltyTotal = (float) $existingRecords->sum('penalty_amount');
 
                 $beforeState = [
                     'outstanding_balance' => (float) $locked->outstanding_balance,
                     'status' => $locked->status,
                 ];
 
-                for ($day = 1; $day <= $penaltyDays; $day++) {
+                for ($day = 1; $day <= $billablePenaltyDays; $day++) {
+                    if ($currentPenaltyTotal + self::DAILY_PENALTY_PHP > self::MAX_PENALTY_PHP) {
+                        break;
+                    }
+
                     if (! in_array($day, $existingDays, true)) {
                         PenaltyRecord::create([
                             'cash_advance_id' => $locked->id,
@@ -171,6 +191,7 @@ class PenaltySyncService
                             'penalty_amount' => self::DAILY_PENALTY_PHP,
                         ]);
 
+                        $currentPenaltyTotal += self::DAILY_PENALTY_PHP;
                         $locked->outstanding_balance = (float) $locked->outstanding_balance + self::DAILY_PENALTY_PHP;
                         $appliedCount++;
                     }

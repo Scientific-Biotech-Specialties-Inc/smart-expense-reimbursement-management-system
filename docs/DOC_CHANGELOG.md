@@ -24,6 +24,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased] - Dec 8, 2026
 
+### Changed
+- **Overdue Monetary Penalty Maximum Cap (`docs/SERMS.md`, `docs/PRD.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
+  - Documented the **`PHP 500.00` (10 penalty days) per-advance maximum cap** for daily overdue liquidation penalties (`PHP 50.00/day` past the 7-day grace period) and immutability behavior for pre-existing persisted penalty records.
+
 ### Added
 - **Employee Overview Custom Date / Range Financial Period Filter (`docs/SERMS.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
   - Updated §6.10 in `docs/SERMS.md` to specify `period=custom` (`date_from`, `date_to`) inclusive `created_at` bounds, `422` validation when `date_from > date_to`, and the `Custom` `From`/`To` date inputs in `AdminEmployeesView.vue`.

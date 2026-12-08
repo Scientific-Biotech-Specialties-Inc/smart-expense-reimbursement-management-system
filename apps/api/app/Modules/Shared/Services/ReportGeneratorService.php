@@ -361,7 +361,7 @@ class ReportGeneratorService
         if ($today->gt($dueDate)) {
             $daysPastDue = abs((int) $today->diffInDays($dueDate));
             $daysOverdue = max(0, $daysPastDue - PenaltySyncService::GRACE_PERIOD_DAYS);
-            $computedPenalty = $penaltySum > 0 ? $penaltySum : ($daysOverdue * PenaltySyncService::DAILY_PENALTY_PHP);
+            $computedPenalty = $penaltySum > 0 ? $penaltySum : PenaltySyncService::computeCappedPenalty($daysOverdue);
             return [
                 'due_date_label' => $dueLabel,
                 'countdown_label' => $daysOverdue > 0

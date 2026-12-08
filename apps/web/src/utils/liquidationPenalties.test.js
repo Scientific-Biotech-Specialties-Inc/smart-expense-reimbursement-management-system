@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   CA_SIGNING_GRACE_DAYS,
+  MAX_PENALTY_DAYS,
+  MAX_PENALTY_PHP,
+  computeCappedPenalty,
   computeSigningDeadline,
   resolveAdvanceBalance,
   isExpenseBelowBalance,
@@ -51,5 +54,15 @@ describe("liquidationPenalties balance helpers", () => {
     expect(deadline.getUTCFullYear()).toBe(2026);
     expect(deadline.getUTCMonth()).toBe(10); // November
     expect(deadline.getUTCDate()).toBe(26);
+  });
+
+  it("caps daily overdue penalty at PHP 500 (10 days) for prolonged overdue advances", () => {
+    expect(MAX_PENALTY_DAYS).toBe(10);
+    expect(MAX_PENALTY_PHP).toBe(500);
+    expect(computeCappedPenalty(0)).toBe(0);
+    expect(computeCappedPenalty(-3)).toBe(0);
+    expect(computeCappedPenalty(4)).toBe(200);
+    expect(computeCappedPenalty(10)).toBe(500);
+    expect(computeCappedPenalty(35)).toBe(500);
   });
 });

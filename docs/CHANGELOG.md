@@ -9,6 +9,8 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
 ## [Unreleased] - Dec 8, 2026
 
 ### Changed
+- **Overdue Monetary Penalty Maximum Cap (`docs/SERMS.md`, `docs/PRD.md`, `apps/api`, `apps/web`):**
+  - Added a hard cap of **`PHP 500.00` (10 penalty days at `PHP 50.00/day`) per overdue cash advance** across `PenaltySyncService` (`MAX_PENALTY_DAYS = 10`, `MAX_PENALTY_PHP = 500.00`, `computeCappedPenalty()`), `CheckLiquidationDeadlines`, `ReportGeneratorService`, and frontend helpers (`liquidationPenalties.js`, `stores/liquidation.js`, `UnifiedRoadmapStepper.vue`) so prolonged overdue or AWOL balances stop accruing once `PHP 500.00` is reached while preserving immutable existing `penalties` rows.
 - **Automatic Per-Item Strike Clearing & 1+ Strike Hold (`docs/SERMS.md`, `docs/CHANGELOG.md`, `apps/api`, `apps/web`):**
   - Replaced the 3-strike cap and `warning` tier with a `1+` active strike hold (`clear` at `0` vs. `penalized` at `>= 1`), blocking new Cash Advance and Reimbursement submissions until overdue payouts are signed.
   - Restricted automatic strike generation exclusively to unsigned payouts past the 3-day grace period (`ca_unsigned_overdue`, `rmb_unsigned_overdue`); removed `liquidation_overdue` strike triggers while retaining daily `PHP 50.00` overdue monetary penalties.

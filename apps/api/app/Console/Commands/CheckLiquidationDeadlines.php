@@ -87,7 +87,7 @@ class CheckLiquidationDeadlines extends Command
                 $daysOverdue = abs($daysLeft) - PenaltySyncService::GRACE_PERIOD_DAYS;
                 $penaltySum = (float) PenaltyRecord::where('cash_advance_id', $advance->id)->sum('penalty_amount');
                 if ($penaltySum <= 0) {
-                    $penaltySum = $daysOverdue * PenaltySyncService::DAILY_PENALTY_PHP;
+                    $penaltySum = PenaltySyncService::computeCappedPenalty($daysOverdue);
                 }
                 $formattedPenalty = NotificationService::formatPeso($penaltySum);
                 $dayWord = $daysOverdue === 1 ? 'day' : 'days';
