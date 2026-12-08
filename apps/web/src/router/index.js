@@ -111,6 +111,12 @@ const routes = [
         meta: { title: "Penalty Management", requiresAdmin: true },
       },
       {
+        path: "admin/employees",
+        name: "AdminEmployees",
+        component: () => import("@/views/admin/AdminEmployeesView.vue"),
+        meta: { title: "Employee Overview", requiresAdmin: true },
+      },
+      {
         path: "admin/policy",
         name: "Policy",
         component: () => import("@/views/admin/PolicyView.vue"),

@@ -3,13 +3,15 @@ import { computed, ref, watch } from "vue";
 import { useAuthStore } from "@/stores/auth";
 import { formatAmount, formatDate } from "@/utils/formatters";
 import BaseButton from "@/components/base/BaseButton.vue";
+import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
 import BaseModalTabs from "@/components/base/BaseModalTabs.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
 import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
 import MustSignBadge from "@/components/base/MustSignBadge.vue";
-import BaseReceiptImage from "@/components/base/BaseReceiptImage.vue";
+import BaseReceiptCard from "@/components/base/BaseReceiptCard.vue";
 import BaseAuditTrail from "@/components/base/BaseAuditTrail.vue";
 import PayoutSignaturesSection from "@/components/payouts/PayoutSignaturesSection.vue";
+import PenaltyDeductionSummaryCard from "@/components/reimbursements/PenaltyDeductionSummaryCard.vue";
 import SbsiReportPreviewModal from "@/components/base/SbsiReportPreviewModal.vue";
 import { isPayoutAcknowledged } from "@/composables/payouts/usePayoutFilters";
 import { useReportExport } from "@/composables/useReportExport";
@@ -29,6 +31,9 @@ import {
   Ticket,
   Wallet,
   PenTool,
+  Pencil,
+  RotateCcw,
+  XCircle,
 } from "lucide-vue-next";
 
 const props = defineProps({
@@ -48,6 +53,7 @@ const emit = defineEmits([
   "reject",
   "approve",
   "grant",
+  "revert",
   "edit",
   "open-payout",
 ]);
@@ -93,10 +99,7 @@ const resolvedPayoutMethod = computed(() => {
 });
 
 const resolvedGrantedBy = computed(
-  () =>
-    payoutMeta.value?.granted_by ||
-    props.viewingRecord?.granted_by ||
-    null,
+  () => payoutMeta.value?.granted_by || props.viewingRecord?.granted_by || null,
 );
 
 const resolvedGrantedAt = computed(
@@ -136,32 +139,71 @@ const isGrantedStatus = computed(
   () => normalizeStatus(props.viewingRecord?.status) === "granted",
 );
 
+const penaltyDeductionBreakdown = computed(() => {
+  const rec = props.viewingRecord;
+  if (!rec) return null;
+
+  const gross = Number(rec.payout?.gross_amount ?? rec.amount ?? 0);
+  if (isGrantedStatus.value) {
+    const deducted = Number(
+      rec.payout?.penalty_deduction_amount ?? rec.penalty_deduction_amount ?? 0,
+    );
+    if (deducted <= 0) return null;
+    const net = Number(
+      rec.payout?.amount ?? rec.net_payout_amount ?? Math.max(0, gross - deducted),
+    );
+    return {
+      isLocked: true,
+      gross,
+      deduction: deducted,
+      net,
+      unpaidTotal: 0,
+      remainingAfter: 0,
+      allocations: Array.isArray(rec.penalty_settlements) ? rec.penalty_settlements : [],
+    };
+  }
+
+  const preview = rec.penalty_deduction_preview;
+  const estDeduction = Number(preview?.estimated_deduction ?? 0);
+  if (!preview || estDeduction <= 0) return null;
+
+  return {
+    isLocked: false,
+    gross: Number(preview.gross_amount ?? gross),
+    deduction: estDeduction,
+    net: Number(preview.estimated_net_payout ?? Math.max(0, gross - estDeduction)),
+    unpaidTotal: Number(preview.unpaid_penalty_total ?? 0),
+    remainingAfter: Number(preview.remaining_penalty_after ?? 0),
+    allocations: Array.isArray(preview.allocations) ? preview.allocations : [],
+  };
+});
+
 const showSignatureSection = computed(
   () =>
     Boolean(
       resolvedEmployeeSignature.value ||
-        resolvedAcknowledgedAt.value ||
-        resolvedPayoutMethod.value ||
-        resolvedGrantedBy.value ||
-        resolvedGranterSignature.value ||
-        isGrantedStatus.value,
+      resolvedAcknowledgedAt.value ||
+      resolvedPayoutMethod.value ||
+      resolvedGrantedBy.value ||
+      resolvedGranterSignature.value ||
+      isGrantedStatus.value,
     ) && Boolean(isOwnSubmission.value || auth.isAdmin),
 );
 
 const canAcknowledgeFromCurrentView = computed(() =>
   Boolean(
     props.viewingRecord &&
-      isOwnSubmission.value &&
-      isGrantedStatus.value &&
-      !isPayoutAcknowledged(props.viewingRecord),
+    isOwnSubmission.value &&
+    isGrantedStatus.value &&
+    !isPayoutAcknowledged(props.viewingRecord),
   ),
 );
 
 const isAwaitingSignature = computed(() =>
   Boolean(
     props.viewingRecord &&
-      isGrantedStatus.value &&
-      !isPayoutAcknowledged(props.viewingRecord),
+    isGrantedStatus.value &&
+    !isPayoutAcknowledged(props.viewingRecord),
   ),
 );
 
@@ -279,6 +321,28 @@ function categoryName(record) {
     "Uncategorized"
   );
 }
+
+const adminFooterActions = computed(() => [
+  {
+    label: "Request Revision",
+    icon: Pencil,
+    visible: true,
+    handler: () => emit("reject", props.viewingRecord?.id, "revise"),
+  },
+  {
+    label: "Reject",
+    icon: XCircle,
+    visible: true,
+    variant: "danger",
+    handler: () => emit("reject", props.viewingRecord?.id, "reject"),
+  },
+  {
+    label: "Revert to Pending",
+    icon: RotateCcw,
+    visible: normalizeStatus(props.viewingRecord?.status) === "revise",
+    handler: () => emit("revert", props.viewingRecord?.id),
+  },
+]);
 </script>
 
 <template>
@@ -367,7 +431,7 @@ function categoryName(record) {
                   v-if="viewingRecord.fast_track_eligible"
                   class="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700"
                 >
-                  [Fast-Track Eligible]
+                  Accredited Vendor
                 </span>
                 <span
                   v-else-if="
@@ -810,270 +874,7 @@ function categoryName(record) {
               </div>
             </section>
 
-            <!-- 3. Tabs + Active Tab Panel -->
-            <div class="space-y-4 pt-3 border-t border-slate-100">
-              <BaseModalTabs v-model="activeTab" :tabs="modalTabs" />
-
-              <!-- Panel: Receipts -->
-              <div v-if="activeTab === 'receipts'">
-                <div class="flex items-center justify-between gap-3 mb-3">
-                  <h3 class="text-sm font-medium text-slate-700">
-                    Receipts ({{ activeReceiptItems.length }})
-                  </h3>
-                  <BaseButton
-                    data-testid="export-reimbursement-report-btn"
-                    variant="secondary"
-                    size="sm"
-                    type="button"
-                    :loading="isExporting"
-                    :disabled="isExporting"
-                    @click="exportReport('reimbursement', viewingRecord.id)"
-                  >
-                    <Download class="w-3.5 h-3.5" />
-                    <span>{{
-                      isExporting ? "Exporting..." : "Export Report"
-                    }}</span>
-                  </BaseButton>
-                </div>
-
-                <div
-                  v-if="activeReceiptItems.length > 0"
-                  class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
-                >
-                  <article
-                    v-for="receipt in activeReceiptItems"
-                    :key="receipt.id"
-                    class="rounded-xl overflow-hidden border border-slate-200"
-                  >
-                    <BaseReceiptImage
-                      :src="receipt.file_url"
-                      :alt="receipt.vendor_name || 'Receipt'"
-                      :file-type="receipt.file_type"
-                      img-class="h-full w-full object-cover object-top"
-                      container-class="bg-slate-50 aspect-[4/3] flex items-center justify-center border-b border-slate-100 overflow-hidden"
-                    />
-
-                    <div class="p-3 space-y-2.5">
-                      <div class="flex justify-between items-start gap-2">
-                        <div class="min-w-0">
-                          <p
-                            class="text-sm font-medium text-slate-800 truncate"
-                          >
-                            {{ receipt.vendor_name || "Receipt" }}
-                          </p>
-                          <p class="text-xs text-slate-400 mt-0.5">
-                            Invoice: {{ receipt.invoice_number || "--" }}
-                          </p>
-                        </div>
-                        <StatusBadge :status="receipt.status || 'pending'" />
-                      </div>
-
-                      <div class="flex justify-between items-center gap-2">
-                        <div class="flex flex-wrap items-center gap-1.5">
-                          <span
-                            class="text-[10px] font-medium uppercase tracking-wide text-primary bg-primary/5 px-2 py-0.5 rounded"
-                          >
-                            {{ categoryName(receipt) }}
-                          </span>
-                          <span
-                            v-if="receipt.event_type"
-                            class="text-[10px] font-medium uppercase tracking-wide text-slate-600 bg-slate-100 px-2 py-0.5 rounded"
-                          >
-                            {{ receipt.event_type }}
-                          </span>
-                        </div>
-                        <span
-                          class="text-sm font-semibold text-slate-800 shrink-0"
-                        >
-                          {{
-                            formatAmount(
-                              receipt.total_amount || 0,
-                              receipt.currency || "PHP",
-                            )
-                          }}
-                        </span>
-                      </div>
-
-                      <button
-                        class="w-full py-2 bg-slate-50 text-slate-600 text-xs font-medium rounded-lg hover:bg-slate-100 transition-colors flex items-center justify-center gap-1.5"
-                        :class="
-                          receipt.status === 'processing'
-                            ? 'opacity-50 cursor-not-allowed'
-                            : ''
-                        "
-                        :disabled="receipt.status === 'processing'"
-                        @click="emit('view-receipt-details', receipt)"
-                      >
-                        <Eye
-                          v-if="receipt.status !== 'processing'"
-                          class="w-3.5 h-3.5"
-                        />
-                        {{
-                          receipt.status === "processing"
-                            ? "Processing..."
-                            : "Details"
-                        }}
-                      </button>
-                    </div>
-                  </article>
-                </div>
-                <div
-                  v-else
-                  class="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 py-8 px-4 text-center"
-                >
-                  <p class="text-sm text-slate-400 italic">
-                    No receipts attached.
-                  </p>
-                </div>
-              </div>
-
-              <!-- Panel: Report Attachment -->
-              <div v-else-if="activeTab === 'report'">
-                <div
-                  v-if="hasReportAttachment"
-                  class="rounded-xl border border-slate-200 bg-slate-50/50 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-                >
-                  <div class="flex items-center gap-2.5 min-w-0">
-                    <div
-                      class="h-9 w-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0"
-                    >
-                      <FileText class="w-4 h-4" />
-                    </div>
-                    <div class="min-w-0">
-                      <p class="text-sm font-medium text-slate-800">
-                        Supporting Report Document
-                      </p>
-                      <p class="text-xs text-slate-500">
-                        Preview or download the attached reimbursement report
-                      </p>
-                    </div>
-                  </div>
-                  <div class="flex flex-wrap items-center gap-3">
-                    <BaseButton
-                      data-testid="preview-report-btn"
-                      variant="secondary"
-                      size="sm"
-                      type="button"
-                      @click="previewReportOpen = true"
-                    >
-                      <Eye class="w-3.5 h-3.5" />
-                      <span>Preview Report</span>
-                    </BaseButton>
-                    <a
-                      v-if="viewingRecord.report_url"
-                      :href="viewingRecord.report_url"
-                      target="_blank"
-                      class="inline-flex items-center gap-2 text-sm text-primary hover:underline"
-                    >
-                      <FileText class="w-3.5 h-3.5" />
-                      <span>Download Report</span>
-                      <Download class="w-3 h-3" />
-                    </a>
-                    <BaseButton
-                      v-else-if="viewingRecord.report_template_data"
-                      data-testid="download-template-report-btn"
-                      variant="ghost"
-                      size="sm"
-                      type="button"
-                      @click="handleDownloadGeneratedReport"
-                    >
-                      <FileText class="w-3.5 h-3.5" />
-                      <span>Download Report</span>
-                      <Download class="w-3 h-3" />
-                    </BaseButton>
-                  </div>
-                </div>
-                <div
-                  v-else
-                  class="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 py-8 px-4 text-center"
-                >
-                  <p class="text-sm text-slate-400 italic">
-                    No report attachment uploaded.
-                  </p>
-                </div>
-              </div>
-
-              <!-- Panel: Signatures -->
-              <div
-                v-else-if="activeTab === 'signatures'"
-                data-testid="modal-panel-signatures"
-                class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"
-              >
-                <PayoutSignaturesSection
-                  v-if="isOwnSubmission || auth.isAdmin"
-                  :is-disbursed="showSignatureSection"
-                  :payout-method="resolvedPayoutMethod || ''"
-                  :granted-by="resolvedGrantedBy || ''"
-                  :granted-at="resolvedGrantedAt || ''"
-                  :granter-signature="resolvedGranterSignature || ''"
-                  :employee-signature="resolvedEmployeeSignature || ''"
-                  :acknowledged-at="resolvedAcknowledgedAt || ''"
-                  :amount="viewingRecord.amount || 0"
-                  :currency="viewingRecord.currency || 'PHP'"
-                  :can-acknowledge="canAcknowledgeFromCurrentView"
-                  :is-admin="auth.isAdmin"
-                  certify-label="reimbursement"
-                  empty-message="Signatures and payout details will appear once the reimbursement is granted."
-                />
-                <div
-                  v-else
-                  class="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-6 text-center text-sm text-slate-500"
-                >
-                  Signatures and payout details will appear once the reimbursement is granted.
-                </div>
-              </div>
-
-              <!-- Panel: Audit Trail -->
-              <div v-else-if="activeTab === 'audit'">
-                <BaseAuditTrail
-                  :trail="viewingRecord.audit_trail || []"
-                  :entity-title="`Reimbursement-#${viewingRecord.id}`"
-                />
-              </div>
-            </div>
-
-            <!-- 4. Reviewer Note / Explanation Section -->
-            <section
-              data-testid="modal-notes-section"
-              class="pt-4 border-t border-slate-100 space-y-3"
-            >
-              <h3
-                class="text-xs font-semibold uppercase tracking-wide text-slate-500"
-              >
-                Reviewer Note / Explanation
-              </h3>
-              <template v-if="userCommentText || reviewerNoteText">
-                <div v-if="userCommentText">
-                  <p
-                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-1"
-                  >
-                    User Comment
-                  </p>
-                  <div
-                    class="rounded-lg bg-slate-50 border border-slate-200 p-3 text-sm text-slate-700 whitespace-pre-wrap leading-relaxed"
-                  >
-                    {{ viewingRecord.user_comment }}
-                  </div>
-                </div>
-                <div v-if="reviewerNoteText">
-                  <p
-                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-1"
-                  >
-                    Reviewer / Admin Note
-                  </p>
-                  <div
-                    class="rounded-lg bg-slate-50 border border-slate-200 p-3 text-sm text-slate-700 whitespace-pre-wrap leading-relaxed"
-                  >
-                    {{ reviewerNoteText }}
-                  </div>
-                </div>
-              </template>
-              <p v-else class="text-sm text-slate-400 italic">
-                No notes provided
-              </p>
-            </section>
-
-            <!-- 5. Summary Section -->
+            <!-- 3. Summary Section -->
             <section
               data-testid="modal-summary-section"
               class="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5 space-y-4"
@@ -1185,33 +986,235 @@ function categoryName(record) {
               </div>
 
               <div
-                class="pt-3.5 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                data-testid="summary-total-claim-row"
+                class="pt-3.5 border-t border-slate-200/80 flex flex-wrap items-center justify-end gap-x-3 gap-y-1"
               >
-                <div
-                  class="flex items-center justify-between sm:justify-start gap-2 text-xs text-slate-500"
+                <span class="text-xs uppercase tracking-wide text-slate-500"
+                  >Total Claim Amount</span
                 >
-                  <span class="uppercase tracking-wide">Receipt Count</span>
-                  <span class="font-semibold text-slate-700">{{
-                    activeReceiptItems.length
-                  }}</span>
+                <span class="text-base font-bold text-slate-900 tabular-nums">
+                  {{
+                    formatAmount(
+                      viewingRecord.amount || 0,
+                      viewingRecord.currency || "PHP",
+                    )
+                  }}
+                </span>
+              </div>
+
+              <PenaltyDeductionSummaryCard
+                v-if="penaltyDeductionBreakdown"
+                :gross-amount="penaltyDeductionBreakdown.gross"
+                :deduction-amount="penaltyDeductionBreakdown.deduction"
+                :net-payout-amount="penaltyDeductionBreakdown.net"
+                :unpaid-penalty-total="penaltyDeductionBreakdown.unpaidTotal"
+                :remaining-penalty-after="penaltyDeductionBreakdown.remainingAfter"
+                :allocations="penaltyDeductionBreakdown.allocations"
+                :currency="viewingRecord.currency || 'PHP'"
+                :is-locked="penaltyDeductionBreakdown.isLocked"
+              />
+            </section>
+
+            <!-- 4. Reviewer Note / Explanation Section -->
+            <section data-testid="modal-notes-section" class="space-y-3">
+              <h3
+                class="text-xs font-semibold uppercase tracking-wide text-slate-500"
+              >
+                Reviewer Note / Explanation
+              </h3>
+              <template v-if="userCommentText || reviewerNoteText">
+                <div v-if="userCommentText">
+                  <p
+                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-1"
+                  >
+                    User Comment
+                  </p>
+                  <div
+                    class="rounded-lg bg-slate-50 border border-slate-200 p-3 text-sm text-slate-700 whitespace-pre-wrap leading-relaxed"
+                  >
+                    {{ viewingRecord.user_comment }}
+                  </div>
+                </div>
+                <div v-if="reviewerNoteText">
+                  <p
+                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-1"
+                  >
+                    Reviewer / Admin Note
+                  </p>
+                  <div
+                    class="rounded-lg bg-slate-50 border border-slate-200 p-3 text-sm text-slate-700 whitespace-pre-wrap leading-relaxed"
+                  >
+                    {{ reviewerNoteText }}
+                  </div>
+                </div>
+              </template>
+              <p v-else class="text-sm text-slate-400 italic">
+                No notes provided
+              </p>
+            </section>
+
+            <!-- 5. Tabs + Active Tab Panel -->
+            <div class="space-y-4 pt-4 border-t border-slate-100">
+              <BaseModalTabs v-model="activeTab" :tabs="modalTabs" />
+
+              <!-- Panel: Receipts -->
+              <div v-if="activeTab === 'receipts'">
+                <div class="flex items-center justify-between gap-3 mb-3">
+                  <h3 class="text-sm font-medium text-slate-700">
+                    Receipts ({{ activeReceiptItems.length }})
+                  </h3>
+                  <BaseButton
+                    data-testid="export-reimbursement-report-btn"
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    :loading="isExporting"
+                    :disabled="isExporting"
+                    @click="exportReport('reimbursement', viewingRecord.id)"
+                  >
+                    <Download class="w-3.5 h-3.5" />
+                    <span>{{
+                      isExporting ? "Exporting..." : "Export Report"
+                    }}</span>
+                  </BaseButton>
+                </div>
+
+                <div
+                  v-if="activeReceiptItems.length > 0"
+                  class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
+                >
+                  <BaseReceiptCard
+                    v-for="receipt in activeReceiptItems"
+                    :key="receipt.id"
+                    :src="receipt.file_url"
+                    :alt="receipt.vendor_name || 'Receipt'"
+                    :file-type="receipt.file_type || receipt.fileType || ''"
+                    :vendor-name="receipt.vendor_name || 'Receipt'"
+                    :invoice-number="receipt.invoice_number || ''"
+                    :status="receipt.status || 'pending'"
+                    :category="categoryName(receipt)"
+                    :event-type="receipt.event_type || ''"
+                    :amount="receipt.total_amount || 0"
+                    :currency="receipt.currency || 'PHP'"
+                    :is-processing="receipt.status === 'processing'"
+                    @details="emit('view-receipt-details', receipt)"
+                  />
                 </div>
                 <div
-                  class="flex items-center justify-between sm:justify-end gap-3"
+                  v-else
+                  class="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 py-8 px-4 text-center"
                 >
-                  <span class="text-xs uppercase tracking-wide text-slate-500"
-                    >Total Claim Amount</span
-                  >
-                  <span class="text-base font-bold text-slate-900">
-                    {{
-                      formatAmount(
-                        viewingRecord.amount || 0,
-                        viewingRecord.currency || "PHP",
-                      )
-                    }}
-                  </span>
+                  <p class="text-sm text-slate-400 italic">
+                    No receipts attached.
+                  </p>
                 </div>
               </div>
-            </section>
+
+              <!-- Panel: Report Attachment -->
+              <div v-else-if="activeTab === 'report'">
+                <div
+                  v-if="hasReportAttachment"
+                  class="rounded-xl border border-slate-200 bg-slate-50/50 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                >
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div
+                      class="h-9 w-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0"
+                    >
+                      <FileText class="w-4 h-4" />
+                    </div>
+                    <div class="min-w-0">
+                      <p class="text-sm font-medium text-slate-800">
+                        Supporting Report Document
+                      </p>
+                      <p class="text-xs text-slate-500">
+                        Preview or download the attached reimbursement report
+                      </p>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-3">
+                    <BaseButton
+                      data-testid="preview-report-btn"
+                      variant="secondary"
+                      size="sm"
+                      type="button"
+                      @click="previewReportOpen = true"
+                    >
+                      <Eye class="w-3.5 h-3.5" />
+                      <span>Preview Report</span>
+                    </BaseButton>
+                    <a
+                      v-if="viewingRecord.report_url"
+                      :href="viewingRecord.report_url"
+                      target="_blank"
+                      class="inline-flex items-center gap-2 text-sm text-primary hover:underline"
+                    >
+                      <FileText class="w-3.5 h-3.5" />
+                      <span>Download Report</span>
+                      <Download class="w-3 h-3" />
+                    </a>
+                    <BaseButton
+                      v-else-if="viewingRecord.report_template_data"
+                      data-testid="download-template-report-btn"
+                      variant="ghost"
+                      size="sm"
+                      type="button"
+                      @click="handleDownloadGeneratedReport"
+                    >
+                      <FileText class="w-3.5 h-3.5" />
+                      <span>Download Report</span>
+                      <Download class="w-3 h-3" />
+                    </BaseButton>
+                  </div>
+                </div>
+                <div
+                  v-else
+                  class="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 py-8 px-4 text-center"
+                >
+                  <p class="text-sm text-slate-400 italic">
+                    No report attachment uploaded.
+                  </p>
+                </div>
+              </div>
+
+              <!-- Panel: Signatures -->
+              <div
+                v-else-if="activeTab === 'signatures'"
+                data-testid="modal-panel-signatures"
+                class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"
+              >
+                <PayoutSignaturesSection
+                  v-if="isOwnSubmission || auth.isAdmin"
+                  :is-disbursed="showSignatureSection"
+                  :payout-method="resolvedPayoutMethod || ''"
+                  :granted-by="resolvedGrantedBy || ''"
+                  :granted-at="resolvedGrantedAt || ''"
+                  :granter-signature="resolvedGranterSignature || ''"
+                  :employee-signature="resolvedEmployeeSignature || ''"
+                  :acknowledged-at="resolvedAcknowledgedAt || ''"
+                  :amount="viewingRecord.amount || 0"
+                  :currency="viewingRecord.currency || 'PHP'"
+                  :can-acknowledge="canAcknowledgeFromCurrentView"
+                  :is-admin="auth.isAdmin"
+                  certify-label="reimbursement"
+                  empty-message="Signatures and payout details will appear once the reimbursement is granted."
+                />
+                <div
+                  v-else
+                  class="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-6 text-center text-sm text-slate-500"
+                >
+                  Signatures and payout details will appear once the
+                  reimbursement is granted.
+                </div>
+              </div>
+
+              <!-- Panel: Audit Trail -->
+              <div v-else-if="activeTab === 'audit'">
+                <BaseAuditTrail
+                  :trail="viewingRecord.audit_trail || []"
+                  :entity-title="`Reimbursement-#${viewingRecord.id}`"
+                />
+              </div>
+            </div>
           </template>
         </div>
 
@@ -1234,18 +1237,12 @@ function categoryName(record) {
           </p>
           <template v-else>
             <div class="w-full sm:w-auto">
-              <select
-                @change="
-                  emit('reject', viewingRecord.id, $event.target.value);
-                  $event.target.value = '';
-                "
-                class="w-full sm:w-auto py-2.5 px-4 border border-slate-200 text-slate-700 text-sm font-medium rounded-lg bg-white hover:bg-slate-50 transition-colors text-center cursor-pointer"
-                value=""
-              >
-                <option value="" disabled selected>Actions ▾</option>
-                <option value="revise">Request Revision</option>
-                <option value="reject">Reject</option>
-              </select>
+              <ActionDropdownMenu
+                label="Actions"
+                side="top"
+                align="end"
+                :actions="adminFooterActions"
+              />
             </div>
             <button
               class="w-full sm:w-auto px-5 py-2.5 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors shadow-sm flex items-center justify-center gap-2"
@@ -1256,22 +1253,58 @@ function categoryName(record) {
           </template>
         </footer>
 
-        <!-- Footer Actions (Admin: Approved → Grant) -->
+        <!-- Footer Actions (Admin: Approved → Grant / Revert) -->
         <footer
           v-if="
             auth.isAdmin &&
             viewingRecord &&
             normalizeStatus(viewingRecord.status) === 'approved'
           "
-          class="px-6 py-4 border-t border-slate-100 shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-end"
+          class="px-6 py-4 border-t border-slate-100 shrink-0 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end"
         >
-          <button
+          <template v-if="!isOwnSubmission">
+            <BaseButton
+              data-testid="revert-reimbursement-btn"
+              variant="secondary"
+              type="button"
+              class="w-full sm:w-auto"
+              @click="emit('revert', viewingRecord.id)"
+            >
+              <RotateCcw class="w-4 h-4" />
+              <span>Revert to Pending</span>
+            </BaseButton>
+            <button
+              class="w-full sm:w-auto px-5 py-2.5 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors shadow-sm flex items-center justify-center gap-2"
+              @click="emit('grant', viewingRecord.id)"
+            >
+              <Wallet class="w-4 h-4" /> Grant Claim
+            </button>
+          </template>
+          <p v-else class="text-sm text-danger text-center sm:text-right">
+            You cannot process your own request.
+          </p>
+        </footer>
+
+        <!-- Footer Actions (Admin: Rejected → Revert to Pending) -->
+        <footer
+          v-if="
+            auth.isAdmin &&
+            viewingRecord &&
+            normalizeStatus(viewingRecord.status) === 'rejected'
+          "
+          class="px-6 py-4 border-t border-slate-100 shrink-0 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end"
+        >
+          <BaseButton
             v-if="!isOwnSubmission"
-            class="w-full sm:w-auto px-5 py-2.5 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors shadow-sm flex items-center justify-center gap-2"
-            @click="emit('grant', viewingRecord.id)"
+            data-testid="revert-reimbursement-btn"
+            variant="secondary"
+            type="button"
+            class="w-full sm:w-auto"
+            @click="emit('revert', viewingRecord.id)"
           >
-            <Wallet class="w-4 h-4" /> Grant Claim
-          </button>
+            <RotateCcw class="w-4 h-4" />
+            <span>Revert to Pending</span>
+          </BaseButton>
           <p v-else class="text-sm text-danger text-center sm:text-right">
             You cannot process your own request.
           </p>

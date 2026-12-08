@@ -32,7 +32,7 @@ describe('DeleteConfirmModal Idempotency Shield', () => {
 
     expect(wrapper.emitted('confirm')).toBeFalsy()
 
-    const confirmBtn = wrapper.findAll('button').find((b) => b.text().includes('Confirm Delete'))
+    const confirmBtn = wrapper.findAll('button').find((b) => b.text().trim() === 'Delete')
     expect(confirmBtn.attributes('disabled')).toBeDefined()
   })
 

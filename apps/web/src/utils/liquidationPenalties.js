@@ -5,7 +5,15 @@
 export const GRACE_PERIOD_DAYS = 7;
 export const CA_SIGNING_GRACE_DAYS = 3;
 export const DAILY_PENALTY_PHP = 50;
-export const TERMINAL_LIQUIDATION_STATUSES = ["liquidated", "settled", "rejected"];
+export const MAX_PENALTY_DAYS = 10;
+export const MAX_PENALTY_PHP = 500;
+export const TERMINAL_LIQUIDATION_STATUSES = [
+  "liquidated",
+  "settled",
+  "rejected",
+  "automatic-rejected",
+  "final-rejected",
+];
 export const PAUSED_LIQUIDATION_STATUSES = ["pending", "under-review", "approved"];
 
 /**
@@ -20,6 +28,37 @@ export function sumPenaltyRecords(penalties) {
     const val = Number(entry?.penalty_amount ?? entry?.amount ?? entry?.penaltyAmount ?? 0);
     return sum + (Number.isFinite(val) ? val : 0);
   }, 0);
+}
+
+/**
+ * Resolve persisted overdue penalty total for a cash advance from records or backend aggregate fields.
+ *
+ * @param {{ penalties?: Array, penalties_total?: number|string|null, penalties_sum?: number|string|null }|null|undefined} advance
+ * @returns {number}
+ */
+export function resolvePersistedPenalties(advance) {
+  if (!advance) return 0;
+  const fromRecords = sumPenaltyRecords(advance.penalties);
+  if (fromRecords > 0) return fromRecords;
+
+  const rawTotal = advance.penalties_total ?? advance.penalties_sum;
+  if (rawTotal !== undefined && rawTotal !== null) {
+    const explicitTotal = Number(rawTotal);
+    if (Number.isFinite(explicitTotal) && explicitTotal > 0) {
+      return explicitTotal;
+    }
+  }
+  return 0;
+}
+
+/**
+ * Check whether an advance/liquidation status is terminal (settled, liquidated, or rejected).
+ *
+ * @param {string|null|undefined} status
+ * @returns {boolean}
+ */
+export function isTerminalLiquidationStatus(status) {
+  return TERMINAL_LIQUIDATION_STATUSES.includes(String(status || "").toLowerCase().trim());
 }
 
 /**
@@ -40,6 +79,19 @@ export function computePenaltyDaysPastGrace(dueDateValue, referenceDate = new Da
 
   const daysPastDue = Math.floor((today.getTime() - due.getTime()) / (1000 * 60 * 60 * 24));
   return Math.max(0, daysPastDue - GRACE_PERIOD_DAYS);
+}
+
+/**
+ * Compute overdue monetary penalty capped at PHP 500 (10 penalty days).
+ *
+ * @param {number} penaltyDays
+ * @returns {number}
+ */
+export function computeCappedPenalty(penaltyDays) {
+  const days = Number(penaltyDays);
+  if (!Number.isFinite(days) || days <= 0) return 0;
+  const billableDays = Math.min(Math.floor(days), MAX_PENALTY_DAYS);
+  return Math.min(billableDays * DAILY_PENALTY_PHP, MAX_PENALTY_PHP);
 }
 
 /**

@@ -43,6 +43,15 @@ vi.mock("@/stores/receipts", () => ({
   }),
 }));
 
+vi.mock("@/stores/penalty", () => ({
+  usePenaltyStore: () => ({
+    overdueMonetaryPenalties: { total_amount: 0, records: [] },
+    isLoading: false,
+    hasLoaded: true,
+    fetchMyPenalties: vi.fn().mockResolvedValue({}),
+  }),
+}));
+
 vi.mock("@/stores/auth", () => ({
   useAuthStore: () => ({
     isAdmin: false,
@@ -330,6 +339,7 @@ describe("LiquidationSettlementForm — revise Update button stays disabled unti
           location: "Cebu",
           currency: "PHP",
           expense_category_id: 1,
+          event_type: "Client Meeting",
           file_path: "receipts/401.jpg",
           items: [{ name: "Meals", qty: 1, price: 1000 }],
         },
@@ -441,6 +451,7 @@ describe("LiquidationSettlementForm — revise Update button stays disabled unti
           location: "Pasig",
           currency: "PHP",
           expense_category_id: 1,
+          event_type: "Client Meeting",
           file_path: "receipts/501.jpg",
           items: [{ name: "First Aid", qty: 1, price: 1000 }],
         },
@@ -611,7 +622,7 @@ describe("LiquidationSettlementForm — revise Update button stays disabled unti
     expect(wrapper.find('[data-testid="liquidation-balance-error"]').exists()).toBe(true);
   });
 
-  it("renders unified layout (Roadmap -> Tabs -> Notes -> Summary), preserves state with v-show across tabs in settle mode, and handles view mode notes & summary", async () => {
+  it("renders unified layout (Roadmap -> Summary -> Notes -> Tabs), preserves state with v-show across tabs in settle mode, and handles view mode notes & summary", async () => {
     const templateData = buildSampleTemplate();
     const wrapper = mount(LiquidationSettlementForm, {
       props: {
@@ -688,20 +699,20 @@ describe("LiquidationSettlementForm — revise Update button stays disabled unti
     expect(notesSection.find("textarea").exists()).toBe(true);
     expect(notesSection.text()).toContain("Please verify receipt date");
 
-    // Verify strict DOM order: Roadmap -> Tabs -> Notes -> Summary
+    // Verify strict DOM order: Roadmap -> Summary -> Notes -> Tabs
     const roadmapEl = wrapper.find('[data-testid="settlement-roadmap-stub"]').element;
     const tabsEl = tabReceipts.element.closest('[role="tablist"]');
     expect(
-      Boolean(roadmapEl.compareDocumentPosition(tabsEl) & Node.DOCUMENT_POSITION_FOLLOWING),
-    ).toBe(true);
-    expect(
-      Boolean(tabsEl.compareDocumentPosition(notesSection.element) & Node.DOCUMENT_POSITION_FOLLOWING),
+      Boolean(roadmapEl.compareDocumentPosition(summarySection.element) & Node.DOCUMENT_POSITION_FOLLOWING),
     ).toBe(true);
     expect(
       Boolean(
-        notesSection.element.compareDocumentPosition(summarySection.element) &
+        summarySection.element.compareDocumentPosition(notesSection.element) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ),
+    ).toBe(true);
+    expect(
+      Boolean(notesSection.element.compareDocumentPosition(tabsEl) & Node.DOCUMENT_POSITION_FOLLOWING),
     ).toBe(true);
 
     // v-show keeps SbsiReportDocumentEditor mounted while hidden on receipts tab

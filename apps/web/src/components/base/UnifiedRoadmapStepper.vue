@@ -11,7 +11,7 @@ import {
 } from "lucide-vue-next";
 import { formatPeso, formatDate } from "@/utils/formatters";
 import {
-  DAILY_PENALTY_PHP,
+  computeCappedPenalty,
   computePenaltyDaysPastGrace,
   sumPenaltyRecords,
 } from "@/utils/liquidationPenalties";
@@ -501,7 +501,7 @@ const totalPenalty = computed(() => {
       props.cashAdvance?.expected_liquidation_date ||
       props.cashAdvance?.dueDate;
     const penaltyDays = computePenaltyDaysPastGrace(due);
-    if (penaltyDays > 0) return penaltyDays * DAILY_PENALTY_PHP;
+    if (penaltyDays > 0) return computeCappedPenalty(penaltyDays);
   }
   return 0;
 });

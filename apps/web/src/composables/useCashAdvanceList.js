@@ -13,7 +13,6 @@ export function useCashAdvanceList(store, auth) {
       "Disbursed",
       "Signed",
       "Under Review",
-      "Incomplete",
       "Overdue",
       "Liquidated",
       "Settled",

@@ -1,10 +1,14 @@
 <script setup>
 import { ref, computed, watch, nextTick, onBeforeUnmount, onMounted } from "vue";
+import { getActivePinia } from "pinia";
 import * as vueRouter from "vue-router";
 import { usePolicyStore } from "@/stores/policy";
 import { useReceiptStore } from "@/stores/receipts";
 import { useReimbursementStore } from "@/stores/reimbursement";
 import { useAuthStore } from "@/stores/auth";
+import { usePenaltyHoldGuard } from "@/composables/usePenaltyHoldGuard";
+import { usePenaltyStore } from "@/stores/penalty";
+import PenaltyDeductionSummaryCard from "@/components/reimbursements/PenaltyDeductionSummaryCard.vue";
 import { useToast } from "@/composables/useToast";
 import { createDefaultTemplateData, validateTemplateData } from "@/utils/sbsiReportTemplateUtils";
 import { Save, Send, Ticket } from "lucide-vue-next";
@@ -70,6 +74,8 @@ try {
 } catch {
   auth = null;
 }
+const { isPenalized: isPenaltyHoldActive, refreshPenaltyHold } = usePenaltyHoldGuard();
+const penaltyStore = getActivePinia() ? usePenaltyStore() : null;
 const { addToast } = useToast();
 const router = typeof vueRouter.useRouter === "function" ? vueRouter.useRouter() : null;
 
@@ -187,6 +193,54 @@ useReceiptCurrencyWatcher(receipts);
 
 // Financials (reimbursement totals are always consolidated in PHP)
 const totalAmount = computed(() => sumReceiptsPhpAmount(receipts.value));
+
+const penaltyDeductionPreview = computed(() => {
+  const unpaidTotal = Math.max(
+    0,
+    Number(penaltyStore?.overdueMonetaryPenalties?.unpaid_total ?? penaltyStore?.overdueMonetaryPenalties?.total_amount ?? 0),
+  );
+  if (unpaidTotal <= 0) return null;
+
+  const gross = Math.max(0, Number(totalAmount.value) || 0);
+  const advances = Array.isArray(penaltyStore?.overdueMonetaryPenalties?.unpaid_advances)
+    ? penaltyStore.overdueMonetaryPenalties.unpaid_advances
+    : [];
+
+  let remaining = gross;
+  let deducted = 0;
+  const allocations = [];
+
+  for (const adv of advances) {
+    if (remaining <= 0) break;
+    const unpaid = Math.max(0, Number(adv.unpaid_penalty) || 0);
+    const allocated = Math.round(Math.min(remaining, unpaid) * 100) / 100;
+    if (allocated <= 0) continue;
+    deducted = Math.round((deducted + allocated) * 100) / 100;
+    remaining = Math.round(Math.max(0, remaining - allocated) * 100) / 100;
+    allocations.push({
+      cash_advance_id: adv.cash_advance_id,
+      reference_no: adv.reference_no,
+      purpose: adv.purpose,
+      allocated_amount: allocated,
+    });
+  }
+
+  if (advances.length === 0) {
+    deducted = Math.round(Math.min(gross, unpaidTotal) * 100) / 100;
+  }
+
+  const net = Math.round(Math.max(0, gross - deducted) * 100) / 100;
+  const remainingAfter = Math.round(Math.max(0, unpaidTotal - deducted) * 100) / 100;
+
+  return {
+    gross,
+    unpaidTotal,
+    deducted,
+    net,
+    remainingAfter,
+    allocations,
+  };
+});
 const totalVat = computed(() =>
   receipts.value.reduce((sum, r) => sum + (Number(r.tax) || 0), 0),
 );
@@ -337,6 +391,21 @@ const handleOpenReceiptUpload = () => {
 };
 
 onMounted(async () => {
+  if (!isEditMode.value) {
+    await refreshPenaltyHold();
+    if (isPenaltyHoldActive.value) {
+      addToast({
+        message: "Submissions are paused due to active unsigned payout strikes. Sign overdue payouts in Penalties first.",
+        type: "error",
+      });
+      if (!isEmbeddedForwardedMode.value && router?.replace) {
+        router.replace("/reimbursements");
+        return;
+      }
+      emit("close");
+      return;
+    }
+  }
   policyStore.fetchAll();
   receiptsStore.fetchCategories();
   fetchRates();
@@ -452,6 +521,7 @@ onMounted(async () => {
             ...extractReceiptFxSnapshot(r, r.currency || ""),
             tin: r.tin,
             invoiceNumber: r.invoice_number,
+            notes: r.notes || "",
             location: r.location || "",
             category: r.category?.name || data.expense_category?.name || "",
             categoryId: r.expense_category_id || data.expense_category_id || null,
@@ -688,6 +758,18 @@ function dismiss() {
           :report-file="reportFile"
           :total-amount="totalAmount"
           :currency="summaryCurrency"
+        />
+
+        <PenaltyDeductionSummaryCard
+          v-if="penaltyDeductionPreview"
+          :gross-amount="penaltyDeductionPreview.gross"
+          :deduction-amount="penaltyDeductionPreview.deducted"
+          :net-payout-amount="penaltyDeductionPreview.net"
+          :unpaid-penalty-total="penaltyDeductionPreview.unpaidTotal"
+          :remaining-penalty-after="penaltyDeductionPreview.remainingAfter"
+          :allocations="penaltyDeductionPreview.allocations"
+          :currency="summaryCurrency"
+          :is-locked="false"
         />
 
         <!--  Footer Actions  -->

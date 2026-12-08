@@ -7,6 +7,7 @@ import { useToast } from "@/composables/useToast";
 import { useReportExport } from "@/composables/useReportExport";
 import BaseModalTabs from "@/components/base/BaseModalTabs.vue";
 import BaseButton from "@/components/base/BaseButton.vue";
+import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
 import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
 import MustSignBadge from "@/components/base/MustSignBadge.vue";
@@ -35,6 +36,9 @@ import {
   Eye,
   MapPin,
   PenTool,
+  Pencil,
+  RotateCcw,
+  XCircle,
 } from "lucide-vue-next";
 
 const props = defineProps({
@@ -621,7 +625,7 @@ async function downloadDocument() {
 function requestConfirmation(action) {
   if (
     isOwnSubmission.value &&
-    ["approve", "revise", "reject", "disburse"].includes(action)
+    ["approve", "revise", "reject", "disburse", "revert"].includes(action)
   ) {
     addToast({
       message: "You cannot process your own request.",
@@ -641,6 +645,28 @@ function requestConfirmation(action) {
 function cancelConfirmation() {
   confirmationAction.value = "";
 }
+
+const adminFooterActions = computed(() => [
+  {
+    label: "Request Revision",
+    icon: Pencil,
+    visible: true,
+    handler: () => requestConfirmation("revise"),
+  },
+  {
+    label: "Reject",
+    icon: XCircle,
+    visible: true,
+    variant: "danger",
+    handler: () => requestConfirmation("reject"),
+  },
+  {
+    label: "Revert to Pending",
+    icon: RotateCcw,
+    visible: normalizeStatus(props.record?.status) === "revise",
+    handler: () => requestConfirmation("revert"),
+  },
+]);
 
 function cancelDisbursePayout() {
   isDisbursePayoutModalOpen.value = false;
@@ -701,10 +727,19 @@ async function confirmAdminDecision() {
         confirmationAction.value,
         adminPassword.value,
       );
+    } else if (confirmationAction.value === "revert") {
+      await store.revertRequest(
+        id,
+        adminReviewNotes.value.trim(),
+        adminPassword.value,
+      );
     }
 
     addToast({
-      message: `Request successfully ${confirmationAction.value}d`,
+      message:
+        confirmationAction.value === "revert"
+          ? "Cash advance reverted to pending."
+          : `Request successfully ${confirmationAction.value}d`,
       type: "success",
     });
     adminPassword.value = "";
@@ -782,7 +817,7 @@ async function confirmAdminDecision() {
           </div>
         </div>
 
-        <!-- Single Scrollable Body: Banners -> Roadmap -> Tabs -> Notes -> Summary -->
+        <!-- Single Scrollable Body: Banners -> Roadmap -> Summary -> Notes -> Tabs -->
         <div class="flex-1 overflow-y-auto px-6 py-5 space-y-5">
           <!-- 1. Alert / Status Banners -->
           <div
@@ -833,8 +868,100 @@ async function confirmAdminDecision() {
             @navigate="handleRoadmapNavigate"
           />
 
-          <!-- 3. Tabs + Active Tab Panel -->
-          <div class="space-y-4">
+          <!-- 3. Summary Section (Always Visible) -->
+          <section
+            data-testid="modal-summary-section"
+            class="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5 space-y-4"
+          >
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Request Summary
+            </p>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
+              <div
+                v-for="item in summaryMetadataItems"
+                :key="item.key"
+                :data-testid="`summary-${item.key}`"
+              >
+                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
+                  {{ item.label }}
+                </p>
+                <p class="text-sm" :class="item.valueClass">
+                  {{ item.value }}
+                </p>
+              </div>
+              <div :class="record.contract_id ? '' : 'sm:col-span-2'">
+                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
+                  Purpose
+                </p>
+                <p class="text-sm text-slate-700">
+                  {{ record.purpose || "--" }}
+                </p>
+              </div>
+              <div v-if="record.contract_id">
+                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
+                  Linked CMS Contract
+                </p>
+                <p class="text-sm text-slate-700">
+                  {{
+                    record.client_name
+                      ? `${record.client_name} (Contract #${record.contract_id})`
+                      : `Contract #${record.contract_id}`
+                  }}
+                </p>
+              </div>
+            </div>
+
+            <div class="border-t border-slate-200/80 pt-3.5 space-y-2">
+              <div class="flex items-center justify-between text-sm">
+                <span class="text-slate-500">Requested Amount</span>
+                <span class="font-medium text-slate-800">{{
+                  formatPeso(record.amount)
+                }}</span>
+              </div>
+              <div
+                v-if="totalPenaltyAmount > 0"
+                class="flex items-center justify-between text-sm"
+              >
+                <span class="text-rose-600">Overdue Penalty</span>
+                <span class="font-medium text-rose-600">{{
+                  formatPeso(totalPenaltyAmount)
+                }}</span>
+              </div>
+              <div
+                class="flex items-center justify-between text-sm pt-1 border-t border-slate-200/60"
+              >
+                <span class="font-semibold text-slate-700">
+                  Outstanding Balance
+                </span>
+                <span class="font-bold text-primary">{{
+                  formatPeso(outstandingBalance(record))
+                }}</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- 4. Reviewer Note / Explanation Section (Always Visible) -->
+          <section
+            data-testid="modal-notes-section"
+            class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-1.5"
+          >
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+              Reviewer / Admin Note
+            </p>
+            <p
+              v-if="resolvedAdminNotes"
+              class="text-sm text-slate-700 whitespace-pre-line"
+            >
+              {{ resolvedAdminNotes }}
+            </p>
+            <p v-else class="text-sm italic text-slate-400">
+              No notes provided
+            </p>
+          </section>
+
+          <!-- 5. Tabs + Active Tab Panel -->
+          <div class="space-y-4 pt-4 border-t border-slate-100">
             <BaseModalTabs v-model="activeTab" :tabs="modalTabs" />
 
             <!-- Report Attachment Tab -->
@@ -938,98 +1065,6 @@ async function confirmAdminDecision() {
               />
             </section>
           </div>
-
-          <!-- 4. Reviewer Note / Explanation Section (Always Visible) -->
-          <section
-            data-testid="modal-notes-section"
-            class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-1.5"
-          >
-            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-              Reviewer / Admin Note
-            </p>
-            <p
-              v-if="resolvedAdminNotes"
-              class="text-sm text-slate-700 whitespace-pre-line"
-            >
-              {{ resolvedAdminNotes }}
-            </p>
-            <p v-else class="text-sm italic text-slate-400">
-              No notes provided
-            </p>
-          </section>
-
-          <!-- 5. Summary Section (Always Visible) -->
-          <section
-            data-testid="modal-summary-section"
-            class="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5 space-y-4"
-          >
-            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              Request Summary
-            </p>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
-              <div
-                v-for="item in summaryMetadataItems"
-                :key="item.key"
-                :data-testid="`summary-${item.key}`"
-              >
-                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
-                  {{ item.label }}
-                </p>
-                <p class="text-sm" :class="item.valueClass">
-                  {{ item.value }}
-                </p>
-              </div>
-              <div :class="record.contract_id ? '' : 'sm:col-span-2'">
-                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
-                  Purpose
-                </p>
-                <p class="text-sm text-slate-700">
-                  {{ record.purpose || "--" }}
-                </p>
-              </div>
-              <div v-if="record.contract_id">
-                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
-                  Linked CMS Contract
-                </p>
-                <p class="text-sm text-slate-700">
-                  {{
-                    record.client_name
-                      ? `${record.client_name} (Contract #${record.contract_id})`
-                      : `Contract #${record.contract_id}`
-                  }}
-                </p>
-              </div>
-            </div>
-
-            <div class="border-t border-slate-200/80 pt-3.5 space-y-2">
-              <div class="flex items-center justify-between text-sm">
-                <span class="text-slate-500">Requested Amount</span>
-                <span class="font-medium text-slate-800">{{
-                  formatPeso(record.amount)
-                }}</span>
-              </div>
-              <div
-                v-if="totalPenaltyAmount > 0"
-                class="flex items-center justify-between text-sm"
-              >
-                <span class="text-rose-600">Overdue Penalty</span>
-                <span class="font-medium text-rose-600">{{
-                  formatPeso(totalPenaltyAmount)
-                }}</span>
-              </div>
-              <div
-                class="flex items-center justify-between text-sm pt-1 border-t border-slate-200/60"
-              >
-                <span class="font-semibold text-slate-700">
-                  Outstanding Balance
-                </span>
-                <span class="font-bold text-primary">{{
-                  formatPeso(outstandingBalance(record))
-                }}</span>
-              </div>
-            </div>
-          </section>
         </div>
 
         <!-- 6. Sticky Footer (Admin) -->
@@ -1050,7 +1085,7 @@ async function confirmAdminDecision() {
             <span>{{ isExporting ? "Exporting..." : "Export Report" }}</span>
           </BaseButton>
 
-          <template v-if="['pending', 'revise', 'approved'].includes(record.status)">
+          <template v-if="['pending', 'revise', 'approved', 'rejected'].includes(normalizeStatus(record.status))">
             <p
               v-if="isOwnSubmission"
               class="text-sm text-danger text-center sm:text-right"
@@ -1061,20 +1096,14 @@ async function confirmAdminDecision() {
               v-else
               class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end"
             >
-              <template v-if="['pending', 'revise'].includes(record.status)">
+              <template v-if="['pending', 'revise'].includes(normalizeStatus(record.status))">
                 <div class="w-full sm:w-auto">
-                  <select
-                    class="w-full sm:w-auto py-2.5 px-4 border border-slate-200 text-slate-700 text-sm font-medium rounded-lg bg-white hover:bg-slate-50 transition-colors text-center cursor-pointer"
-                    value=""
-                    @change="
-                      requestConfirmation($event.target.value);
-                      $event.target.value = '';
-                    "
-                  >
-                    <option value="" disabled selected>Actions ▾</option>
-                    <option value="revise">Request Revision</option>
-                    <option value="reject">Reject</option>
-                  </select>
+                  <ActionDropdownMenu
+                    label="Actions"
+                    side="top"
+                    align="end"
+                    :actions="adminFooterActions"
+                  />
                 </div>
                 <button
                   class="w-full sm:w-auto py-2.5 px-5 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors shadow-sm flex items-center justify-center gap-2"
@@ -1085,7 +1114,18 @@ async function confirmAdminDecision() {
                   Approve
                 </button>
               </template>
-              <template v-if="record.status === 'approved'">
+              <template v-if="normalizeStatus(record.status) === 'approved'">
+                <BaseButton
+                  v-if="!record.disbursement"
+                  data-testid="revert-cash-advance-btn"
+                  variant="secondary"
+                  type="button"
+                  class="w-full sm:w-auto"
+                  @click="requestConfirmation('revert')"
+                >
+                  <RotateCcw class="w-4 h-4" />
+                  <span>Revert to Pending</span>
+                </BaseButton>
                 <button
                   class="w-full sm:w-auto py-2.5 px-5 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors shadow-sm flex items-center justify-center gap-2"
                   type="button"
@@ -1094,6 +1134,19 @@ async function confirmAdminDecision() {
                   <Wallet class="w-4 h-4" />
                   Disburse
                 </button>
+              </template>
+              <template v-if="normalizeStatus(record.status) === 'rejected'">
+                <BaseButton
+                  v-if="!record.disbursement"
+                  data-testid="revert-cash-advance-btn"
+                  variant="secondary"
+                  type="button"
+                  class="w-full sm:w-auto"
+                  @click="requestConfirmation('revert')"
+                >
+                  <RotateCcw class="w-4 h-4" />
+                  <span>Revert to Pending</span>
+                </BaseButton>
               </template>
             </div>
           </template>

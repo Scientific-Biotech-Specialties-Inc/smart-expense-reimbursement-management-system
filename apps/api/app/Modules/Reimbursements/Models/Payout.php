@@ -16,6 +16,8 @@ class Payout extends Model
         'payout_method',
         'payout_method_other',
         'amount',
+        'gross_amount',
+        'penalty_deduction_amount',
         'granter_signature',
         'employee_signature',
         'acknowledged_at',
@@ -27,6 +29,8 @@ class Payout extends Model
         'granted_at' => 'datetime',
         'acknowledged_at' => 'datetime',
         'amount' => 'decimal:2',
+        'gross_amount' => 'decimal:2',
+        'penalty_deduction_amount' => 'decimal:2',
     ];
 
     public function reimbursement()

@@ -31,6 +31,8 @@ class Reimbursement extends Model
         'ticket_number',
         'event_type',
         'amount',
+        'penalty_deduction_amount',
+        'net_payout_amount',
         'date',
         'status',
         'revision_count',
@@ -54,6 +56,8 @@ class Reimbursement extends Model
         'ticket_id' => 'integer',
         'prs_activity_id' => 'integer',
         'amount' => 'decimal:2',
+        'penalty_deduction_amount' => 'decimal:2',
+        'net_payout_amount' => 'decimal:2',
         'date' => 'date',
         'approved_at' => 'datetime',
         'secondary_audit_confirmed_at' => 'datetime',
@@ -151,6 +155,11 @@ class Reimbursement extends Model
     public function payout()
     {
         return $this->hasOne(Payout::class);
+    }
+
+    public function penaltyPayments()
+    {
+        return $this->hasMany(\App\Modules\Penalties\Models\PenaltyPayment::class);
     }
 }
 

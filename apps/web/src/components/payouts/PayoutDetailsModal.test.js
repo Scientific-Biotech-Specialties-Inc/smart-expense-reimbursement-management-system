@@ -177,6 +177,54 @@ describe("PayoutDetailsModal", () => {
     expect(wrapper.emitted("acknowledge")).toEqual([["data:image/png;base64,empCaSig"]]);
   });
 
+  it("aligns granter and employee signature pad dimensions across signing, acknowledged, and admin read-only states", async () => {
+    const baseRecord = {
+      ...samplePayout,
+      granterSignature: "data:image/png;base64,granterSig",
+      acknowledged: false,
+    };
+
+    const signingWrapper = mount(PayoutDetailsModal, {
+      props: { record: baseRecord, isAdmin: false },
+      global: {
+        stubs: {
+          StatusBadge: true,
+          BaseAuditTrail: true,
+        },
+      },
+    });
+
+    const granterBox = signingWrapper.find('[data-testid="granter-signature-box"]');
+    const sigPad = signingWrapper.findComponent({ name: "BaseSignaturePad" });
+    expect(granterBox.classes()).toContain("w-full");
+    expect(granterBox.classes()).toContain("h-32");
+    expect(sigPad.props("heightClass")).toBe("h-32");
+    expect(sigPad.props("maxWidthClass")).toBe("max-w-none");
+    expect(sigPad.props("center")).toBe(false);
+    expect(sigPad.classes()).toContain("w-full");
+    expect(sigPad.classes()).toContain("max-w-none");
+    expect(sigPad.classes()).not.toContain("mx-auto");
+
+    await signingWrapper.setProps({
+      record: {
+        ...baseRecord,
+        acknowledged: true,
+        employeeSignature: "data:image/png;base64,empSig",
+      },
+    });
+    const empAckBox = signingWrapper.find('[data-testid="employee-signature-box"]');
+    expect(empAckBox.classes()).toContain("w-full");
+    expect(empAckBox.classes()).toContain("h-32");
+
+    await signingWrapper.setProps({
+      record: baseRecord,
+      isAdmin: true,
+    });
+    const empEmptyBox = signingWrapper.find('[data-testid="employee-signature-empty"]');
+    expect(empEmptyBox.classes()).toContain("w-full");
+    expect(empEmptyBox.classes()).toContain("h-32");
+  });
+
   it("renders read-only awaiting acknowledgement state for admin on cash_advance payout", () => {
     const cashAdvancePayout = {
       ...samplePayout,
@@ -202,7 +250,8 @@ describe("PayoutDetailsModal", () => {
 
     expect(wrapper.findComponent({ name: "BaseSignaturePad" }).exists()).toBe(false);
     expect(wrapper.find('[data-testid="acknowledge-payout-btn"]').exists()).toBe(false);
-    expect(wrapper.text()).toContain("Awaiting Acknowledgement");
+    expect(wrapper.text()).toContain("No employee signature recorded.");
+    expect(wrapper.text()).not.toContain("Awaiting Acknowledgement");
   });
 
   it("allows an admin to sign and acknowledge when the payout belongs to their own submission", async () => {
@@ -363,7 +412,7 @@ describe("PayoutDetailsModal", () => {
     expect(auditPanel.element.style.display).toBe("none");
   });
 
-  it("enforces unified vertical layout order (Roadmap -> Tabs -> Notes -> Summary) and handles Notes & Summary content", async () => {
+  it("enforces unified vertical layout order (Roadmap -> Summary -> Notes -> Tabs) and handles Notes & Summary content", async () => {
     const wrapper = mount(PayoutDetailsModal, {
       props: {
         record: {
@@ -389,9 +438,9 @@ describe("PayoutDetailsModal", () => {
     const summaryIdx = html.indexOf('data-testid="modal-summary-section"');
 
     expect(roadmapIdx).toBeGreaterThan(-1);
-    expect(tabsIdx).toBeGreaterThan(roadmapIdx);
-    expect(notesIdx).toBeGreaterThan(tabsIdx);
-    expect(summaryIdx).toBeGreaterThan(notesIdx);
+    expect(summaryIdx).toBeGreaterThan(roadmapIdx);
+    expect(notesIdx).toBeGreaterThan(summaryIdx);
+    expect(tabsIdx).toBeGreaterThan(notesIdx);
 
     const notesSection = wrapper.find('[data-testid="modal-notes-section"]');
     expect(notesSection.text()).toContain("Released via petty cash box #2");

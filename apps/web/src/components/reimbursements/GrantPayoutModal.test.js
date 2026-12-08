@@ -157,6 +157,11 @@ describe("GrantPayoutModal (G2-043 to G2-046)", () => {
     await nextTick();
 
     expect(wrapper.text()).toContain("Confirm Cash Advance Handover");
+    expect(wrapper.text()).not.toContain("Ref #77");
+    expect(wrapper.text()).not.toContain("12,500.00");
+    expect(wrapper.find('[data-testid="payout-header-meta"]').exists()).toBe(false);
+    expect(wrapper.find(".bg-amber-50\\/70").exists()).toBe(false);
+    expect(wrapper.find(".max-w-md").exists()).toBe(true);
     expect(wrapper.find('[data-testid="final-grant-proceed-btn"]').text()).toBe("Confirm & Disburse");
   });
 

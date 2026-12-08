@@ -4,8 +4,9 @@ import { getActivePinia } from "pinia";
 import { useAuthStore } from "@/stores/auth";
 import BaseButton from "@/components/base/BaseButton.vue";
 import BaseSignaturePad from "@/components/base/BaseSignaturePad.vue";
+import PenaltyDeductionSummaryCard from "@/components/reimbursements/PenaltyDeductionSummaryCard.vue";
 import { formatAmount, formatDate } from "@/utils/formatters";
-import { Wallet, AlertTriangle, Eye, EyeOff, X } from "lucide-vue-next";
+import { Eye, EyeOff, X } from "lucide-vue-next";
 
 const auth = getActivePinia() ? useAuthStore() : null;
 
@@ -34,6 +35,11 @@ const props = defineProps({
     type: String,
     default: "Confirm Payout Handover",
   },
+  confirmMessage: {
+    type: String,
+    default:
+      "Has the money been handed to the employee? Enter your password to confirm handover and lock this record for audit.",
+  },
   submitLabel: {
     type: String,
     default: "Submit Payout",
@@ -55,14 +61,34 @@ const payoutMethodOther = ref("");
 const granterSignature = ref("");
 const password = ref("");
 
+const penaltyPreview = computed(() => props.record?.penalty_deduction_preview || null);
+const estimatedDeduction = computed(() =>
+  Math.max(0, Number(penaltyPreview.value?.estimated_deduction ?? 0)),
+);
+const estimatedNetPayout = computed(() => {
+  if (estimatedDeduction.value > 0) {
+    return Math.max(0, Number(penaltyPreview.value?.estimated_net_payout ?? 0));
+  }
+  return Math.max(0, Number(props.record?.amount ?? 0));
+});
+const isFullPenaltyOffset = computed(
+  () => estimatedDeduction.value > 0 && estimatedNetPayout.value <= 0,
+);
+const resolvedConfirmMessage = computed(() => {
+  if (isFullPenaltyOffset.value) {
+    return "100% of this reimbursement offsets the employee's overdue liquidation penalties (PHP 0.00 cash handover). Enter your password to record the Penalty Offset and lock this record for audit.";
+  }
+  return props.confirmMessage;
+});
+
 watch(
-  () => props.isOpen,
-  (open) => {
+  () => [props.isOpen, isFullPenaltyOffset.value],
+  ([open, fullOffset]) => {
     if (open) {
       isConfirmStep.value = false;
       showPassword.value = false;
       grantedBy.value = props.defaultGrantedBy || auth?.user?.name || "Finance / Admin";
-      payoutMethod.value = "Cash";
+      payoutMethod.value = fullOffset ? "Penalty Offset" : "Cash";
       payoutMethodOther.value = "";
       granterSignature.value = auth?.user?.signature || "";
       password.value = "";
@@ -118,27 +144,32 @@ function handleConfirm() {
       @click="handleClose"
     >
       <div
-        class="relative bg-white w-full max-w-xl rounded-2xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh]"
+        class="relative bg-white w-full rounded-2xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh]"
+        :class="isConfirmStep ? 'max-w-md' : 'max-w-xl'"
         @click.stop
       >
         <!-- Modal Header -->
-        <div class="border-b border-slate-100 bg-slate-50/80 px-6 py-4 flex items-center justify-between">
-          <div class="flex items-center gap-3">
-            <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-200">
-              <Wallet class="w-5 h-5" />
-            </div>
-            <div>
-              <h3 class="font-heading text-base font-bold text-slate-800">
-                {{ isConfirmStep ? confirmTitle : title }}
-              </h3>
-              <p class="text-[11px] text-slate-500 font-medium">
-                Ref #{{ record?.id }} &bull; {{ formatAmount(record?.amount || 0, record?.currency || 'PHP') }}
-              </p>
-            </div>
+        <div
+          class="border-b border-slate-200 bg-emerald-50/80 px-6 py-4"
+          :class="!isConfirmStep ? 'flex items-center justify-between gap-4' : ''"
+        >
+          <div>
+            <h3 class="font-heading text-lg font-bold tracking-tight text-emerald-700">
+              {{ isConfirmStep ? confirmTitle : title }}
+            </h3>
+            <p
+              v-if="!isConfirmStep"
+              data-testid="payout-header-meta"
+              class="text-xs text-emerald-700/80 font-medium mt-0.5 tabular-nums"
+            >
+              Ref #{{ record?.id }} &bull; {{ formatAmount(estimatedNetPayout, record?.currency || 'PHP') }}
+            </p>
           </div>
           <button
+            v-if="!isConfirmStep"
             type="button"
-            class="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition-colors"
+            class="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-200/60 transition-colors"
+            aria-label="Close modal"
             @click="handleClose"
           >
             <X class="w-4 h-4" />
@@ -146,7 +177,10 @@ function handleConfirm() {
         </div>
 
     <!-- Modal Body -->
-    <div class="p-6 flex flex-col gap-5 max-h-[80vh] overflow-y-auto">
+    <div
+      class="px-6 pt-4 pb-5 flex flex-col max-h-[80vh] overflow-y-auto"
+      :class="isConfirmStep ? 'gap-3.5' : 'gap-4'"
+    >
       <!-- Step 1: Payout Details & Signature Form -->
       <template v-if="!isConfirmStep">
         <!-- Auto-filled Read-Only Grid (G2-044, G2-045) -->
@@ -170,9 +204,11 @@ function handleConfirm() {
             </p>
           </div>
           <div>
-            <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Amount to Receive</p>
-            <p class="text-xs font-bold text-primary mt-0.5">
-              {{ formatAmount(record?.amount || 0, record?.currency || 'PHP') }}
+            <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              {{ estimatedDeduction > 0 ? "Net Amount to Receive" : "Amount to Receive" }}
+            </p>
+            <p class="text-xs font-bold text-primary mt-0.5 tabular-nums">
+              {{ formatAmount(estimatedNetPayout, record?.currency || 'PHP') }}
             </p>
           </div>
           <div class="col-span-2 pt-2 border-t border-slate-200/60">
@@ -182,6 +218,18 @@ function handleConfirm() {
             </p>
           </div>
         </div>
+
+        <PenaltyDeductionSummaryCard
+          v-if="estimatedDeduction > 0"
+          :gross-amount="Number(record?.amount || 0)"
+          :deduction-amount="estimatedDeduction"
+          :net-payout-amount="estimatedNetPayout"
+          :unpaid-penalty-total="Number(penaltyPreview?.unpaid_penalty_total || 0)"
+          :remaining-penalty-after="Number(penaltyPreview?.remaining_penalty_after || 0)"
+          :allocations="penaltyPreview?.allocations || []"
+          :currency="record?.currency || 'PHP'"
+          :is-locked="false"
+        />
 
         <!-- Editable Inputs (G2-045) -->
         <div class="flex flex-col gap-3">
@@ -204,14 +252,19 @@ function handleConfirm() {
             <select
               id="payout-method-select"
               v-model="payoutMethod"
-              class="input w-full bg-white cursor-pointer"
+              :disabled="isFullPenaltyOffset"
+              class="input w-full bg-white cursor-pointer disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
             >
+              <option v-if="isFullPenaltyOffset" value="Penalty Offset">Penalty Offset</option>
               <option value="Cash">Cash</option>
               <option value="E-wallet">E-wallet</option>
               <option value="Card">Card</option>
               <option value="Visa">Visa</option>
               <option value="Other">Other</option>
             </select>
+            <p v-if="isFullPenaltyOffset" class="text-xs text-amber-800 mt-1">
+              Automatically set to Penalty Offset because net payout is PHP 0.00.
+            </p>
           </div>
 
           <div v-if="payoutMethod === 'Other'" class="input-wrapper animate-fade-in">
@@ -256,32 +309,36 @@ function handleConfirm() {
 
       <!-- Step 2: Handover Confirmation & Password (G2-046 Task 3) -->
       <template v-else>
-        <div class="rounded-xl border border-amber-200 bg-amber-50/70 p-4 space-y-2 text-left">
-          <div class="flex items-center gap-2 text-amber-700 font-bold text-sm">
-            <AlertTriangle class="w-4 h-4 shrink-0" />
-            <span>Has the money been handed to the employee?</span>
-          </div>
-          <p class="text-xs text-slate-600 leading-relaxed">
-            Please confirm that {{ formatAmount(record?.amount || 0, record?.currency || 'PHP') }} has been physically or digitally handed over to the employee. Once submitted, this payout will be marked as Granted and locked for audit.
-          </p>
-        </div>
+        <p class="text-sm text-slate-600 leading-relaxed">
+          {{ resolvedConfirmMessage }}
+        </p>
 
-        <div class="input-wrapper">
-          <label class="input-label mb-1 block">
-            Confirm Password <span class="text-danger">*</span>
+        <input
+          type="text"
+          :value="auth?.user?.email"
+          autocomplete="username"
+          tabindex="-1"
+          aria-hidden="true"
+          class="sr-only"
+        />
+
+        <div class="space-y-1.5">
+          <label class="block text-xs font-medium text-slate-700">
+            Password
           </label>
           <div class="relative">
             <input
               :type="showPassword ? 'text' : 'password'"
               v-model="password"
               class="input w-full pr-10"
-              placeholder="Enter your current password"
+              placeholder="Enter your password"
               autocomplete="current-password"
               @keyup.enter="handleConfirm"
             />
             <button
               type="button"
               class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
+              :aria-label="showPassword ? 'Hide password' : 'Show password'"
               tabindex="-1"
               @click="showPassword = !showPassword"
             >
@@ -291,13 +348,19 @@ function handleConfirm() {
           </div>
         </div>
 
-        <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-          <BaseButton variant="secondary" :disabled="isSubmitting" @click="isConfirmStep = false">
+        <div class="flex items-center justify-end gap-2 mt-1 pt-3 border-t border-slate-100">
+          <BaseButton
+            variant="secondary"
+            class="min-h-9 px-4"
+            :disabled="isSubmitting"
+            @click="isConfirmStep = false"
+          >
             Back
           </BaseButton>
           <BaseButton
             data-testid="final-grant-proceed-btn"
             variant="primary"
+            class="min-h-9 px-5"
             :loading="isSubmitting"
             :disabled="isProceedDisabled"
             @click="handleConfirm"
@@ -311,4 +374,23 @@ function handleConfirm() {
 </div>
 </Transition>
 </template>
+
+<style scoped>
+.modal-enter-active {
+  transition: opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.modal-leave-active {
+  transition: opacity 130ms cubic-bezier(0.7, 0, 0.84, 0);
+}
+.modal-enter-from,
+.modal-leave-to {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal-enter-active,
+  .modal-leave-active {
+    transition-duration: 0.01ms;
+  }
+}
+</style>
 

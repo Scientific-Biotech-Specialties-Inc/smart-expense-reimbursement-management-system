@@ -36,6 +36,7 @@ Route::middleware(['auth.external', 'throttle:serms-api'])->group(function () {
     Route::post('/{id}/approve', [ReimbursementController::class, 'approve'])->middleware('throttle:serms-password');
     Route::post('/{id}/reject', [ReimbursementController::class, 'reject'])->middleware('throttle:serms-password');
     Route::post('/{id}/grant', [ReimbursementController::class, 'grant'])->middleware('throttle:serms-password');
+    Route::post('/{id}/revert', [ReimbursementController::class, 'revert'])->middleware('throttle:serms-password');
     Route::post('/{id}/acknowledge', [ReimbursementController::class, 'acknowledge']);
 
     // Dynamic routes must be at the bottom

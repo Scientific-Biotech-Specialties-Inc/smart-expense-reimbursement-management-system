@@ -3,9 +3,12 @@ import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import { useRouter } from "vue-router";
 import { useReimbursementStore } from "@/stores/reimbursement";
 import { useAuthStore } from "@/stores/auth";
+import { usePenaltyHoldGuard } from "@/composables/usePenaltyHoldGuard";
 import { useToast } from "@/composables/useToast";
 import BaseKpiGrid from "@/components/base/BaseKpiGrid.vue";
 import BaseUtilityToolbar from "@/components/base/BaseUtilityToolbar.vue";
+import BaseButton from "@/components/base/BaseButton.vue";
+import PenaltyHoldActionWrapper from "@/components/base/PenaltyHoldActionWrapper.vue";
 import ReimbursementDetailsModal from "@/components/reimbursements/ReimbursementDetailsModal.vue";
 import ReceiptDetailsModal from "@/components/reimbursements/ReceiptDetailsModal.vue";
 import DecisionConfirmationModal from "@/components/base/DecisionConfirmationModal.vue";
@@ -37,6 +40,7 @@ import {
 
 const store = useReimbursementStore();
 const auth = useAuthStore();
+const { isPenalized, activeStrikesCount, refreshPenaltyHold } = usePenaltyHoldGuard();
 const router = useRouter();
 const { addToast } = useToast();
 const activeTab = ref("all");
@@ -48,22 +52,54 @@ const statusFilters = computed(() =>
 );
 
 const employeeReimbursementColumns = [
-  { key: "reportDescription", label: "Report Description" },
-  { key: "category", label: "Category", widthClass: "w-[140px]", paddingClass: "px-3" },
+  { key: "reportDescription", label: "Description" },
+  {
+    key: "displayStatus",
+    label: "Status",
+    align: "center",
+    widthClass: "w-[148px]",
+  },
+  { key: "dateSubmitted", label: "Date Submitted", widthClass: "w-[144px]" },
   { key: "amount", label: "Amount", align: "right", widthClass: "w-[136px]" },
-  { key: "dateSubmitted", label: "Date Submitted", widthClass: "w-[168px]" },
-  { key: "displayStatus", label: "Status", align: "center", widthClass: "w-[148px]" },
-  { key: "action", sortKey: "id", label: "Action", align: "center", widthClass: "w-[116px]" },
+  {
+    key: "category",
+    label: "Category",
+    widthClass: "w-[140px]",
+    paddingClass: "px-3",
+  },
+  {
+    key: "action",
+    sortKey: "id",
+    label: "Action",
+    align: "center",
+    widthClass: "w-[116px]",
+  },
 ];
 
 const adminReimbursementColumns = [
-  { key: "reportDescription", label: "Report Description" },
-  { key: "category", label: "Category", widthClass: "w-[140px]", paddingClass: "px-3" },
-  { key: "amount", label: "Amount", align: "right", widthClass: "w-[136px]" },
-  { key: "dateSubmitted", label: "Date Submitted", widthClass: "w-[168px]" },
+  { key: "reportDescription", label: "Description" },
   { key: "submittedBy", label: "Submitted By", widthClass: "w-[160px]" },
-  { key: "displayStatus", label: "Status", align: "center", widthClass: "w-[148px]" },
-  { key: "action", sortKey: "id", label: "Action", align: "center", widthClass: "w-[116px]" },
+  {
+    key: "displayStatus",
+    label: "Status",
+    align: "center",
+    widthClass: "w-[148px]",
+  },
+  { key: "dateSubmitted", label: "Date Submitted", widthClass: "w-[144px]" },
+  { key: "amount", label: "Amount", align: "right", widthClass: "w-[136px]" },
+  {
+    key: "category",
+    label: "Category",
+    widthClass: "w-[140px]",
+    paddingClass: "px-3",
+  },
+  {
+    key: "action",
+    sortKey: "id",
+    label: "Action",
+    align: "center",
+    widthClass: "w-[116px]",
+  },
 ];
 
 const reimbursementColumns = computed(() =>
@@ -159,6 +195,7 @@ const {
   approvingId,
   rejectingId,
   grantingId,
+  revertingId,
   revisionAction,
   rejectionComment,
   confirmPassword,
@@ -174,14 +211,23 @@ const {
   openGrantModal,
   cancelGrant,
   confirmGrant,
+  openRevertModal,
+  cancelRevert,
+  confirmRevert,
 } = useReimbursementDecisions(store, addToast, viewingRecord);
 
 const approvingRecord = computed(() => {
   if (!approvingId.value) return null;
-  if (viewingRecord.value && String(viewingRecord.value.id) === String(approvingId.value)) {
+  if (
+    viewingRecord.value &&
+    String(viewingRecord.value.id) === String(approvingId.value)
+  ) {
     return viewingRecord.value;
   }
-  return store.items.find((item) => String(item.id) === String(approvingId.value)) || null;
+  return (
+    store.items.find((item) => String(item.id) === String(approvingId.value)) ||
+    null
+  );
 });
 
 const isDeleteModalOpen = ref(false);
@@ -217,6 +263,7 @@ async function handleAcknowledgePayout(signature) {
   try {
     await store.acknowledgePayout(targetId, signature);
     await store.fetchAll();
+    refreshPenaltyHold();
     addToast({ message: "Payout acknowledged successfully!", type: "success" });
     const updated = store.items.find((r) => String(r.id) === String(targetId));
     if (updated) {
@@ -235,10 +282,11 @@ async function handleAcknowledgePayout(signature) {
 }
 
 function triggerNewRequestUpload(mode) {
+  if (isPenalized.value) return;
   newRequestUploadMode.value = mode;
   isDropdownOpen.value = false;
   if (newRequestFileInput.value) {
-    newRequestFileInput.value.multiple = (mode === "multi");
+    newRequestFileInput.value.multiple = mode === "multi";
     newRequestFileInput.value.value = "";
     newRequestFileInput.value.click();
   }
@@ -264,7 +312,7 @@ function handleNewRequestFiles(e) {
         window.__serms_pending_files = selected;
       }
     }
-    router.push('/reimbursements/new');
+    router.push("/reimbursements/new");
   }
   if (e.target) e.target.value = "";
 }
@@ -314,6 +362,7 @@ function handleWindowClick(event) {
 
 onMounted(async () => {
   window.addEventListener("click", handleWindowClick);
+  refreshPenaltyHold();
   await store.fetchAll();
   checkDeepLink();
 });
@@ -354,14 +403,18 @@ onBeforeUnmount(() => {
         v-if="auth.isAdmin"
         role="tablist"
         aria-label="Reimbursements sections"
-        class="inline-flex flex-wrap rounded-lg border border-slate-200 bg-white p-1 self-start md:self-auto"
+        class="inline-flex flex-wrap rounded-lg border border-slate-200 bg-white self-start md:self-auto"
       >
         <button
           type="button"
           role="tab"
           :aria-selected="activeTab === 'all'"
-          class="px-3 py-1.5 text-xs font-semibold rounded-md transition-colors"
-          :class="activeTab === 'all' ? 'bg-primary text-white' : 'text-slate-600 hover:bg-slate-50'"
+          class="px-3 py-1.5 text-xs font-semibold rounded-md rounded-r-none transition-colors"
+          :class="
+            activeTab === 'all'
+              ? 'bg-primary text-white'
+              : 'text-slate-600 hover:bg-slate-50'
+          "
           @click="activeTab = 'all'"
         >
           Reimbursement Requests
@@ -370,117 +423,144 @@ onBeforeUnmount(() => {
           type="button"
           role="tab"
           :aria-selected="activeTab === 'recurring'"
-          class="px-3 py-1.5 text-xs font-semibold rounded-md transition-colors"
-          :class="activeTab === 'recurring' ? 'bg-primary text-white' : 'text-slate-600 hover:bg-slate-50'"
+          class="px-3 py-1.5 text-xs font-semibold rounded-md rounded-l-none transition-colors"
+          :class="
+            activeTab === 'recurring'
+              ? 'bg-primary text-white'
+              : 'text-slate-600 hover:bg-slate-50'
+          "
           @click="activeTab = 'recurring'"
         >
-          Recurring Expenses (CMS)
+          Recurring Expenses
         </button>
       </div>
     </div>
 
-    <CmsRecurringExpensesPanel v-if="auth.isAdmin && activeTab === 'recurring'" />
+    <CmsRecurringExpensesPanel
+      v-if="auth.isAdmin && activeTab === 'recurring'"
+    />
 
     <template v-else>
-    <!-- ── KPI Cards ── -->
-    <BaseKpiGrid
-      :kpis="reimbursementKpis"
-      gridClasses="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4"
-      :isLoading="store.isLoading"
-      :skeletonCount="5"
-    />
-    <BaseUtilityToolbar
-      v-model:search="searchQuery"
-      v-model:status-value="activeStatus"
-      v-model:category-value="activeCategory"
-      :statuses="statusFilters"
-      :categories="categoryFilters"
-    >
-      <template #extra-filters>
-        <div class="space-y-1.5 rounded-lg bg-slate-50/70 p-2">
-          <p class="input-label !mb-1">Vendor Review</p>
-          <div class="flex flex-wrap gap-1.5">
-            <button
-              v-for="vf in vendorFilters"
-              :key="`vendor-filter-${vf}`"
-              type="button"
-              class="rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors"
-              :class="activeVendorFilter === vf ? 'bg-primary text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-accent-50 hover:text-accent'"
-              @click="activeVendorFilter = vf"
-            >
-              {{ vf }}
-            </button>
-          </div>
-        </div>
-      </template>
-      <template #actions>
-        <div ref="dropdownRef" class="relative inline-block text-left w-full sm:w-auto" @click.stop>
-          <button
-            id="new-reimbursement-btn"
-            type="button"
-            class="btn btn-primary min-h-[42px] px-5 w-full sm:w-fit font-bold whitespace-nowrap inline-flex items-center justify-center gap-2"
-            @click.stop="isDropdownOpen = !isDropdownOpen"
-          >
-            <Plus class="w-4 h-4" />
-            <span>New Request</span>
-            <ChevronDown class="w-3.5 h-3.5 ml-1 -mr-1" aria-hidden="true" />
-          </button>
-
-          <transition
-            enter-active-class="transition duration-100 ease-out"
-            enter-from-class="transform scale-95 opacity-0"
-            enter-to-class="transform scale-100 opacity-100"
-            leave-active-class="transition duration-75 ease-in"
-            leave-from-class="transform scale-100 opacity-100"
-            leave-to-class="transform scale-95 opacity-0"
-          >
-            <div
-              v-if="isDropdownOpen"
-              class="absolute z-30 w-48 mt-2 origin-top-right right-0 bg-white divide-y divide-gray-100 rounded-md shadow-lg ring-1 ring-black ring-opacity-5 focus:outline-none"
-            >
-              <div class="px-1 py-1">
-                <button
-                  type="button"
-                  id="new-request-single-btn"
-                  class="group flex w-full items-center rounded-md px-3 py-2 text-xs font-bold text-gray-900 hover:bg-accent hover:text-white transition-colors"
-                  @click="triggerNewRequestUpload('single')"
-                >
-                  <UploadCloud class="mr-2 h-4 w-4 text-accent group-hover:text-white" aria-hidden="true" />
-                  Single Receipt
-                </button>
-                <button
-                  type="button"
-                  id="new-request-multi-btn"
-                  class="group flex w-full items-center rounded-md px-3 py-2 text-xs font-bold text-gray-900 hover:bg-accent hover:text-white transition-colors"
-                  @click="triggerNewRequestUpload('multi')"
-                >
-                  <Layers class="mr-2 h-4 w-4 text-accent group-hover:text-white" aria-hidden="true" />
-                  Multi Receipt
-                </button>
-              </div>
+      <!-- ── KPI Cards ── -->
+      <BaseKpiGrid
+        :kpis="reimbursementKpis"
+        gridClasses="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4"
+        :isLoading="store.isLoading"
+        :skeletonCount="5"
+      />
+      <BaseUtilityToolbar
+        v-model:search="searchQuery"
+        v-model:status-value="activeStatus"
+        v-model:category-value="activeCategory"
+        :statuses="statusFilters"
+        :categories="categoryFilters"
+      >
+        <template #extra-filters>
+          <div class="space-y-1.5">
+            <p class="text-xs font-semibold text-slate-500">Vendor Review</p>
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                v-for="vf in vendorFilters"
+                :key="`vendor-filter-${vf}`"
+                type="button"
+                class="rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors"
+                :class="
+                  activeVendorFilter === vf
+                    ? 'bg-primary text-white'
+                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-accent-50 hover:text-accent'
+                "
+                @click="activeVendorFilter = vf"
+              >
+                {{ vf }}
+              </button>
             </div>
-          </transition>
-        </div>
-      </template>
-    </BaseUtilityToolbar>
+          </div>
+        </template>
+        <template #actions>
+          <div
+            ref="dropdownRef"
+            class="relative inline-block text-left w-full sm:w-auto"
+            @click.stop
+          >
+            <PenaltyHoldActionWrapper
+              :is-penalized="isPenalized"
+              :active-strikes-count="activeStrikesCount"
+            >
+              <BaseButton
+                id="new-reimbursement-btn"
+                variant="primary"
+                :disabled="isPenalized"
+                class="min-h-[42px] px-5 w-full sm:w-fit font-bold whitespace-nowrap"
+                @click="if (!isPenalized) isDropdownOpen = !isDropdownOpen;"
+              >
+                <Plus class="w-4 h-4" />
+                <span>New Request</span>
+                <ChevronDown class="w-3.5 h-3.5 ml-1 -mr-1" aria-hidden="true" />
+              </BaseButton>
+            </PenaltyHoldActionWrapper>
 
-    <!-- ── Main Table ── -->
-    <ReimbursementsTable
-      :is-loading="store.isLoading"
-      :rows="paginatedTableRows"
-      :total-rows="sortedTableRows.length"
-      :columns="reimbursementColumns"
-      :sort-key="sortKey"
-      :sort-direction="sortDirection"
-      :is-admin="auth.isAdmin"
-      :current-user-id="auth.user?.id ?? null"
-      v-model:current-page="currentPage"
-      :page-size="pageSize"
-      @toggle-sort="toggleSort"
-      @view-details="openDetails"
-      @edit-request="handleEdit"
-      @delete-request="handleDelete"
-    />
+            <transition
+              enter-active-class="transition duration-100 ease-out"
+              enter-from-class="transform scale-95 opacity-0"
+              enter-to-class="transform scale-100 opacity-100"
+              leave-active-class="transition duration-75 ease-in"
+              leave-from-class="transform scale-100 opacity-100"
+              leave-to-class="transform scale-95 opacity-0"
+            >
+              <div
+                v-if="isDropdownOpen && !isPenalized"
+                class="absolute z-30 w-48 mt-2 origin-top-right right-0 bg-white divide-y divide-gray-100 rounded-md shadow-lg ring-1 ring-black ring-opacity-5 focus:outline-none"
+              >
+                <div class="px-1 py-1">
+                  <button
+                    type="button"
+                    id="new-request-single-btn"
+                    class="group flex w-full items-center rounded-md px-3 py-2 text-xs font-bold text-gray-900 hover:bg-accent hover:text-white transition-colors"
+                    @click="triggerNewRequestUpload('single')"
+                  >
+                    <UploadCloud
+                      class="mr-2 h-4 w-4 text-accent group-hover:text-white"
+                      aria-hidden="true"
+                    />
+                    Single Receipt
+                  </button>
+                  <button
+                    type="button"
+                    id="new-request-multi-btn"
+                    class="group flex w-full items-center rounded-md px-3 py-2 text-xs font-bold text-gray-900 hover:bg-accent hover:text-white transition-colors"
+                    @click="triggerNewRequestUpload('multi')"
+                  >
+                    <Layers
+                      class="mr-2 h-4 w-4 text-accent group-hover:text-white"
+                      aria-hidden="true"
+                    />
+                    Multi Receipt
+                  </button>
+                </div>
+              </div>
+            </transition>
+          </div>
+        </template>
+      </BaseUtilityToolbar>
+
+      <!-- ── Main Table ── -->
+      <ReimbursementsTable
+        :is-loading="store.isLoading"
+        :rows="paginatedTableRows"
+        :total-rows="sortedTableRows.length"
+        :columns="reimbursementColumns"
+        :sort-key="sortKey"
+        :sort-direction="sortDirection"
+        :is-admin="auth.isAdmin"
+        :current-user-id="auth.user?.id ?? null"
+        v-model:current-page="currentPage"
+        :page-size="pageSize"
+        @toggle-sort="toggleSort"
+        @view-details="openDetails"
+        @edit-request="handleEdit"
+        @delete-request="handleDelete"
+        @revert-request="(row) => openRevertModal(row.id)"
+      />
     </template>
 
     <!-- ── Record Detail Panel (Modal) ── -->
@@ -492,6 +572,7 @@ onBeforeUnmount(() => {
       @reject="(id, action) => openRejectModal(id, action || 'revise')"
       @approve="openApproveModal"
       @grant="openGrantModal"
+      @revert="openRevertModal"
       @edit="handleEdit"
       @open-payout="openPayoutModal"
     />
@@ -525,20 +606,40 @@ onBeforeUnmount(() => {
       @confirm-decision="confirmReceiptDecision"
     />
 
-    <!-- Approve / Revise / Reject Confirmation Modal -->
+    <!-- Approve / Revise / Reject / Revert Confirmation Modal -->
     <DecisionConfirmationModal
-      :is-open="!!approvingId || !!rejectingId"
-      :mode="approvingId ? 'approve' : (revisionAction || 'revise')"
+      :is-open="!!approvingId || !!rejectingId || !!revertingId"
+      :mode="
+        approvingId
+          ? 'approve'
+          : revertingId
+            ? 'revert'
+            : revisionAction || 'revise'
+      "
       :is-submitting="isReviewSubmitting"
       :fast-track-eligible="Boolean(approvingRecord?.fast_track_eligible)"
-      :requires-secondary-audit="Boolean(approvingRecord?.vendor_audit_required)"
+      :requires-secondary-audit="
+        Boolean(approvingRecord?.vendor_audit_required)
+      "
       :unverified-vendors="approvingRecord?.unverified_vendors || []"
       v-model:password="confirmPassword"
       v-model:comment="rejectionComment"
       v-model:secondary-audit-confirmed="secondaryAuditConfirmed"
       v-model:secondary-audit-note="secondaryAuditNote"
-      @close="approvingId ? cancelApprove() : cancelReject()"
-      @confirm="approvingId ? confirmApprove() : confirmReject()"
+      @close="
+        approvingId
+          ? cancelApprove()
+          : revertingId
+            ? cancelRevert()
+            : cancelReject()
+      "
+      @confirm="
+        approvingId
+          ? confirmApprove()
+          : revertingId
+            ? confirmRevert()
+            : confirmReject()
+      "
     />
 
     <!-- Grant Reimbursement Payout Modal (G2-043 to G2-046) -->

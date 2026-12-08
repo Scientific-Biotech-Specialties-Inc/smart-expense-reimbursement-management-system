@@ -316,6 +316,7 @@ class PrsIntegrationTest extends TestCase
         $recreateRes = $this->postJson('/api/internal/prs/cash-advances', $caPayload, $this->prsHeaders());
         $recreateRes->assertStatus(201);
         $activeAdvance = CashAdvance::findOrFail((int) $recreateRes->json('cash_advance_id'));
+        $activeAdvance->update(['status' => 'approved']);
 
         $token = $this->generateMockToken([
             'email'      => $admin->email,

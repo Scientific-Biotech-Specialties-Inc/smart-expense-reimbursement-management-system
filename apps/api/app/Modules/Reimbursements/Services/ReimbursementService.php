@@ -12,10 +12,14 @@ use App\Modules\Reimbursements\Jobs\UpdatePrsReimbursementStatusJob;
 use App\Modules\Reimbursements\Jobs\UpdateTsReimbursementStatusJob;
 use App\Modules\Shared\Services\CurrencyConversionService;
 use App\Modules\Shared\Services\PasswordVerificationService;
+use App\Modules\Shared\Services\PenaltyPaymentService;
+use App\Modules\Shared\Services\PenaltySyncService;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class ReimbursementService
 {
@@ -65,6 +69,7 @@ class ReimbursementService
                 'tin' => $receiptData['tin'] ?? $receipt->tin,
                 'invoice_number' => $receiptData['invoice_number'] ?? $receipt->invoice_number,
                 'location' => $receiptData['location'] ?? $receipt->location,
+                'notes' => array_key_exists('notes', $receiptData) ? $receiptData['notes'] : $receipt->notes,
             ], $receipt);
 
             $receipt->update($updatePayload);
@@ -81,7 +86,7 @@ class ReimbursementService
      */
     public function listReimbursements(User $user, bool $canManage)
     {
-        $query = Reimbursement::with(['receipts.category', 'user', 'expenseCategory', 'payout'])
+        $query = Reimbursement::with(['receipts.category', 'user', 'expenseCategory', 'payout', 'penaltyPayments.cashAdvance'])
             ->orderByDesc('created_at')
             ->orderByDesc('id');
 
@@ -95,8 +100,81 @@ class ReimbursementService
                 return ($isPending && $reimbursement->fast_track_eligible) ? 1 : 0;
             })
             ->values();
+
+        $pendingUserIds = $reimbursements
+            ->filter(fn (Reimbursement $r) => $r->status !== 'granted')
+            ->pluck('user_id')
+            ->unique()
+            ->values()
+            ->all();
+
+        $unpaidByUser = app(PenaltyPaymentService::class)->getUnpaidPenaltyTotalsByUser($pendingUserIds);
+
+        foreach ($reimbursements as $reimbursement) {
+            $this->attachPenaltyDetails($reimbursement, false, $unpaidByUser);
+        }
+
         AuditLogService::enrichReimbursements($reimbursements, $canManage);
         return $reimbursements;
+    }
+
+    /**
+     * Attach penalty deduction preview (pre-grant) or locked settlements (post-grant) to a reimbursement.
+     *
+     * @param array<int, float>|null $unpaidByUser
+     */
+    private function attachPenaltyDetails(
+        Reimbursement $reimbursement,
+        bool $includeAllocations = true,
+        ?array $unpaidByUser = null
+    ): void {
+        $gross = round((float) $reimbursement->amount, 2);
+
+        if ($reimbursement->status === 'granted') {
+            $deducted = round((float) ($reimbursement->penalty_deduction_amount ?? 0), 2);
+            $netPayout = $reimbursement->net_payout_amount !== null
+                ? round((float) $reimbursement->net_payout_amount, 2)
+                : round(max(0.0, $gross - $deducted), 2);
+
+            $reimbursement->setAttribute('penalty_deduction_amount', $deducted);
+            $reimbursement->setAttribute('net_payout_amount', $netPayout);
+
+            $payments = $reimbursement->relationLoaded('penaltyPayments')
+                ? $reimbursement->penaltyPayments
+                : $reimbursement->penaltyPayments()->with('cashAdvance')->get();
+
+            $reimbursement->setAttribute('penalty_settlements', $payments->map(fn ($p) => [
+                'id' => (int) $p->id,
+                'cash_advance_id' => (int) $p->cash_advance_id,
+                'reference_no' => $p->cashAdvance?->reference_no ?? ('CA-' . $p->cash_advance_id),
+                'purpose' => (string) ($p->cashAdvance?->purpose ?? ''),
+                'amount' => round((float) $p->amount, 2),
+                'payment_method' => (string) $p->payment_method,
+                'created_at' => $p->created_at?->toIso8601String(),
+            ])->values()->all());
+            $reimbursement->setAttribute('penalty_deduction_preview', null);
+            return;
+        }
+
+        if ($includeAllocations) {
+            $preview = app(PenaltyPaymentService::class)->previewDeduction((int) $reimbursement->user_id, $gross);
+        } else {
+            $unpaid = round((float) ($unpaidByUser[(int) $reimbursement->user_id] ?? 0.0), 2);
+            $estimatedDeduction = round(min($gross, $unpaid), 2);
+            $estimatedNet = round(max(0.0, $gross - $estimatedDeduction), 2);
+            $preview = [
+                'gross_amount' => $gross,
+                'unpaid_penalty_total' => $unpaid,
+                'estimated_deduction' => $estimatedDeduction,
+                'estimated_net_payout' => $estimatedNet,
+                'remaining_penalty_after' => round(max(0.0, $unpaid - $estimatedDeduction), 2),
+                'is_full_offset' => $estimatedDeduction > 0.0 && $estimatedNet <= 0.0,
+                'allocations' => [],
+            ];
+        }
+
+        $reimbursement->setAttribute('penalty_deduction_preview', $preview);
+        $reimbursement->setAttribute('penalty_settlements', []);
     }
 
     /**
@@ -230,12 +308,20 @@ class ReimbursementService
      */
     public function showReimbursement(User $user, int $id, bool $canManage)
     {
-        $reimbursement = Reimbursement::with(['receipts.items', 'receipts.category', 'user', 'expenseCategory', 'payout'])->findOrFail($id);
+        $reimbursement = Reimbursement::with([
+            'receipts.items',
+            'receipts.category',
+            'user',
+            'expenseCategory',
+            'payout',
+            'penaltyPayments.cashAdvance',
+        ])->findOrFail($id);
 
         if (!$canManage && $reimbursement->user_id !== $user->id) {
             throw new \Illuminate\Auth\Access\AuthorizationException('Forbidden.');
         }
 
+        $this->attachPenaltyDetails($reimbursement, true);
         AuditLogService::enrichReimbursement($reimbursement, $canManage);
         return $reimbursement;
     }
@@ -416,6 +502,11 @@ class ReimbursementService
      */
     public function grantReimbursement(User $user, int $id, ?string $password, string $ipAddress, Request $requestContext, array $payoutData = [])
     {
+        $ownerId = Reimbursement::where('id', $id)->value('user_id');
+        if ($ownerId) {
+            app(PenaltySyncService::class)->syncPendingOverdueAdvances((int) $ownerId);
+        }
+
         return DB::transaction(function () use ($user, $id, $password, $ipAddress, $requestContext, $payoutData) {
             // Verify password against external auth service if provided
             if ((!empty($password) || $requestContext->has(['encryptedKey', 'iv', 'ciphertext'])) && !PasswordVerificationService::verify($requestContext, (string) ($password ?? ''))) {
@@ -424,11 +515,11 @@ class ReimbursementService
                 ]);
             }
 
-            $reimbursement = Reimbursement::with('payout')->findOrFail($id);
+            $reimbursement = Reimbursement::with('payout')->where('id', $id)->lockForUpdate()->firstOrFail();
 
             // Status guard: only approved reimbursements can be granted and only once
             if ($reimbursement->status !== 'approved' || $reimbursement->payout()->exists()) {
-                throw new \Illuminate\Auth\Access\AuthorizationException('Only approved reimbursements can be granted, and cannot be granted again.');
+                throw new AuthorizationException('Only approved reimbursements can be granted, and cannot be granted again.');
             }
 
             // Self-grant check
@@ -437,7 +528,17 @@ class ReimbursementService
             }
 
             $beforeState = $reimbursement->toArray();
-            $reimbursement->update(['status' => 'granted']);
+
+            $settlement = app(PenaltyPaymentService::class)->settleViaReimbursement($reimbursement, $user, $ipAddress);
+            $grossAmount = $settlement['gross_amount'];
+            $penaltyDeduction = $settlement['penalty_deduction_amount'];
+            $netPayoutAmount = $settlement['net_payout_amount'];
+
+            $reimbursement->update([
+                'status' => 'granted',
+                'penalty_deduction_amount' => $penaltyDeduction,
+                'net_payout_amount' => $netPayoutAmount,
+            ]);
             $this->updateReceiptStatuses($reimbursement->receipts()->pluck('receipts.id')->all(), 'granted');
 
             // Create linked Payout record
@@ -445,8 +546,11 @@ class ReimbursementService
             $approvedAt = $reimbursement->approved_at ?? now();
             $approvedBy = $reimbursement->approved_by ?? ($payoutData['approved_by'] ?? 'Approver');
             $grantedBy = $payoutData['granted_by'] ?? $user->name;
-            $payoutMethod = $payoutData['payout_method'] ?? 'Cash';
-            $payoutMethodOther = $payoutData['payout_method_other'] ?? null;
+            $isFullPenaltyOffset = $penaltyDeduction > 0.0 && $netPayoutAmount <= 0.0;
+            $payoutMethod = $isFullPenaltyOffset
+                ? PenaltyPaymentService::PENALTY_OFFSET_PAYOUT_METHOD
+                : ($payoutData['payout_method'] ?? 'Cash');
+            $payoutMethodOther = $isFullPenaltyOffset ? null : ($payoutData['payout_method_other'] ?? null);
             $granterSignature = $payoutData['granter_signature'] ?? null;
 
             \App\Modules\Reimbursements\Models\Payout::create([
@@ -458,11 +562,21 @@ class ReimbursementService
                 'granted_by' => $grantedBy,
                 'payout_method' => $payoutMethod,
                 'payout_method_other' => $payoutMethodOther,
-                'amount' => $reimbursement->amount,
+                'amount' => $netPayoutAmount,
+                'gross_amount' => $grossAmount,
+                'penalty_deduction_amount' => $penaltyDeduction,
                 'granter_signature' => $granterSignature,
             ]);
 
-            $afterState = $reimbursement->toArray();
+            $afterState = $reimbursement->fresh()->toArray();
+            if ($penaltyDeduction > 0.0) {
+                $afterState['comment'] = sprintf(
+                    'Granted with PHP %s deducted toward overdue liquidation penalties (Net payout: PHP %s via %s).',
+                    number_format($penaltyDeduction, 2),
+                    number_format($netPayoutAmount, 2),
+                    $payoutMethod
+                );
+            }
 
             // Immutable Audit Log
             AuditLogService::log(
@@ -479,17 +593,169 @@ class ReimbursementService
             $this->dispatchPrsStatusUpdateIfApplicable($reimbursement);
             $this->dispatchTsStatusUpdateIfApplicable($reimbursement);
 
-            $formattedAmount = NotificationService::formatPeso($reimbursement->amount);
+            $formattedGross = NotificationService::formatPeso($grossAmount);
+            if ($penaltyDeduction > 0.0) {
+                $formattedDeduction = NotificationService::formatPeso($penaltyDeduction);
+                $formattedNet = NotificationService::formatPeso($netPayoutAmount);
+                $notificationMessage = "Your reimbursement of {$formattedGross} has been granted with {$formattedDeduction} deducted toward overdue liquidation penalties (Net payout: {$formattedNet}, {$payoutMethod}). Please sign to acknowledge receipt.";
+            } else {
+                $notificationMessage = "Your reimbursement of {$formattedGross} has been granted ({$payoutMethod}). Please sign to acknowledge receipt.";
+            }
+
             NotificationService::notifyUser(
                 userId: $reimbursement->user_id,
                 type: 'reimbursement_granted',
                 module: 'Reimbursement',
                 title: 'Reimbursement Granted',
-                message: "Your reimbursement of {$formattedAmount} has been granted ({$payoutMethod}). Please sign to acknowledge receipt.",
+                message: $notificationMessage,
                 recordLink: "/reimbursements?view={$reimbursement->id}",
                 recordType: 'reimbursement',
                 recordId: $reimbursement->id
             );
+
+            $reimbursement->load(['receipts.category', 'user', 'expenseCategory', 'payout', 'penaltyPayments.cashAdvance']);
+            $this->attachPenaltyDetails($reimbursement, true);
+            AuditLogService::enrichReimbursement($reimbursement, true);
+            return $reimbursement;
+        });
+    }
+
+    /**
+     * Revert an approved, revise, or rejected reimbursement back to pending status.
+     */
+    public function revertReimbursement(User $user, int $id, string $reason, ?string $password, string $ipAddress, Request $requestContext)
+    {
+        return DB::transaction(function () use ($user, $id, $reason, $password, $ipAddress, $requestContext) {
+            $reimbursement = Reimbursement::with(['receipts', 'payout'])
+                ->where('id', $id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (!$user->can('serms.reimbursements.manage')) {
+                throw new AuthorizationException('Forbidden.');
+            }
+
+            if ((int) $reimbursement->user_id === (int) $user->id) {
+                throw new AuthorizationException('Conflict. Self-revert is strictly prohibited.');
+            }
+
+            $fromStatus = strtolower((string) $reimbursement->status);
+            if ($reimbursement->payout !== null || !in_array($fromStatus, ['approved', 'revise', 'rejected'], true)) {
+                throw new ConflictHttpException('Only approved, revise, or rejected reimbursements (without a granted payout) can be reverted to pending.');
+            }
+
+            if ($fromStatus === 'rejected' && !empty($reimbursement->ticket_id)) {
+                $hasActiveReplacement = Reimbursement::where('ticket_id', $reimbursement->ticket_id)
+                    ->where('id', '!=', $reimbursement->id)
+                    ->where('status', '!=', 'rejected')
+                    ->lockForUpdate()
+                    ->exists();
+
+                if ($hasActiveReplacement) {
+                    $ticketLabel = $reimbursement->ticket_number ?: ('#' . $reimbursement->ticket_id);
+                    throw new ConflictHttpException("Cannot revert: a newer active reimbursement already exists for Ticket {$ticketLabel}.");
+                }
+            }
+
+            if (!PasswordVerificationService::verify($requestContext, (string) ($password ?? ''))) {
+                throw ValidationException::withMessages([
+                    'password' => ['Invalid password. Please try again.'],
+                ]);
+            }
+
+            $beforeState = $reimbursement->toArray();
+            $currentCount = (int) ($reimbursement->revision_count ?? 0);
+            $newCount = in_array($fromStatus, ['revise', 'rejected'], true)
+                ? max(0, $currentCount - 1)
+                : $currentCount;
+
+            $reimbursement->update([
+                'status' => 'pending',
+                'revision_count' => $newCount,
+                'approved_by' => null,
+                'approved_at' => null,
+                'secondary_audit_confirmed_at' => null,
+                'secondary_audit_by' => null,
+                'secondary_audit_note' => null,
+                'rejection_comment' => null,
+            ]);
+
+            $receiptIds = $reimbursement->receipts()->pluck('receipts.id')->all();
+            if ($reimbursement->receipt_id && !in_array((int) $reimbursement->receipt_id, array_map('intval', $receiptIds), true)) {
+                $receiptIds[] = (int) $reimbursement->receipt_id;
+            }
+            $this->updateReceiptStatuses($receiptIds, 'pending', false);
+
+            $afterState = array_merge($reimbursement->fresh()->toArray(), ['comment' => $reason]);
+
+            AuditLogService::log(
+                actorId: $user->id,
+                actorRole: $user->role ?? 'admin',
+                actionType: 'CLAIM_REVERTED',
+                entityType: 'reimbursement',
+                entityId: $reimbursement->id,
+                beforeState: $beforeState,
+                afterState: $afterState,
+                ipAddress: $ipAddress
+            );
+
+            $formattedAmount = NotificationService::formatPeso($reimbursement->amount);
+            NotificationService::notifyUser(
+                userId: $reimbursement->user_id,
+                type: 'reimbursement_reverted',
+                module: 'Reimbursement',
+                title: 'Reimbursement Reverted to Pending',
+                message: "Your reimbursement of {$formattedAmount} was reverted to Pending by {$user->name}. Reason: \"{$reason}\"",
+                recordLink: "/reimbursements?view={$reimbursement->id}",
+                recordType: 'reimbursement',
+                recordId: $reimbursement->id
+            );
+
+            $reimbursementId = (int) $reimbursement->id;
+            $prsSourceSystem = $reimbursement->source_system;
+            $prsActivityId = $reimbursement->prs_activity_id;
+            $prsSubmissionId = $reimbursement->source_submission_id;
+            $ticketId = $reimbursement->ticket_id;
+            $ticketNumber = $reimbursement->ticket_number;
+            $statusAfter = (string) $reimbursement->status;
+
+            DB::afterCommit(function () use (
+                $reimbursementId,
+                $prsSourceSystem,
+                $prsActivityId,
+                $prsSubmissionId,
+                $ticketId,
+                $ticketNumber,
+                $statusAfter
+            ) {
+                if ($prsSourceSystem === 'prs' || !empty($prsActivityId)) {
+                    $activityId = $prsActivityId
+                        ? (int) $prsActivityId
+                        : (is_numeric($prsSubmissionId) ? (int) $prsSubmissionId : null);
+
+                    UpdatePrsReimbursementStatusJob::dispatch(
+                        $prsSubmissionId ?? ($activityId !== null ? (string) $activityId : null),
+                        $reimbursementId,
+                        $activityId,
+                        $statusAfter,
+                        null
+                    );
+                }
+
+                if ($prsSourceSystem === 'ts' || !empty($ticketId)) {
+                    $resolvedTicketId = $ticketId
+                        ? (int) $ticketId
+                        : (is_numeric($prsSubmissionId) ? (int) $prsSubmissionId : null);
+
+                    UpdateTsReimbursementStatusJob::dispatch(
+                        $reimbursementId,
+                        $resolvedTicketId,
+                        $ticketNumber,
+                        $statusAfter,
+                        null
+                    );
+                }
+            });
 
             AuditLogService::enrichReimbursement($reimbursement, true);
             return $reimbursement->load(['receipts.category', 'user', 'expenseCategory', 'payout']);
@@ -533,6 +799,14 @@ class ReimbursementService
                 beforeState: $beforeState,
                 afterState: $afterState,
                 ipAddress: $ipAddress
+            );
+
+            app(PenaltyStrikeService::class)->autoResolveStrikeForSource(
+                userId: (int) $reimbursement->user_id,
+                sourceModule: 'reimbursement',
+                sourceId: (int) $reimbursement->id,
+                actorId: (int) $user->id,
+                sourceReference: $reimbursement->reference_no
             );
 
             $formattedAmount = NotificationService::formatPeso($reimbursement->amount);
@@ -580,19 +854,13 @@ class ReimbursementService
             throw new \Illuminate\Auth\Access\AuthorizationException('Granted reimbursement records are locked and cannot be modified.');
         }
 
-        // Admin mode — existing behaviour
+        // Admin mode — notes only; direct status changes require password-verified action endpoints
         if ($canManage && ($user->id !== $reimbursement->user_id)) {
-            if (!empty($data['status']) && $data['status'] === 'granted') {
-                throw new \Illuminate\Auth\Access\AuthorizationException('Use POST /{id}/grant with password verification.');
+            if (!empty($data['status'])) {
+                throw new AuthorizationException('Direct status updates require dedicated action endpoints with password verification.');
             }
             $beforeAdmin = $reimbursement->toArray();
             $reimbursement->update($data);
-            if (!empty($data['status']) && in_array($data['status'], ['pending', 'approved', 'revise', 'rejected'])) {
-                $this->updateReceiptStatuses(
-                    $reimbursement->receipts()->pluck('receipts.id')->all(),
-                    $data['status'],
-                );
-            }
 
             AuditLogService::log(
                 actorId: $user->id,
@@ -611,19 +879,6 @@ class ReimbursementService
                     module: 'Reimbursement',
                     title: 'Admin Note on Reimbursement',
                     message: "Admin note added to Reimbursement #{$reimbursement->id}: \"{$data['admin_notes']}\"",
-                    recordLink: "/reimbursements?view={$reimbursement->id}",
-                    recordType: 'reimbursement',
-                    recordId: $reimbursement->id
-                );
-            }
-
-            if (!empty($data['status']) && $data['status'] === 'cancelled') {
-                NotificationService::notifyUser(
-                    userId: $reimbursement->user_id,
-                    type: 'reimbursement_cancelled',
-                    module: 'Reimbursement',
-                    title: 'Reimbursement Cancelled',
-                    message: "Your Reimbursement #{$reimbursement->id} was cancelled.",
                     recordLink: "/reimbursements?view={$reimbursement->id}",
                     recordType: 'reimbursement',
                     recordId: $reimbursement->id

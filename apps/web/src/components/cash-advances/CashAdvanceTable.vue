@@ -7,6 +7,7 @@ import {
   Eye,
   Pencil,
   Trash2,
+  RotateCcw,
 } from "lucide-vue-next";
 import { formatPeso, formatDate } from "@/utils/formatters";
 import { Badge } from "@/components/ui/badge";
@@ -14,7 +15,10 @@ import StatusBadge from "@/components/base/StatusBadge.vue";
 import BasePagination from "@/components/base/BasePagination.vue";
 import CashAdvanceTableSkeleton from "./CashAdvanceTableSkeleton.vue";
 import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
-import { getRequiredActionLabel } from "@/utils/requestActionIndicator";
+import {
+  getRequiredActionLabel,
+  canAdminRevertRequest,
+} from "@/utils/requestActionIndicator";
 
 const props = defineProps({
   rows: {
@@ -35,7 +39,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["view", "edit", "delete"]);
+const emit = defineEmits(["view", "edit", "delete", "revert"]);
 
 function getActions(row) {
   const status = String(row.status || "").toLowerCase();
@@ -52,6 +56,15 @@ function getActions(row) {
       icon: Eye,
       visible: true,
       handler: () => emit("view", row),
+    },
+    {
+      label: "Revert to Pending",
+      icon: RotateCcw,
+      visible: canAdminRevertRequest(row, "cash_advance", {
+        isAdmin: props.isAdmin,
+        currentUserId: props.currentUserId,
+      }),
+      handler: () => emit("revert", row),
     },
     {
       label: "Delete",
@@ -106,7 +119,7 @@ function getDisbursementBadge(row) {
     const disbursedFormatted = disbursedRaw ? formatDate(disbursedRaw) : null;
     return {
       label: "Disbursed",
-      badgeClass: "bg-slate-100 text-slate-700 border border-slate-300",
+      badgeClass: "bg-emerald-50 text-emerald-700 border border-emerald-300",
       title:
         disbursedFormatted && disbursedFormatted !== "—"
           ? `Disbursed on ${disbursedFormatted}`
@@ -159,13 +172,13 @@ const pageSize = 10;
 const currentPage = ref(1);
 
 const columns = computed(() => [
-  { key: "purpose", label: "Purpose" },
-  ...(props.isAdmin ? [{ key: "user", label: "User" }] : []),
-  { key: "amount", label: "Amount", align: "right" },
-  { key: "requested", label: "Date Requested" },
-  { key: "disbursement", label: "Disbursement", align: "center" },
-  { key: "dueDate", label: "Due Date" },
+  { key: "purpose", label: "Description" },
+  ...(props.isAdmin ? [{ key: "user", label: "Submitted By" }] : []),
   { key: "status", label: "Status", align: "center" },
+  { key: "disbursement", label: "Disbursement", align: "center" },
+  { key: "requested", label: "Date Requested" },
+  { key: "dueDate", label: "Due Date" },
+  { key: "amount", label: "Amount", align: "right" },
   { key: "actions", sortKey: "id", label: "Actions", align: "center" },
 ]);
 
@@ -297,7 +310,7 @@ function isSorted(column) {
             <th
               v-for="column in columns"
               :key="column.key"
-              class="px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em]"
+              class="px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] leading-tight"
               :class="[
                 column.align === 'right'
                   ? 'text-right'
@@ -311,21 +324,27 @@ function isSorted(column) {
                 class="inline-flex items-center gap-1.5 transition-colors hover:text-accent"
                 :class="
                   column.align === 'right'
-                    ? 'justify-end'
+                    ? 'justify-end text-right'
                     : column.align === 'center'
-                      ? 'justify-center'
-                      : 'justify-start'
+                      ? 'justify-center text-center'
+                      : 'justify-start text-left'
                 "
                 type="button"
                 @click="toggleSort(column)"
               >
-                <span>{{ column.label }}</span>
+                <span class="leading-tight">{{ column.label }}</span>
                 <ChevronUp
                   v-if="isSorted(column) && sortDirection === 'asc'"
-                  class="h-3.5 w-3.5"
+                  class="h-3.5 w-3.5 shrink-0"
                 />
-                <ChevronDown v-else-if="isSorted(column)" class="h-3.5 w-3.5" />
-                <ChevronsUpDown v-else class="h-3.5 w-3.5 text-slate-300" />
+                <ChevronDown
+                  v-else-if="isSorted(column)"
+                  class="h-3.5 w-3.5 shrink-0"
+                />
+                <ChevronsUpDown
+                  v-else
+                  class="h-3.5 w-3.5 shrink-0 text-slate-300"
+                />
               </button>
             </th>
           </tr>
@@ -368,11 +387,8 @@ function isSorted(column) {
                   }}</span>
                 </div>
               </td>
-              <td class="px-5 py-5 text-right text-sm font-bold text-primary">
-                {{ formatPeso(row.amount) }}
-              </td>
-              <td class="px-5 py-5 text-sm text-slate-500">
-                {{ formatDate(row.date || row.requested) }}
+              <td class="px-5 py-5 text-center">
+                <StatusBadge :status="row.status" />
               </td>
               <td class="px-5 py-5 text-center">
                 <Badge
@@ -389,10 +405,13 @@ function isSorted(column) {
                 <span v-else class="text-sm text-slate-400">—</span>
               </td>
               <td class="px-5 py-5 text-sm text-slate-500">
+                {{ formatDate(row.date || row.requested) }}
+              </td>
+              <td class="px-5 py-5 text-sm text-slate-500">
                 {{ formatDate(row.dueDate) }}
               </td>
-              <td class="px-5 py-5 text-center">
-                <StatusBadge :status="row.status" />
+              <td class="px-5 py-5 text-right text-sm font-bold tabular-nums text-primary">
+                {{ formatPeso(row.amount) }}
               </td>
               <td class="px-5 py-5 text-center">
                 <ActionDropdownMenu

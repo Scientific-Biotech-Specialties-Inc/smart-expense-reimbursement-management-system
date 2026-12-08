@@ -86,6 +86,11 @@ class CashAdvance extends Model
         return $this->hasMany(\App\Modules\Liquidations\Models\PenaltyRecord::class);
     }
 
+    public function penaltyPayments()
+    {
+        return $this->hasMany(\App\Modules\Penalties\Models\PenaltyPayment::class);
+    }
+
     public function liquidations()
     {
         return $this->hasMany(\App\Modules\Liquidations\Models\Liquidation::class);

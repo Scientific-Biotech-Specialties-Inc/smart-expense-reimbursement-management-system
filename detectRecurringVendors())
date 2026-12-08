@@ -1,0 +1,1 @@
+C:\Projects\smart-expense-management-system>  "C:\Program Files\Microsoft SDKs\Azure\CLI2\wbin\\..\python.exe" -IBm azure.cli containerapp exec --name serms-api --resource-group rg-capstone --command "php artisan tinker --execute="echo json_encode(app(\App\Modules\Shared\Services\CmsRecurringExpenseService::class)-;""

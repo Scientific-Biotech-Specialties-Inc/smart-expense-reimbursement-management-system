@@ -126,7 +126,7 @@ describe("Fast-Track & Secondary Accounting Audit Gate", () => {
     expect(wrapper.text()).toContain("Secondary Accounting Audit Required");
     expect(wrapper.text()).toContain("New Corner Hardware (TIN: 999-888-777-000)");
 
-    const proceedBtn = wrapper.findAll("button").find((b) => b.text().includes("Proceed"));
+    const proceedBtn = wrapper.findAll("button").find((b) => b.text().trim() === "Approve");
     expect(proceedBtn.attributes("disabled")).toBeDefined();
 
     await wrapper.find('input[type="checkbox"]').setValue(true);

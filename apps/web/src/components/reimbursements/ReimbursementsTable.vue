@@ -11,9 +11,13 @@ import {
   Eye,
   Pencil,
   Trash2,
+  RotateCcw,
 } from "lucide-vue-next";
 import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
-import { getRequiredActionLabel } from "@/utils/requestActionIndicator";
+import {
+  getRequiredActionLabel,
+  canAdminRevertRequest,
+} from "@/utils/requestActionIndicator";
 
 const props = defineProps({
   isLoading: { type: Boolean, default: false },
@@ -34,6 +38,7 @@ const emit = defineEmits([
   "view-details",
   "edit-request",
   "delete-request",
+  "revert-request",
 ]);
 
 const columnCount = computed(() => props.columns.length);
@@ -61,6 +66,15 @@ function getActions(row) {
       icon: Eye,
       visible: true,
       handler: () => emit("view-details", row),
+    },
+    {
+      label: "Revert to Pending",
+      icon: RotateCcw,
+      visible: canAdminRevertRequest(row, "reimbursement", {
+        isAdmin: props.isAdmin,
+        currentUserId: props.currentUserId,
+      }),
+      handler: () => emit("revert-request", row),
     },
     {
       label: "Delete",
@@ -116,7 +130,7 @@ const tableMinWidth = computed(() =>
             <th
               v-for="column in columns"
               :key="column.key"
-              class="py-4 text-[11px] font-bold uppercase tracking-[0.08em]"
+              class="py-4 text-[11px] font-bold uppercase tracking-[0.08em] leading-tight"
               :class="[
                 column.paddingClass || 'px-5',
                 column.widthClass,
@@ -140,13 +154,19 @@ const tableMinWidth = computed(() =>
                 type="button"
                 @click="handleToggleSort(column)"
               >
-                <span>{{ column.label }}</span>
+                <span class="leading-tight">{{ column.label }}</span>
                 <ChevronUp
                   v-if="isSorted(column) && sortDirection === 'asc'"
-                  class="h-3.5 w-3.5"
+                  class="h-3.5 w-3.5 shrink-0"
                 />
-                <ChevronDown v-else-if="isSorted(column)" class="h-3.5 w-3.5" />
-                <ChevronsUpDown v-else class="h-3.5 w-3.5 text-slate-300" />
+                <ChevronDown
+                  v-else-if="isSorted(column)"
+                  class="h-3.5 w-3.5 shrink-0"
+                />
+                <ChevronsUpDown
+                  v-else
+                  class="h-3.5 w-3.5 shrink-0 text-slate-300"
+                />
               </button>
             </th>
           </tr>
@@ -158,9 +178,14 @@ const tableMinWidth = computed(() =>
               :key="`reimbursement-skeleton-${i}`"
               class="whitespace-nowrap"
             >
-              <td v-for="col in columnCount" :key="col" class="px-5 py-5">
+              <td
+                v-for="column in columns"
+                :key="column.key"
+                :class="column.paddingClass || 'px-5'"
+                class="py-5"
+              >
                 <div
-                  v-if="col === columnCount"
+                  v-if="column.key === 'action'"
                   class="mx-auto flex h-8 w-16 max-w-full animate-pulse items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 sm:h-9 sm:w-20 sm:gap-2"
                 >
                   <div
@@ -172,14 +197,20 @@ const tableMinWidth = computed(() =>
                   v-else
                   class="h-3.5 max-w-full animate-pulse rounded bg-slate-200"
                   :class="[
-                    col === columnCount - 1
+                    column.key === 'displayStatus'
                       ? 'mx-auto h-5 w-16 rounded-full sm:w-20'
                       : '',
-                    col === 1 ? 'w-12 sm:w-14' : '',
-                    col === 2 ? 'w-28 sm:w-40' : '',
-                    col === 5 ? 'mx-auto w-8 sm:w-10' : '',
-                    col === 7 ? 'ml-auto w-20 sm:w-24' : '',
-                    ![1, 2, 5, 7, columnCount - 1, columnCount].includes(col)
+                    column.key === 'category'
+                      ? 'h-5 w-20 rounded-full sm:w-24'
+                      : '',
+                    column.key === 'reportDescription' ? 'w-28 sm:w-40' : '',
+                    column.key === 'amount' ? 'ml-auto w-20 sm:w-24' : '',
+                    ![
+                      'displayStatus',
+                      'category',
+                      'reportDescription',
+                      'amount',
+                    ].includes(column.key)
                       ? 'w-20 sm:w-24'
                       : '',
                   ]"
@@ -216,21 +247,6 @@ const tableMinWidth = computed(() =>
                   {{ row.user_comment }}
                 </span>
               </td>
-
-              <td class="px-3 py-5">
-                <span
-                  class="inline-flex max-w-full truncate rounded-full bg-slate-100 px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-500"
-                  :title="row.category"
-                >
-                  {{ row.category }}
-                </span>
-              </td>
-              <td class="px-5 py-5 text-sm font-bold text-right text-primary">
-                {{ formatAmount(row.amount, row.currency || 'PHP') }}
-              </td>
-              <td class="px-5 py-5 text-sm truncate text-slate-500">
-                {{ formatDate(row.dateSubmitted) }}
-              </td>
               <td
                 v-if="isAdmin"
                 class="px-5 py-5 text-sm font-semibold truncate text-slate-600"
@@ -239,6 +255,20 @@ const tableMinWidth = computed(() =>
               </td>
               <td class="px-5 py-5 text-center">
                 <StatusBadge :status="row.displayStatus" />
+              </td>
+              <td class="px-5 py-5 text-sm truncate text-slate-500">
+                {{ formatDate(row.dateSubmitted) }}
+              </td>
+              <td class="px-5 py-5 text-sm font-bold text-right tabular-nums text-primary">
+                {{ formatAmount(row.amount, row.currency || 'PHP') }}
+              </td>
+              <td class="px-3 py-5">
+                <span
+                  class="inline-flex max-w-full truncate rounded-full bg-slate-100 px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-500"
+                  :title="row.category"
+                >
+                  {{ row.category }}
+                </span>
               </td>
               <td class="px-5 py-5 text-center">
                 <ActionDropdownMenu

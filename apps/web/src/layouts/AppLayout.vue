@@ -6,6 +6,7 @@ import { useNotificationStore } from "@/stores/notification";
 import { useToast } from "@/composables/useToast";
 import { buildNavLinks } from "@/composables/useNavLinks";
 import NotificationPanel from "@/components/base/NotificationPanel.vue";
+import ConfirmModal from "@/components/base/ConfirmModal.vue";
 import ToastNotification from "@/components/ToastNotification.vue";
 import DuplicateReceiptModal from "@/components/expenses/DuplicateReceiptModal.vue";
 const sbsiLogo = `${import.meta.env.BASE_URL}sbsi-logo.webp`;
@@ -17,7 +18,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-import { Bell, LogOut, PanelLeft, User } from "lucide-vue-next";
+import { Bell, LayoutGrid, LogOut, PanelLeft, User } from "lucide-vue-next";
 
 const auth = useAuthStore();
 const notif = useNotificationStore();
@@ -49,12 +50,11 @@ onUnmounted(() => {
 const sidebarOpen = ref(true);
 const notifOpen = ref(false);
 const mobileOpen = ref(false);
+const showLogoutConfirm = ref(false);
 
 const navLinks = computed(() => buildNavLinks(auth.isAdmin));
 
 const unreadCount = computed(() => notif.unreadCount);
-
-const pageTitle = computed(() => route.meta?.title || "SERMS");
 
 const hideSidebar = computed(() => {
   return (
@@ -78,7 +78,24 @@ function isActive(path) {
   return route.path === path || route.path.startsWith(path + "/");
 }
 
-async function logout() {
+function toggleSidebar() {
+  if (mobileOpen.value) {
+    mobileOpen.value = false;
+  } else {
+    sidebarOpen.value = !sidebarOpen.value;
+  }
+}
+
+function goToHub() {
+  auth.redirectToHub();
+}
+
+function requestLogout() {
+  mobileOpen.value = false;
+  showLogoutConfirm.value = true;
+}
+
+async function confirmLogout() {
   auth.logout();
 }
 </script>
@@ -107,36 +124,56 @@ async function logout() {
       ]"
     >
       <!-- Branding & Subsystem Lockup -->
-      <RouterLink
-        to="/dashboard"
-        data-testid="sidebar-brand-link"
+      <div
         :class="[
-          'flex items-center px-4 py-4 border-b border-white/10 min-h-[70px] cursor-pointer transition-opacity hover:opacity-90 outline-none focus:outline-none',
-          sidebarOpen ? 'justify-start gap-3' : 'justify-center',
+          'flex border-b border-white/10 min-h-[70px]',
+          sidebarOpen
+            ? 'flex-row items-center justify-between gap-2 px-3 py-3'
+            : 'flex-col items-center justify-center gap-2 px-2 py-3',
         ]"
-        title="Dashboard"
-        @click="mobileOpen = false"
       >
-        <img
-          :src="sidebarOpen ? sbsiLogo : sbsiLogoShort"
-          alt="SBSI"
+        <RouterLink
+          to="/dashboard"
+          data-testid="sidebar-brand-link"
           :class="[
-            'object-contain transition-all duration-300 ease-out',
-            sidebarOpen ? 'h-9 w-auto max-w-[140px]' : 'h-8 w-8',
+            'flex items-center min-w-0 cursor-pointer transition-opacity hover:opacity-90 outline-none focus:outline-none',
+            sidebarOpen ? 'justify-start gap-2.5 flex-1' : 'justify-center',
           ]"
-        />
-        <div v-if="sidebarOpen" class="flex flex-col leading-tight">
-          <span class="font-sans font-bold text-xs text-white uppercase tracking-wider">
-            SMART EXPENSE
-          </span>
-          <span class="font-sans font-bold text-xs text-white uppercase tracking-wider">
-            REIMBURSEMENT
-          </span>
-          <span class="font-sans font-normal text-[9px] text-white/70 uppercase tracking-normal mt-0.5">
-            MANAGEMENT SYSTEM
-          </span>
-        </div>
-      </RouterLink>
+          title="Dashboard"
+          @click="mobileOpen = false"
+        >
+          <img
+            :src="sidebarOpen ? sbsiLogo : sbsiLogoShort"
+            alt="SBSI"
+            :class="[
+              'object-contain transition-all duration-300 ease-out flex-shrink-0',
+              sidebarOpen ? 'h-8 w-auto max-w-[100px]' : 'h-8 w-8',
+            ]"
+          />
+          <div v-if="sidebarOpen" class="flex flex-col leading-tight min-w-0">
+            <span class="font-sans font-bold text-xs text-white uppercase tracking-wider truncate">
+              SMART EXPENSE
+            </span>
+            <span class="font-sans font-bold text-xs text-white uppercase tracking-wider truncate">
+              REIMBURSEMENT
+            </span>
+            <span class="font-sans font-normal text-[9px] text-white/70 uppercase tracking-normal mt-0.5 truncate">
+              MANAGEMENT SYSTEM
+            </span>
+          </div>
+        </RouterLink>
+
+        <button
+          type="button"
+          data-testid="sidebar-toggle-btn"
+          class="p-1.5 text-white/70 hover:text-white rounded-lg hover:bg-white/10 transition-colors flex-shrink-0"
+          title="Toggle Sidebar"
+          aria-label="Toggle Sidebar"
+          @click="toggleSidebar"
+        >
+          <PanelLeft class="w-5 h-5" />
+        </button>
+      </div>
 
       <!-- Navigation Links -->
       <nav class="flex-1 px-3 py-4 overflow-y-auto scrollbar-thin space-y-1">
@@ -186,12 +223,13 @@ async function logout() {
       <div class="p-3 border-t border-white/10">
         <button
           type="button"
+          data-testid="sidebar-logout-btn"
           :class="[
             'w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-white hover:bg-white/10 transition-colors duration-150',
             sidebarOpen ? 'justify-start' : 'justify-center px-0',
           ]"
           :title="!sidebarOpen ? 'Logout' : undefined"
-          @click="logout"
+          @click="requestLogout"
         >
           <LogOut class="w-4 h-4 text-white flex-shrink-0" />
           <span
@@ -210,22 +248,19 @@ async function logout() {
       <header
         class="flex items-center justify-between px-4 lg:px-6 py-3 bg-white/90 border-b border-slate-100 shadow-sm backdrop-blur-md z-10 min-h-[70px]"
       >
-        <!-- Left Section: Sidebar Toggle & Page Title -->
+        <!-- Left Section: Mobile Sidebar Toggle -->
         <div class="flex items-center gap-4">
           <button
             v-if="!hideSidebar"
-            class="p-2 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors"
+            type="button"
+            data-testid="mobile-sidebar-toggle-btn"
+            class="lg:hidden p-2 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors"
             title="Toggle Sidebar"
-            @click="sidebarOpen = !sidebarOpen; mobileOpen = !mobileOpen"
+            aria-label="Toggle Sidebar"
+            @click="mobileOpen = !mobileOpen; sidebarOpen = true"
           >
             <PanelLeft class="w-5 h-5" />
           </button>
-
-          <div v-if="!hideSidebar" class="h-6 w-px bg-slate-200 hidden sm:block" />
-
-          <h1 class="font-sans font-bold text-lg text-slate-700 tracking-tight">
-            {{ pageTitle }}
-          </h1>
         </div>
 
         <!-- Right Section: Utilities & User Dropdown -->
@@ -308,11 +343,11 @@ async function logout() {
               <DropdownMenuSeparator />
 
               <DropdownMenuItem
-                class="text-red-600 hover:bg-red-50 focus:bg-red-50 focus:text-red-700"
-                @select="logout"
+                data-testid="menu-back-to-hub"
+                @select="goToHub"
               >
-                <LogOut class="w-4 h-4 text-red-500 mr-2" />
-                <span>Logout</span>
+                <LayoutGrid class="w-4 h-4 text-slate-500 mr-2" />
+                <span>Back to Hub</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -337,6 +372,18 @@ async function logout() {
 
     <!-- Global Duplicate Receipt Modal -->
     <DuplicateReceiptModal />
+
+    <!-- Logout Confirmation Modal -->
+    <ConfirmModal
+      :is-open="showLogoutConfirm"
+      title="Confirm Logout"
+      message="Are you sure you want to logout?"
+      confirm-text="Logout"
+      cancel-text="Cancel"
+      :danger="true"
+      @close="showLogoutConfirm = false"
+      @confirm="confirmLogout"
+    />
   </div>
 </template>
 

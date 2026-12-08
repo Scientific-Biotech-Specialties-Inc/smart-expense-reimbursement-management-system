@@ -73,3 +73,30 @@ describe("useAuthStore logout", () => {
     expect(window.location.href).not.toBe("//logout");
   });
 });
+
+describe("useAuthStore redirectToHub", () => {
+  const originalEnv = import.meta.env.VITE_AUTH_MODULE_URL;
+
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    import.meta.env.VITE_AUTH_MODULE_URL = originalEnv;
+    localStorage.clear();
+  });
+
+  it("redirects to the auth module /home URL without clearing the session", () => {
+    import.meta.env.VITE_AUTH_MODULE_URL = "http://localhost:5173";
+    const auth = useAuthStore();
+    auth.setToken("jwt-test-token");
+    auth.user = { id: 1, name: "Jane Doe" };
+
+    auth.redirectToHub();
+
+    expect(window.location.href).toBe("http://localhost:5173/home");
+    expect(auth.token).toBe("jwt-test-token");
+    expect(auth.user).toEqual({ id: 1, name: "Jane Doe" });
+  });
+});

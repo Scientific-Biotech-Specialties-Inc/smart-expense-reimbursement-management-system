@@ -5,90 +5,61 @@ namespace App\Modules\Penalties\Services;
 use App\Modules\AuditLogs\Services\AuditLogService;
 use App\Modules\CashAdvances\Models\CashAdvance;
 use App\Modules\Liquidations\Models\PenaltyRecord;
+use App\Modules\Penalties\Models\PenaltyPayment;
+use App\Modules\Shared\Services\PenaltyPaymentService;
 use App\Modules\Notifications\Services\NotificationService;
 use App\Modules\Penalties\Exceptions\PenaltyHoldException;
-use App\Modules\Penalties\Models\PenaltyAppeal;
 use App\Modules\Penalties\Models\PenaltyStrike;
 use App\Modules\Reimbursements\Models\Reimbursement;
-use App\Modules\Shared\Services\PenaltySyncService;
 use App\Modules\Users\Models\User;
 use Carbon\Carbon;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\ValidationException;
-use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class PenaltyStrikeService
 {
-    public const STRIKE_LIMIT = 3;
+    public const HOLD_THRESHOLD = 1;
     public const CA_SIGNING_GRACE_DAYS = 3;
     public const RMB_SIGNING_GRACE_DAYS = 3;
-
-    /**
-     * Compute the user's current active strike cycle number (1-indexed).
-     */
-    public function getCurrentCycle(int $userId): int
-    {
-        $maxApprovedAppealCycle = (int) (PenaltyAppeal::where('user_id', $userId)
-            ->where('status', 'approved')
-            ->max('cycle_number') ?? 0);
-
-        $maxResetStrikeCycle = (int) (PenaltyStrike::where('user_id', $userId)
-            ->where('status', 'reset')
-            ->max('cycle_number') ?? 0);
-
-        $maxActiveOrWaivedCycle = (int) (PenaltyStrike::where('user_id', $userId)
-            ->whereIn('status', ['active', 'waived'])
-            ->max('cycle_number') ?? 1);
-
-        return self::computeCycleFromMax($maxActiveOrWaivedCycle, $maxApprovedAppealCycle, $maxResetStrikeCycle);
-    }
-
-    /**
-     * Derive cycle number from pre-aggregated max cycle values.
-     */
-    private static function computeCycleFromMax(
-        int $maxActiveOrWaivedCycle,
-        int $maxApprovedAppealCycle,
-        int $maxResetStrikeCycle
-    ): int {
-        return max(1, $maxActiveOrWaivedCycle, $maxApprovedAppealCycle + 1, $maxResetStrikeCycle + 1);
-    }
 
     /**
      * Derive standing label from an active strike count.
      */
     public static function resolveStanding(int $activeStrikesCount): string
     {
-        if ($activeStrikesCount >= self::STRIKE_LIMIT) {
-            return 'penalized';
-        }
-
-        if ($activeStrikesCount >= 1) {
-            return 'warning';
-        }
-
-        return 'clear';
+        return $activeStrikesCount >= self::HOLD_THRESHOLD ? 'penalized' : 'clear';
     }
 
     /**
-     * Synchronize automatic compliance strikes for a single user.
+     * Return the user's strike cycle number (1-indexed).
+     */
+    public function getCurrentCycle(int $userId): int
+    {
+        $maxCycle = (int) (PenaltyStrike::where('user_id', $userId)->max('cycle_number') ?? 1);
+
+        return max(1, $maxCycle);
+    }
+
+    /**
+     * Synchronize automatic compliance strikes for a single user:
+     * 1) Auto-clear active strikes whose underlying payout was already signed (or legacy liquidation strikes).
+     * 2) Issue strikes for Cash Advances / Reimbursements remaining unsigned > 3 days.
      *
-     * @return array{created: int}
+     * @return array{created: int, cleared: int}
      */
     public function syncUserStrikes(int $userId, ?Carbon $today = null): array
     {
         $referenceDay = ($today ?? Carbon::now())->copy()->startOfDay();
         $cycle = $this->getCurrentCycle($userId);
 
+        $cleared = $this->reconcileSignedActiveStrikes($userId);
+
         // Automatic triggers fire once per (user, source_module, source_id, trigger_type)
-        // so waived or appeal-reset strikes do not immediately re-trigger for the same incident.
+        // so waived or auto-cleared strikes do not re-trigger for the same incident.
         $existingAutoKeys = PenaltyStrike::where('user_id', $userId)
-            ->whereIn('trigger_type', ['ca_unsigned_overdue', 'liquidation_overdue', 'rmb_unsigned_overdue'])
+            ->whereIn('trigger_type', PenaltyStrike::ALLOWED_TRIGGER_TYPES)
             ->get(['source_module', 'source_id', 'trigger_type'])
             ->mapWithKeys(fn (PenaltyStrike $s) => ["{$s->source_module}:{$s->source_id}:{$s->trigger_type}" => true])
             ->all();
@@ -134,41 +105,7 @@ class PenaltyStrikeService
             $created++;
         }
 
-        // 2. Liquidation overdue past expected_liquidation_date with no active/settled liquidation
-        $penaltySync = app(PenaltySyncService::class);
-        $overdueAdvances = CashAdvance::with('liquidations')
-            ->where('user_id', $userId)
-            ->whereIn('status', ['disbursed', 'signed', 'overdue', 'incomplete'])
-            ->where('outstanding_balance', '>', 0)
-            ->whereNotNull('expected_liquidation_date')
-            ->whereDate('expected_liquidation_date', '<', $referenceDay->toDateString())
-            ->get();
-
-        foreach ($overdueAdvances as $advance) {
-            if ($penaltySync->hasActiveOrSettledLiquidation($advance)) {
-                continue;
-            }
-
-            $key = "cash_advance:{$advance->id}:liquidation_overdue";
-            if (isset($existingAutoKeys[$key])) {
-                continue;
-            }
-
-            $dueFormatted = Carbon::parse($advance->expected_liquidation_date)->format('M j, Y');
-            $this->recordAutomaticStrike(
-                userId: $userId,
-                cycle: $cycle,
-                sourceModule: 'cash_advance',
-                sourceId: (int) $advance->id,
-                sourceReference: $advance->reference_no,
-                triggerType: 'liquidation_overdue',
-                reason: "Liquidation for Cash Advance {$advance->reference_no} is overdue (due {$dueFormatted}) with outstanding balance."
-            );
-            $existingAutoKeys[$key] = true;
-            $created++;
-        }
-
-        // 3. Unsigned granted Reimbursements strictly > 3 days after payout granted_at
+        // 2. Unsigned granted Reimbursements strictly > 3 days after payout granted_at
         $unsignedReimbursements = Reimbursement::with('payout')
             ->where('user_id', $userId)
             ->where('status', 'granted')
@@ -207,13 +144,198 @@ class PenaltyStrikeService
             $created++;
         }
 
-        return ['created' => $created];
+        return [
+            'created' => $created,
+            'cleared' => $cleared,
+        ];
     }
 
     /**
-     * Synchronize automatic compliance strikes across all users with eligible cash advances or reimbursements.
+     * Reconcile any active strikes whose underlying payout has already been signed,
+     * and clear any legacy active liquidation_overdue strikes.
+     */
+    private function reconcileSignedActiveStrikes(int $userId): int
+    {
+        $activeStrikes = PenaltyStrike::where('user_id', $userId)
+            ->where('status', 'active')
+            ->get();
+
+        if ($activeStrikes->isEmpty()) {
+            return 0;
+        }
+
+        $cleared = 0;
+
+        // Clear any legacy active liquidation_overdue strikes cleanly.
+        $legacyLiquidationIds = $activeStrikes
+            ->where('trigger_type', 'liquidation_overdue')
+            ->pluck('id')
+            ->all();
+
+        if (!empty($legacyLiquidationIds)) {
+            $cleared += DB::transaction(function () use ($legacyLiquidationIds) {
+                $rows = PenaltyStrike::whereIn('id', $legacyLiquidationIds)
+                    ->where('status', 'active')
+                    ->lockForUpdate()
+                    ->get();
+
+                $count = 0;
+                foreach ($rows as $row) {
+                    $before = $row->toArray();
+                    $row->update([
+                        'status' => 'reset',
+                        'resolved_by_id' => null,
+                        'resolved_at' => now(),
+                        'resolution_note' => 'Automatically cleared: overdue liquidations are governed by daily monetary penalties only.',
+                    ]);
+                    AuditLogService::log(
+                        actorId: 0,
+                        actorRole: 'system',
+                        actionType: 'PENALTY_STRIKE_AUTO_CLEARED',
+                        entityType: 'penalty_strike',
+                        entityId: (int) $row->id,
+                        beforeState: $before,
+                        afterState: $row->fresh()->toArray(),
+                        ipAddress: '127.0.0.1'
+                    );
+                    $count++;
+                }
+
+                return $count;
+            });
+        }
+
+        // Reconcile signed Cash Advances
+        $caStrikes = $activeStrikes->where('source_module', 'cash_advance');
+        if ($caStrikes->isNotEmpty()) {
+            $signedAdvances = CashAdvance::whereIn('id', $caStrikes->pluck('source_id')->unique()->all())
+                ->whereNotNull('acknowledged_at')
+                ->get(['id', 'user_id', 'created_at'])
+                ->keyBy('id');
+
+            foreach ($caStrikes as $strike) {
+                $advance = $signedAdvances->get($strike->source_id);
+                if ($advance) {
+                    $cleared += $this->autoResolveStrikeForSource(
+                        userId: $userId,
+                        sourceModule: 'cash_advance',
+                        sourceId: (int) $advance->id,
+                        actorId: $userId,
+                        sourceReference: $strike->source_reference ?: $advance->reference_no
+                    );
+                }
+            }
+        }
+
+        // Reconcile signed Reimbursement payouts
+        $rmbStrikes = $activeStrikes->where('source_module', 'reimbursement');
+        if ($rmbStrikes->isNotEmpty()) {
+            $signedReimbursements = Reimbursement::whereIn('id', $rmbStrikes->pluck('source_id')->unique()->all())
+                ->whereHas('payout', fn ($q) => $q->whereNotNull('acknowledged_at'))
+                ->get(['id', 'user_id', 'created_at'])
+                ->keyBy('id');
+
+            foreach ($rmbStrikes as $strike) {
+                $rmb = $signedReimbursements->get($strike->source_id);
+                if ($rmb) {
+                    $cleared += $this->autoResolveStrikeForSource(
+                        userId: $userId,
+                        sourceModule: 'reimbursement',
+                        sourceId: (int) $rmb->id,
+                        actorId: $userId,
+                        sourceReference: $strike->source_reference ?: $rmb->reference_no
+                    );
+                }
+            }
+        }
+
+        return $cleared;
+    }
+
+    /**
+     * Automatically clear active strike(s) for a specific signed Cash Advance or Reimbursement payout.
+     */
+    public function autoResolveStrikeForSource(
+        int $userId,
+        string $sourceModule,
+        int $sourceId,
+        ?int $actorId = null,
+        ?string $sourceReference = null
+    ): int {
+        $result = DB::transaction(function () use ($userId, $sourceModule, $sourceId, $actorId, $sourceReference) {
+            $activeStrikes = PenaltyStrike::where('user_id', $userId)
+                ->where('source_module', $sourceModule)
+                ->where('source_id', $sourceId)
+                ->where('status', 'active')
+                ->lockForUpdate()
+                ->get();
+
+            if ($activeStrikes->isEmpty()) {
+                return ['cleared' => 0, 'refs' => []];
+            }
+
+            $refs = [];
+            foreach ($activeStrikes as $strike) {
+                $beforeState = $strike->toArray();
+                $ref = $sourceReference ?: $strike->source_reference ?: "#{$sourceId}";
+                $refs[] = $ref;
+
+                $strike->update([
+                    'status' => 'reset',
+                    'resolved_by_id' => $actorId,
+                    'resolved_at' => now(),
+                    'resolution_note' => "Automatically cleared after employee signed and acknowledged {$ref}.",
+                ]);
+
+                AuditLogService::log(
+                    actorId: $actorId ?? 0,
+                    actorRole: $actorId ? 'employee' : 'system',
+                    actionType: 'PENALTY_STRIKE_AUTO_CLEARED',
+                    entityType: 'penalty_strike',
+                    entityId: (int) $strike->id,
+                    beforeState: $beforeState,
+                    afterState: $strike->fresh()->toArray(),
+                    ipAddress: $actorId ? null : '127.0.0.1'
+                );
+            }
+
+            return [
+                'cleared' => $activeStrikes->count(),
+                'refs' => array_values(array_unique($refs)),
+            ];
+        });
+
+        if ($result['cleared'] > 0) {
+            $remaining = PenaltyStrike::where('user_id', $userId)
+                ->where('status', 'active')
+                ->count();
+            $refLabel = implode(', ', $result['refs']);
+
+            $this->safeNotify(function () use ($userId, $refLabel, $remaining, $sourceModule, $sourceId) {
+                $message = $remaining === 0
+                    ? "Your strike for {$refLabel} was automatically cleared after signing. You now have 0 active strikes and your submission hold has been lifted."
+                    : "Your strike for {$refLabel} was automatically cleared after signing. {$remaining} active " . ($remaining === 1 ? 'strike remains' : 'strikes remain') . '; sign your remaining overdue payout(s) to lift your submission hold.';
+
+                NotificationService::notifyUser(
+                    userId: $userId,
+                    type: 'penalty_strike_cleared',
+                    module: 'Penalties',
+                    title: $remaining === 0 ? 'Submission Hold Lifted' : 'Compliance Strike Auto-Cleared',
+                    message: $message,
+                    recordLink: $sourceModule === 'reimbursement' ? "/reimbursements?view={$sourceId}" : "/cash-advances?view={$sourceId}",
+                    recordType: $sourceModule,
+                    recordId: $sourceId
+                );
+            });
+        }
+
+        return $result['cleared'];
+    }
+
+    /**
+     * Synchronize automatic compliance strikes across all users with eligible unsigned payouts or active strikes.
      *
-     * @return array{users_checked: int, strikes_created: int}
+     * @return array{users_checked: int, strikes_created: int, strikes_cleared: int}
      */
     public function syncAllEligibleStrikes(?Carbon $today = null): array
     {
@@ -223,37 +345,37 @@ class PenaltyStrikeService
             ->whereNull('acknowledged_at')
             ->pluck('user_id');
 
-        $overdueUserIds = CashAdvance::whereIn('status', ['disbursed', 'signed', 'overdue', 'incomplete'])
-            ->where('outstanding_balance', '>', 0)
-            ->whereNotNull('expected_liquidation_date')
-            ->whereDate('expected_liquidation_date', '<', $referenceDay->toDateString())
-            ->pluck('user_id');
-
         $unsignedReimbursementUserIds = Reimbursement::where('status', 'granted')
             ->whereHas('payout', fn ($q) => $q->whereNull('acknowledged_at'))
             ->pluck('user_id');
 
+        $activeStrikeUserIds = PenaltyStrike::where('status', 'active')
+            ->pluck('user_id');
+
         $userIds = $unsignedUserIds
-            ->merge($overdueUserIds)
             ->merge($unsignedReimbursementUserIds)
+            ->merge($activeStrikeUserIds)
             ->filter()
             ->unique()
             ->values();
 
         $strikesCreated = 0;
+        $strikesCleared = 0;
         foreach ($userIds as $userId) {
             $result = $this->syncUserStrikes((int) $userId, $referenceDay);
             $strikesCreated += $result['created'];
+            $strikesCleared += $result['cleared'];
         }
 
         return [
             'users_checked' => $userIds->count(),
             'strikes_created' => $strikesCreated,
+            'strikes_cleared' => $strikesCleared,
         ];
     }
 
     /**
-     * Assert that the user has fewer than 3 active strikes; otherwise throw PenaltyHoldException (403).
+     * Assert that the user has zero active strikes; otherwise throw PenaltyHoldException (403).
      */
     public function assertUserNotPenalized(int $userId): void
     {
@@ -263,11 +385,28 @@ class PenaltyStrikeService
             ->where('status', 'active')
             ->count();
 
-        if ($activeCount >= self::STRIKE_LIMIT) {
+        if ($activeCount >= self::HOLD_THRESHOLD) {
+            $unit = $activeCount === 1 ? 'strike' : 'strikes';
             throw new PenaltyHoldException(
-                'Your account is on a penalty hold due to 3 active compliance strikes. Submit a Compliance Appeal Letter to lift the hold.',
+                "Your account is on a penalty hold due to {$activeCount} active unsigned payout {$unit}. Sign your overdue payout(s) to automatically clear each strike and lift the hold.",
                 $activeCount
             );
+        }
+    }
+
+    /**
+     * Assert that an employee identified by email (if present in SERMS) has zero active strikes.
+     */
+    public function assertEmailNotPenalized(?string $email): void
+    {
+        $normalized = strtolower(trim((string) $email));
+        if ($normalized === '') {
+            return;
+        }
+
+        $userId = User::whereRaw('LOWER(email) = ?', [$normalized])->value('id');
+        if ($userId !== null) {
+            $this->assertUserNotPenalized((int) $userId);
         }
     }
 
@@ -278,8 +417,6 @@ class PenaltyStrikeService
     {
         $this->syncUserStrikes((int) $user->id);
 
-        $currentCycle = $this->getCurrentCycle((int) $user->id);
-
         $activeStrikes = PenaltyStrike::where('user_id', $user->id)
             ->where('status', 'active')
             ->orderByDesc('created_at')
@@ -288,18 +425,10 @@ class PenaltyStrikeService
 
         $historyStrikes = PenaltyStrike::where('user_id', $user->id)
             ->whereIn('status', ['waived', 'reset'])
+            ->orderByDesc('resolved_at')
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get();
-
-        $appeals = PenaltyAppeal::where('user_id', $user->id)
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->get();
-
-        $pendingAppeal = $appeals->first(
-            fn (PenaltyAppeal $appeal) => (int) $appeal->cycle_number === $currentCycle && $appeal->status === 'pending'
-        );
 
         $monetaryRecords = PenaltyRecord::with('cashAdvance:id,user_id,created_at')
             ->whereHas('cashAdvance', fn ($q) => $q->where('user_id', $user->id))
@@ -311,126 +440,94 @@ class PenaltyStrikeService
 
         return [
             'active_strikes_count' => $activeCount,
-            'strike_limit' => self::STRIKE_LIMIT,
             'standing' => self::resolveStanding($activeCount),
-            'is_penalized' => $activeCount >= self::STRIKE_LIMIT,
-            'current_cycle' => $currentCycle,
+            'is_penalized' => $activeCount >= self::HOLD_THRESHOLD,
+            'current_cycle' => $this->getCurrentCycle((int) $user->id),
             'active_strikes' => $activeStrikes->values(),
             'history_strikes' => $historyStrikes->values(),
-            'appeals' => $appeals->values(),
-            'pending_appeal' => $pendingAppeal,
-            'overdue_monetary_penalties' => [
-                'total_amount' => (float) $monetaryRecords->sum('penalty_amount'),
-                'records' => $monetaryRecords->map(fn (PenaltyRecord $rec) => [
-                    'id' => (int) $rec->id,
-                    'cash_advance_id' => (int) $rec->cash_advance_id,
-                    'reference_no' => $rec->cashAdvance?->reference_no ?? ('CA-' . $rec->cash_advance_id),
-                    'days_overdue' => (int) $rec->days_overdue,
-                    'penalty_amount' => (float) $rec->penalty_amount,
-                    'created_at' => $rec->created_at?->toIso8601String(),
-                ])->values()->all(),
-            ],
+            'overdue_monetary_penalties' => $this->formatMonetaryRecords($monetaryRecords, (int) $user->id),
         ];
     }
 
     /**
-     * Submit an employee Compliance Appeal Letter with Supabase storage cleanup on DB failure.
+     * Format overdue monetary PenaltyRecord rows consistently across employee & admin summaries,
+     * including settled penalty payments and remaining unpaid balance.
+     *
+     * @return array{
+     *   total_amount: float,
+     *   accrued_total: float,
+     *   paid_total: float,
+     *   unpaid_total: float,
+     *   count: int,
+     *   records: array<int, array<string, mixed>>,
+     *   payments: array<int, array<string, mixed>>,
+     *   unpaid_advances: array<int, array<string, mixed>>
+     * }
      */
-    public function submitAppeal(User $user, string $explanation, UploadedFile $letterFile): PenaltyAppeal
+    private function formatMonetaryRecords(Collection $monetaryRecords, int $userId): array
     {
-        $this->syncUserStrikes((int) $user->id);
-        $currentCycle = $this->getCurrentCycle((int) $user->id);
+        $accruedTotal = round((float) $monetaryRecords->sum('penalty_amount'), 2);
+        $paymentRows = PenaltyPayment::with(['cashAdvance:id,purpose,created_at', 'reimbursement:id,created_at'])
+            ->where('user_id', $userId)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
 
-        $activeCount = PenaltyStrike::where('user_id', $user->id)
-            ->where('status', 'active')
-            ->count();
+        $paidTotal = round((float) $paymentRows->sum('amount'), 2);
+        $unpaidSummary = app(PenaltyPaymentService::class)->getUnpaidPenaltiesForUser($userId, false);
+        $unpaidTotal = $unpaidSummary['total_unpaid'];
 
-        if ($activeCount < self::STRIKE_LIMIT) {
-            throw ValidationException::withMessages([
-                'strikes' => ['A Compliance Appeal Letter can only be submitted once you reach 3 active strikes.'],
-            ]);
-        }
-
-        $hasPending = PenaltyAppeal::where('user_id', $user->id)
-            ->where('cycle_number', $currentCycle)
-            ->where('status', 'pending')
-            ->exists();
-
-        if ($hasPending) {
-            throw new ConflictHttpException('You already have a pending appeal under review for the current cycle.');
-        }
-
-        $fileHash = hash_file('sha256', $letterFile->getRealPath());
-        $storedPath = $letterFile->store('penalties/appeals', 'supabase');
-        if (!is_string($storedPath) || trim($storedPath) === '') {
-            throw new \RuntimeException('Failed to store appeal letter file.');
-        }
-
-        try {
-            return DB::transaction(function () use ($user, $currentCycle, $explanation, $letterFile, $storedPath, $fileHash) {
-                $stillPending = PenaltyAppeal::where('user_id', $user->id)
-                    ->where('cycle_number', $currentCycle)
-                    ->where('status', 'pending')
-                    ->lockForUpdate()
-                    ->exists();
-
-                if ($stillPending) {
-                    throw new ConflictHttpException('You already have a pending appeal under review for the current cycle.');
-                }
-
-                $appeal = PenaltyAppeal::create([
-                    'user_id' => $user->id,
-                    'cycle_number' => $currentCycle,
-                    'explanation' => trim($explanation),
-                    'letter_file_path' => $storedPath,
-                    'letter_file_name' => $letterFile->getClientOriginalName(),
-                    'letter_mime_type' => $letterFile->getClientMimeType(),
-                    'letter_file_hash' => $fileHash,
-                    'status' => 'pending',
-                ]);
-
-                AuditLogService::log(
-                    actorId: (int) $user->id,
-                    actorRole: $user->role ?? 'employee',
-                    actionType: 'PENALTY_APPEAL_SUBMITTED',
-                    entityType: 'penalty_appeal',
-                    entityId: (int) $appeal->id,
-                    beforeState: null,
-                    afterState: $appeal->toArray()
-                );
-
-                $this->safeNotify(function () use ($user, $appeal) {
-                    NotificationService::notifyAdmins(
-                        type: 'admin_penalty_appeal_submitted',
-                        module: 'Penalties',
-                        title: 'New Compliance Appeal Letter Submitted',
-                        message: "{$user->name} submitted a Compliance Appeal Letter for Cycle {$appeal->cycle_number}.",
-                        recordLink: "/admin/penalties?appeal={$appeal->id}",
-                        recordType: 'penalty_appeal',
-                        recordId: (int) $appeal->id,
-                        excludeUserId: (int) $user->id
-                    );
-                });
-
-                return $appeal;
-            });
-        } catch (\Throwable $e) {
-            if ($storedPath) {
-                try {
-                    Storage::disk('supabase')->delete($storedPath);
-                } catch (\Throwable $cleanupError) {
-                    Log::warning('PenaltyStrikeService::submitAppeal storage cleanup failed', [
-                        'path' => $storedPath,
-                        'error' => $cleanupError->getMessage(),
-                    ]);
-                }
-            }
-            throw $e;
-        }
+        return [
+            'total_amount' => $unpaidTotal,
+            'accrued_total' => $accruedTotal,
+            'paid_total' => $paidTotal,
+            'unpaid_total' => $unpaidTotal,
+            'count' => $monetaryRecords->count(),
+            'records' => $monetaryRecords->map(fn (PenaltyRecord $rec) => [
+                'id' => (int) $rec->id,
+                'cash_advance_id' => (int) $rec->cash_advance_id,
+                'reference_no' => $rec->cashAdvance?->reference_no ?? ('CA-' . $rec->cash_advance_id),
+                'redirect_path' => "/cash-advances?view={$rec->cash_advance_id}",
+                'days_overdue' => (int) $rec->days_overdue,
+                'penalty_amount' => round((float) $rec->penalty_amount, 2),
+                'created_at' => $rec->created_at?->toIso8601String(),
+            ])->values()->all(),
+            'payments' => $paymentRows->map(fn (PenaltyPayment $payment) => [
+                'id' => (int) $payment->id,
+                'cash_advance_id' => (int) $payment->cash_advance_id,
+                'cash_advance_reference_no' => $payment->cashAdvance?->reference_no ?? ('CA-' . $payment->cash_advance_id),
+                'cash_advance_purpose' => (string) ($payment->cashAdvance?->purpose ?? ''),
+                'reimbursement_id' => $payment->reimbursement_id ? (int) $payment->reimbursement_id : null,
+                'reimbursement_reference_no' => $payment->reimbursement?->reference_no,
+                'reimbursement_redirect_path' => $payment->reimbursement_id ? "/reimbursements?view={$payment->reimbursement_id}" : null,
+                'amount' => round((float) $payment->amount, 2),
+                'payment_method' => (string) $payment->payment_method,
+                'notes' => $payment->notes,
+                'created_at' => $payment->created_at?->toIso8601String(),
+            ])->values()->all(),
+            'unpaid_advances' => array_map(fn (array $row) => [
+                'cash_advance_id' => $row['cash_advance_id'],
+                'reference_no' => $row['reference_no'],
+                'purpose' => $row['purpose'],
+                'expected_liquidation_date' => $row['expected_liquidation_date'],
+                'status' => $row['status'],
+                'accrued_penalty' => $row['accrued_penalty'],
+                'paid_penalty' => $row['paid_penalty'],
+                'unpaid_penalty' => $row['unpaid_penalty'],
+            ], $unpaidSummary['advances']),
+        ];
     }
 
     /**
-     * Admin overview with SQL-aggregated KPIs, pending appeals, and employee standings.
+     * Escape SQL LIKE wildcard characters so user search input matches literally.
+     */
+    private static function escapeLike(string $value): string
+    {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
+    }
+
+    /**
+     * Admin overview with SQL-aggregated KPIs and employee standings.
      */
     public function getAdminOverview(?string $search = null, string $standing = 'all'): array
     {
@@ -440,88 +537,56 @@ class PenaltyStrikeService
             PenaltyStrike::select('user_id')
                 ->where('status', 'active')
                 ->groupBy('user_id')
-                ->havingRaw('COUNT(*) >= ?', [self::STRIKE_LIMIT]),
+                ->havingRaw('COUNT(*) >= ?', [self::HOLD_THRESHOLD]),
             'penalized_users'
         )->count();
 
-        $warningCount = (int) DB::query()->fromSub(
-            PenaltyStrike::select('user_id')
-                ->where('status', 'active')
-                ->groupBy('user_id')
-                ->havingRaw('COUNT(*) >= 1 AND COUNT(*) < ?', [self::STRIKE_LIMIT]),
-            'warning_users'
-        )->count();
-
-        $pendingAppealsCount = (int) PenaltyAppeal::where('status', 'pending')->count();
-
-        $resolvedCyclesCount = (int) DB::query()->fromSub(
-            PenaltyStrike::select('user_id', 'cycle_number')
-                ->where('status', 'reset')
-                ->distinct(),
-            'resolved_cycles'
-        )->count();
-
-        $pendingAppeals = PenaltyAppeal::with('user:id,auth_id,name,email,department,role,avatar')
-            ->where('status', 'pending')
-            ->orderBy('created_at')
-            ->orderBy('id')
-            ->get();
-
-        $appealUserIds = $pendingAppeals->pluck('user_id')->unique()->values();
-        $activeByUserForAppeals = $appealUserIds->isEmpty()
-            ? collect()
-            : PenaltyStrike::whereIn('user_id', $appealUserIds)
-                ->where('status', 'active')
-                ->orderByDesc('created_at')
-                ->get()
-                ->groupBy('user_id');
-
-        $pendingAppealsPayload = $pendingAppeals->map(function (PenaltyAppeal $appeal) use ($activeByUserForAppeals) {
-            $arr = $appeal->toArray();
-            $arr['user'] = $appeal->user ? $appeal->user->toArray() : null;
-            $arr['active_strikes'] = $activeByUserForAppeals
-                ->get($appeal->user_id, collect())
-                ->where('cycle_number', $appeal->cycle_number)
-                ->values()
-                ->all();
-            return $arr;
-        })->values()->all();
+        $activeStrikesTotal = (int) PenaltyStrike::where('status', 'active')->count();
+        $autoClearedCount = (int) PenaltyStrike::where('status', 'reset')->count();
+        $unpaidByUserAll = app(PenaltyPaymentService::class)->getUnpaidPenaltyTotalsByUser();
+        $overdueMonetaryTotalAll = round(array_sum($unpaidByUserAll), 2);
 
         $activeCountSql = "(SELECT COUNT(*) FROM penalty_strikes WHERE penalty_strikes.user_id = users.id AND penalty_strikes.status = 'active')";
         $waivedCountSql = "(SELECT COUNT(*) FROM penalty_strikes WHERE penalty_strikes.user_id = users.id AND penalty_strikes.status = 'waived')";
         $resetCountSql = "(SELECT COUNT(*) FROM penalty_strikes WHERE penalty_strikes.user_id = users.id AND penalty_strikes.status = 'reset')";
-        $pendingAppealCountSql = "(SELECT COUNT(*) FROM penalty_appeals WHERE penalty_appeals.user_id = users.id AND penalty_appeals.status = 'pending')";
+        $totalStrikesCountSql = "(SELECT COUNT(*) FROM penalty_strikes WHERE penalty_strikes.user_id = users.id)";
+        $monetaryTotalSql = "(SELECT COALESCE(SUM(CASE WHEN pen.accrued - COALESCE(pay.paid, 0) > 0 THEN pen.accrued - COALESCE(pay.paid, 0) ELSE 0 END), 0) FROM cash_advances ca INNER JOIN (SELECT cash_advance_id, COALESCE(SUM(penalty_amount), 0) AS accrued FROM penalties GROUP BY cash_advance_id) pen ON pen.cash_advance_id = ca.id LEFT JOIN (SELECT cash_advance_id, COALESCE(SUM(amount), 0) AS paid FROM penalty_payments GROUP BY cash_advance_id) pay ON pay.cash_advance_id = ca.id WHERE ca.user_id = users.id)";
+        $monetaryCountSql = "(SELECT COUNT(*) FROM penalties INNER JOIN cash_advances ON cash_advances.id = penalties.cash_advance_id WHERE cash_advances.user_id = users.id)";
 
         $usersQuery = User::query()
             ->selectRaw(
-                "users.id, users.auth_id, users.name, users.email, users.department, users.role, users.avatar, "
+                "users.id, users.auth_id, users.name, users.email, users.department, users.role, users.grade, users.avatar, "
                 . "{$activeCountSql} as active_strikes_count, "
                 . "{$waivedCountSql} as waived_strikes_count, "
                 . "{$resetCountSql} as reset_strikes_count, "
-                . "{$pendingAppealCountSql} as pending_appeals_count"
+                . "{$totalStrikesCountSql} as total_strikes_count, "
+                . "{$monetaryTotalSql} as overdue_monetary_total, "
+                . "{$monetaryCountSql} as overdue_monetary_count"
             )
             ->where(function ($q) {
                 $q->whereExists(function ($sub) {
                     $sub->selectRaw('1')->from('penalty_strikes')->whereColumn('penalty_strikes.user_id', 'users.id');
                 })->orWhereExists(function ($sub) {
-                    $sub->selectRaw('1')->from('penalty_appeals')->whereColumn('penalty_appeals.user_id', 'users.id');
+                    $sub->selectRaw('1')
+                        ->from('penalties')
+                        ->join('cash_advances', 'cash_advances.id', '=', 'penalties.cash_advance_id')
+                        ->whereColumn('cash_advances.user_id', 'users.id');
                 });
             });
 
         $cleanSearch = trim((string) ($search ?? ''));
         if ($cleanSearch !== '') {
-            $usersQuery->where(function ($q) use ($cleanSearch) {
-                $q->where('users.name', 'like', "%{$cleanSearch}%")
-                    ->orWhere('users.email', 'like', "%{$cleanSearch}%")
-                    ->orWhere('users.department', 'like', "%{$cleanSearch}%");
+            $likeTerm = '%' . self::escapeLike($cleanSearch) . '%';
+            $usersQuery->where(function ($q) use ($likeTerm) {
+                $q->whereRaw("users.name LIKE ? ESCAPE '\\'", [$likeTerm])
+                    ->orWhereRaw("users.email LIKE ? ESCAPE '\\'", [$likeTerm])
+                    ->orWhereRaw("users.department LIKE ? ESCAPE '\\'", [$likeTerm]);
             });
         }
 
         $standingFilter = strtolower(trim($standing));
         if ($standingFilter === 'penalized') {
-            $usersQuery->whereRaw("{$activeCountSql} >= ?", [self::STRIKE_LIMIT]);
-        } elseif ($standingFilter === 'warning') {
-            $usersQuery->whereRaw("{$activeCountSql} >= 1 AND {$activeCountSql} < ?", [self::STRIKE_LIMIT]);
+            $usersQuery->whereRaw("{$activeCountSql} >= ?", [self::HOLD_THRESHOLD]);
         } elseif ($standingFilter === 'clear') {
             $usersQuery->whereRaw("{$activeCountSql} = 0");
         }
@@ -540,26 +605,14 @@ class PenaltyStrikeService
                 ->get()
                 ->groupBy('user_id');
 
-        $appealsByUser = empty($standingUserIds)
-            ? collect()
-            : PenaltyAppeal::whereIn('user_id', $standingUserIds)
-                ->orderByDesc('id')
-                ->get()
-                ->groupBy('user_id');
-
-        $standings = $standingUsers->map(function (User $u) use ($strikesByUser, $appealsByUser) {
+        $standings = $standingUsers->map(function (User $u) use ($strikesByUser) {
             $activeCount = (int) $u->getAttribute('active_strikes_count');
             $userStrikes = $strikesByUser->get($u->id, collect());
-            $userAppeals = $appealsByUser->get($u->id, collect());
-
-            $currentCycle = self::computeCycleFromMax(
-                (int) ($userStrikes->whereIn('status', ['active', 'waived'])->max('cycle_number') ?? 1),
-                (int) ($userAppeals->where('status', 'approved')->max('cycle_number') ?? 0),
-                (int) ($userStrikes->where('status', 'reset')->max('cycle_number') ?? 0)
-            );
+            $currentCycle = max(1, (int) ($userStrikes->max('cycle_number') ?? 1));
 
             return [
                 'id' => (int) $u->id,
+                'user_id' => (int) $u->id,
                 'employee_id' => $u->employee_id,
                 'name' => $u->name,
                 'email' => $u->email,
@@ -568,13 +621,13 @@ class PenaltyStrikeService
                 'avatar_url' => $u->avatar_url,
                 'current_cycle' => $currentCycle,
                 'active_strikes_count' => $activeCount,
-                'strike_limit' => self::STRIKE_LIMIT,
                 'standing' => self::resolveStanding($activeCount),
-                'is_penalized' => $activeCount >= self::STRIKE_LIMIT,
+                'is_penalized' => $activeCount >= self::HOLD_THRESHOLD,
                 'waived_strikes_count' => (int) $u->getAttribute('waived_strikes_count'),
                 'reset_strikes_count' => (int) $u->getAttribute('reset_strikes_count'),
-                'pending_appeals_count' => (int) $u->getAttribute('pending_appeals_count'),
-                'pending_appeal' => $userAppeals->firstWhere('status', 'pending'),
+                'total_strikes_count' => (int) $u->getAttribute('total_strikes_count'),
+                'overdue_monetary_total' => round((float) $u->getAttribute('overdue_monetary_total'), 2),
+                'overdue_monetary_count' => (int) $u->getAttribute('overdue_monetary_count'),
                 'active_strikes' => $userStrikes->where('status', 'active')->values()->all(),
                 'history_strikes' => $userStrikes->whereIn('status', ['waived', 'reset'])->values()->all(),
             ];
@@ -583,11 +636,10 @@ class PenaltyStrikeService
         return [
             'kpis' => [
                 'penalized_count' => $penalizedCount,
-                'pending_appeals_count' => $pendingAppealsCount,
-                'warning_count' => $warningCount,
-                'resolved_cycles_count' => $resolvedCyclesCount,
+                'active_strikes_total' => $activeStrikesTotal,
+                'auto_cleared_count' => $autoClearedCount,
+                'overdue_monetary_total' => $overdueMonetaryTotalAll,
             ],
-            'pending_appeals' => $pendingAppealsPayload,
             'standings' => $standings,
         ];
     }
@@ -611,13 +663,14 @@ class PenaltyStrikeService
 
         $cleanSearch = trim((string) ($search ?? ''));
         if ($cleanSearch !== '') {
-            $query->where(function ($q) use ($cleanSearch) {
-                $q->where('source_reference', 'like', "%{$cleanSearch}%")
-                    ->orWhere('reason', 'like', "%{$cleanSearch}%")
-                    ->orWhere('issued_by_name', 'like', "%{$cleanSearch}%")
-                    ->orWhereHas('user', function ($uq) use ($cleanSearch) {
-                        $uq->where('name', 'like', "%{$cleanSearch}%")
-                            ->orWhere('email', 'like', "%{$cleanSearch}%");
+            $likeTerm = '%' . self::escapeLike($cleanSearch) . '%';
+            $query->where(function ($q) use ($likeTerm) {
+                $q->whereRaw("source_reference LIKE ? ESCAPE '\\'", [$likeTerm])
+                    ->orWhereRaw("reason LIKE ? ESCAPE '\\'", [$likeTerm])
+                    ->orWhereRaw("issued_by_name LIKE ? ESCAPE '\\'", [$likeTerm])
+                    ->orWhereHas('user', function ($uq) use ($likeTerm) {
+                        $uq->whereRaw("name LIKE ? ESCAPE '\\'", [$likeTerm])
+                            ->orWhereRaw("email LIKE ? ESCAPE '\\'", [$likeTerm]);
                     });
             });
         }
@@ -626,269 +679,75 @@ class PenaltyStrikeService
     }
 
     /**
-     * Approve or reject a pending PenaltyAppeal.
+     * Build the full admin penalty breakdown for a specific employee, including deduplicated audit trail.
      */
-    public function reviewAppeal(User $admin, int $appealId, string $decision, ?string $comment = null): PenaltyAppeal
+    public function getAdminEmployeeDetail(int $userId): array
     {
-        $cleanComment = trim((string) ($comment ?? ''));
-        if ($decision === 'reject' && $cleanComment === '') {
-            throw ValidationException::withMessages([
-                'comment' => ['A comment is required when rejecting an appeal.'],
-            ]);
-        }
+        $user = User::findOrFail($userId);
 
-        $appeal = PenaltyAppeal::findOrFail($appealId);
+        $this->syncUserStrikes((int) $user->id);
 
-        if ((int) $appeal->user_id === (int) $admin->id) {
-            throw new AuthorizationException('Conflict. Self-approval or self-review of your own appeal is prohibited.');
-        }
+        $allStrikes = PenaltyStrike::where('user_id', $user->id)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
 
-        if ($appeal->status !== 'pending') {
-            throw new ConflictHttpException('This appeal has already been reviewed.');
-        }
+        $activeStrikes = $allStrikes->where('status', 'active')->values();
+        $historyStrikes = $allStrikes->whereIn('status', ['waived', 'reset'])->values();
 
-        return DB::transaction(function () use ($admin, $appealId, $decision, $cleanComment) {
-            $lockedAppeal = PenaltyAppeal::where('id', $appealId)->lockForUpdate()->firstOrFail();
+        $currentCycle = max(1, (int) ($allStrikes->max('cycle_number') ?? 1));
 
-            if ($lockedAppeal->status !== 'pending') {
-                throw new ConflictHttpException('This appeal has already been reviewed.');
-            }
+        $monetaryRecords = PenaltyRecord::with('cashAdvance:id,user_id,created_at')
+            ->whereHas('cashAdvance', fn ($q) => $q->where('user_id', $user->id))
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
 
-            $beforeAppeal = $lockedAppeal->toArray();
-            $newStatus = $decision === 'approve' ? 'approved' : 'rejected';
+        $userAdvanceIds = CashAdvance::where('user_id', $user->id)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
 
-            $lockedAppeal->update([
-                'status' => $newStatus,
-                'reviewed_by_id' => $admin->id,
-                'reviewed_by_name' => $admin->name,
-                'reviewed_at' => now(),
-                'admin_comment' => $cleanComment !== '' ? $cleanComment : null,
-            ]);
+        $formattedMonetary = $this->formatMonetaryRecords($monetaryRecords, (int) $user->id);
+        $activeCount = $activeStrikes->count();
 
-            if ($decision === 'approve') {
-                $activeStrikes = PenaltyStrike::where('user_id', $lockedAppeal->user_id)
-                    ->where('cycle_number', $lockedAppeal->cycle_number)
-                    ->where('status', 'active')
-                    ->lockForUpdate()
-                    ->get();
+        $auditTrail = AuditLogService::buildUserPenaltyTrail(
+            user: $user,
+            strikes: $allStrikes,
+            monetaryRecords: $monetaryRecords,
+            userAdvanceIds: $userAdvanceIds,
+            canManage: true
+        );
 
-                $resolutionNote = $cleanComment !== ''
-                    ? $cleanComment
-                    : 'Appeal approved and active strikes reset.';
-
-                $resetIds = [];
-                foreach ($activeStrikes as $strike) {
-                    $strike->update([
-                        'status' => 'reset',
-                        'appeal_id' => $lockedAppeal->id,
-                        'resolved_by_id' => $admin->id,
-                        'resolved_at' => now(),
-                        'resolution_note' => $resolutionNote,
-                    ]);
-                    $resetIds[] = (int) $strike->id;
-                }
-
-                AuditLogService::log(
-                    actorId: (int) $admin->id,
-                    actorRole: $admin->role ?? 'admin',
-                    actionType: 'PENALTY_APPEAL_APPROVED',
-                    entityType: 'penalty_appeal',
-                    entityId: (int) $lockedAppeal->id,
-                    beforeState: $beforeAppeal,
-                    afterState: $lockedAppeal->fresh()->toArray()
-                );
-
-                AuditLogService::log(
-                    actorId: (int) $admin->id,
-                    actorRole: $admin->role ?? 'admin',
-                    actionType: 'PENALTY_CYCLE_RESET',
-                    entityType: 'user',
-                    entityId: (int) $lockedAppeal->user_id,
-                    beforeState: [
-                        'cycle_number' => (int) $lockedAppeal->cycle_number,
-                        'active_strikes_count' => count($resetIds),
-                    ],
-                    afterState: [
-                        'cycle_number' => (int) $lockedAppeal->cycle_number + 1,
-                        'active_strikes_count' => 0,
-                        'reset_strike_ids' => $resetIds,
-                        'appeal_id' => (int) $lockedAppeal->id,
-                        'comment' => $resolutionNote,
-                    ]
-                );
-
-                $this->safeNotify(function () use ($lockedAppeal, $admin) {
-                    NotificationService::notifyUser(
-                        userId: (int) $lockedAppeal->user_id,
-                        type: 'penalty_appeal_approved',
-                        module: 'Penalties',
-                        title: 'Penalty Appeal Approved',
-                        message: "Your appeal for Cycle {$lockedAppeal->cycle_number} was approved by {$admin->name}. Your active strikes have been reset to 0/3 and your submission hold has been lifted.",
-                        recordLink: '/penalties',
-                        recordType: 'penalty_appeal',
-                        recordId: (int) $lockedAppeal->id
-                    );
-                });
-            } else {
-                AuditLogService::log(
-                    actorId: (int) $admin->id,
-                    actorRole: $admin->role ?? 'admin',
-                    actionType: 'PENALTY_APPEAL_REJECTED',
-                    entityType: 'penalty_appeal',
-                    entityId: (int) $lockedAppeal->id,
-                    beforeState: $beforeAppeal,
-                    afterState: $lockedAppeal->fresh()->toArray()
-                );
-
-                $this->safeNotify(function () use ($lockedAppeal, $cleanComment) {
-                    NotificationService::notifyUser(
-                        userId: (int) $lockedAppeal->user_id,
-                        type: 'penalty_appeal_rejected',
-                        module: 'Penalties',
-                        title: 'Penalty Appeal Rejected',
-                        message: "Your appeal for Cycle {$lockedAppeal->cycle_number} was rejected. Admin comment: \"{$cleanComment}\". You may submit a revised letter.",
-                        recordLink: '/penalties',
-                        recordType: 'penalty_appeal',
-                        recordId: (int) $lockedAppeal->id
-                    );
-                });
-            }
-
-            return $lockedAppeal->fresh(['user:id,auth_id,name,email,department,role,avatar']);
-        });
-    }
-
-    /**
-     * Waive an active strike with mandatory reason.
-     */
-    public function waiveStrike(User $admin, int $strikeId, string $reason): PenaltyStrike
-    {
-        $strike = PenaltyStrike::findOrFail($strikeId);
-
-        if ((int) $strike->user_id === (int) $admin->id) {
-            throw new AuthorizationException('Conflict. Self-waiving your own strike is prohibited.');
-        }
-
-        if ($strike->status !== 'active') {
-            throw new ConflictHttpException('Only active strikes can be waived.');
-        }
-
-        return DB::transaction(function () use ($admin, $strikeId, $reason) {
-            $locked = PenaltyStrike::where('id', $strikeId)->lockForUpdate()->firstOrFail();
-
-            if ($locked->status !== 'active') {
-                throw new ConflictHttpException('Only active strikes can be waived.');
-            }
-
-            $before = $locked->toArray();
-            $locked->update([
-                'status' => 'waived',
-                'resolved_by_id' => $admin->id,
-                'resolved_at' => now(),
-                'resolution_note' => trim($reason),
-            ]);
-
-            AuditLogService::log(
-                actorId: (int) $admin->id,
-                actorRole: $admin->role ?? 'admin',
-                actionType: 'PENALTY_STRIKE_WAIVED',
-                entityType: 'penalty_strike',
-                entityId: (int) $locked->id,
-                beforeState: $before,
-                afterState: $locked->fresh()->toArray()
-            );
-
-            $this->safeNotify(function () use ($locked, $admin, $reason) {
-                NotificationService::notifyUser(
-                    userId: (int) $locked->user_id,
-                    type: 'penalty_strike_waived',
-                    module: 'Penalties',
-                    title: 'Compliance Strike Waived',
-                    message: "Your strike for {$locked->source_reference} was waived by {$admin->name}. Reason: \"{$reason}\"",
-                    recordLink: '/penalties',
-                    recordType: 'penalty_strike',
-                    recordId: (int) $locked->id
-                );
-            });
-
-            return $locked->fresh(['user:id,auth_id,name,email,department']);
-        });
-    }
-
-    /**
-     * Reset all active strikes for a user (manual admin reset, advancing cycle).
-     */
-    public function resetUserStrikes(User $admin, int $userId, string $reason): array
-    {
-        $targetUser = User::findOrFail($userId);
-
-        if ((int) $targetUser->id === (int) $admin->id) {
-            throw new AuthorizationException('Conflict. Self-resetting your own strikes is prohibited.');
-        }
-
-        return DB::transaction(function () use ($admin, $targetUser, $reason) {
-            $activeStrikes = PenaltyStrike::where('user_id', $targetUser->id)
-                ->where('status', 'active')
-                ->lockForUpdate()
-                ->get();
-
-            if ($activeStrikes->isEmpty()) {
-                throw new ConflictHttpException('User has no active strikes to reset.');
-            }
-
-            $cleanReason = trim($reason);
-            $cycleBefore = $this->getCurrentCycle((int) $targetUser->id);
-            $resetIds = [];
-
-            foreach ($activeStrikes as $strike) {
-                $strike->update([
-                    'status' => 'reset',
-                    'resolved_by_id' => $admin->id,
-                    'resolved_at' => now(),
-                    'resolution_note' => $cleanReason,
-                ]);
-                $resetIds[] = (int) $strike->id;
-            }
-
-            $nextCycle = $this->getCurrentCycle((int) $targetUser->id);
-
-            AuditLogService::log(
-                actorId: (int) $admin->id,
-                actorRole: $admin->role ?? 'admin',
-                actionType: 'PENALTY_CYCLE_RESET',
-                entityType: 'user',
-                entityId: (int) $targetUser->id,
-                beforeState: [
-                    'cycle_number' => $cycleBefore,
-                    'active_strikes_count' => count($resetIds),
-                ],
-                afterState: [
-                    'cycle_number' => $nextCycle,
-                    'active_strikes_count' => 0,
-                    'reset_strike_ids' => $resetIds,
-                    'comment' => $cleanReason,
-                ]
-            );
-
-            $this->safeNotify(function () use ($targetUser, $admin, $cleanReason) {
-                NotificationService::notifyUser(
-                    userId: (int) $targetUser->id,
-                    type: 'penalty_strikes_reset',
-                    module: 'Penalties',
-                    title: 'Compliance Strikes Reset',
-                    message: "Your active compliance strikes were reset to 0/3 by {$admin->name}. Reason: \"{$cleanReason}\"",
-                    recordLink: '/penalties',
-                    recordType: 'user',
-                    recordId: (int) $targetUser->id
-                );
-            });
-
-            return [
-                'user_id' => (int) $targetUser->id,
-                'reset_count' => count($resetIds),
-                'current_cycle' => $nextCycle,
-            ];
-        });
+        return [
+            'user' => [
+                'id' => (int) $user->id,
+                'employee_id' => $user->employee_id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'department' => $user->department,
+                'role' => $user->role,
+                'grade' => $user->grade,
+                'avatar_url' => $user->avatar_url,
+            ],
+            'active_strikes_count' => $activeCount,
+            'standing' => self::resolveStanding($activeCount),
+            'is_penalized' => $activeCount >= self::HOLD_THRESHOLD,
+            'current_cycle' => $currentCycle,
+            'totals' => [
+                'active_strikes_count' => $activeCount,
+                'waived_strikes_count' => $allStrikes->where('status', 'waived')->count(),
+                'reset_strikes_count' => $allStrikes->where('status', 'reset')->count(),
+                'total_strikes_count' => $allStrikes->count(),
+                'overdue_monetary_total' => $formattedMonetary['total_amount'],
+                'overdue_monetary_count' => $formattedMonetary['count'],
+            ],
+            'active_strikes' => $activeStrikes->all(),
+            'history_strikes' => $historyStrikes->all(),
+            'all_strikes' => $allStrikes->values()->all(),
+            'overdue_monetary_penalties' => $formattedMonetary,
+            'audit_trail' => $auditTrail,
+        ];
     }
 
     private function recordAutomaticStrike(
@@ -931,7 +790,7 @@ class PenaltyStrikeService
                     userId: $userId,
                     type: 'penalty_strike_issued',
                     module: 'Penalties',
-                    title: "Compliance Strike Recorded ({$activeCount}/3)",
+                    title: "Compliance Strike Recorded ({$activeCount} Active)",
                     message: $strike->reason,
                     recordLink: '/penalties',
                     recordType: 'penalty_strike',

@@ -214,18 +214,18 @@ describe("CashAdvanceTable Disbursement Column", () => {
     },
   ];
 
-  it("renders Disbursement column header on both employee and admin tables after Date Requested", () => {
+  it("renders Disbursement column header on both employee and admin tables before Date Requested", () => {
     const empWrapper = mount(CashAdvanceTable, {
       props: { rows: sampleRows, isAdmin: false, isLoading: false },
     });
     const empHeaders = empWrapper.findAll("thead th").map((th) => th.text());
     expect(empHeaders).toEqual([
-      "Purpose",
-      "Amount",
-      "Date Requested",
-      "Disbursement",
-      "Due Date",
+      "Description",
       "Status",
+      "Disbursement",
+      "Date Requested",
+      "Due Date",
+      "Amount",
       "Actions",
     ]);
 
@@ -234,18 +234,18 @@ describe("CashAdvanceTable Disbursement Column", () => {
     });
     const adminHeaders = adminWrapper.findAll("thead th").map((th) => th.text());
     expect(adminHeaders).toEqual([
-      "Purpose",
-      "User",
-      "Amount",
-      "Date Requested",
-      "Disbursement",
-      "Due Date",
+      "Description",
+      "Submitted By",
       "Status",
+      "Disbursement",
+      "Date Requested",
+      "Due Date",
+      "Amount",
       "Actions",
     ]);
   });
 
-  it("displays green, orange/amber, red, neutral Disbursed, and dash states matching StatusBadge styling", () => {
+  it("displays green, orange/amber, red, green Disbursed, and dash states matching StatusBadge styling", () => {
     const wrapper = mount(CashAdvanceTable, {
       props: { rows: sampleRows, isAdmin: false, isLoading: false },
     });
@@ -285,17 +285,17 @@ describe("CashAdvanceTable Disbursement Column", () => {
       expect.arrayContaining(["bg-red-50", "text-red-700", "border-red-300"]),
     );
 
-    // Already disbursed -> neutral Disbursed pill with actual date tooltip
+    // Already disbursed -> green success Disbursed pill with actual date tooltip
     expect(badges[5].text()).toBe("Disbursed");
     expect(badges[5].classes()).toEqual(
-      expect.arrayContaining(["bg-slate-100", "text-slate-700", "border-slate-300"]),
+      expect.arrayContaining(["bg-emerald-50", "text-emerald-700", "border-emerald-300"]),
     );
     expect(badges[5].attributes("title")).toBe("Disbursed on Nov 20, 2026");
 
     // Rejected & missing expected_disbursement_date -> em dash
     const trs = wrapper.findAll("tbody tr");
-    expect(trs[6].findAll("td")[3].text()).toBe("—");
-    expect(trs[7].findAll("td")[3].text()).toBe("—");
+    expect(trs[6].findAll("td")[2].text()).toBe("—");
+    expect(trs[7].findAll("td")[2].text()).toBe("—");
   });
 
   it("sorts rows by expected disbursement date when clicking Disbursement header", async () => {
@@ -303,7 +303,7 @@ describe("CashAdvanceTable Disbursement Column", () => {
       props: { rows: sampleRows.slice(0, 4), isAdmin: false, isLoading: false },
     });
 
-    const disbursementSortBtn = wrapper.findAll("thead th button")[3];
+    const disbursementSortBtn = wrapper.findAll("thead th button")[2];
     await disbursementSortBtn.trigger("click");
 
     const purposesAsc = wrapper.findAll("tbody tr td:first-child").map((td) => td.text());
@@ -322,5 +322,33 @@ describe("CashAdvanceTable Disbursement Column", () => {
       "Red 3 Days",
       "Red Due Today",
     ]);
+  });
+
+  it("exposes Revert to Pending action only for eligible non-owned admin rows", () => {
+    const wrapper = mount(CashAdvanceTable, {
+      props: {
+        rows: [
+          { id: 1, userId: 2, purpose: "Approved CA", user: "Emp", amount: 1000, created_at: "2026-08-25T08:00:00Z", status: "approved" },
+          { id: 2, userId: 99, purpose: "Own Rejected CA", user: "Admin", amount: 1000, created_at: "2026-08-24T08:00:00Z", status: "rejected" },
+          { id: 3, userId: 2, purpose: "Disbursed CA", user: "Emp", amount: 1000, created_at: "2026-08-23T08:00:00Z", status: "disbursed" },
+        ],
+        isAdmin: true,
+        currentUserId: 99,
+        isLoading: false,
+      },
+      global: {
+        stubs: {
+          ActionDropdownMenu: {
+            props: ["actions"],
+            template: "<div class='actions-stub'>{{ actions.filter(a => a.visible).map(a => a.label).join(',') }}</div>",
+          },
+        },
+      },
+    });
+
+    const trs = wrapper.findAll("tbody tr");
+    expect(trs[0].find(".actions-stub").text()).toContain("Revert to Pending");
+    expect(trs[1].find(".actions-stub").text()).not.toContain("Revert to Pending");
+    expect(trs[2].find(".actions-stub").text()).not.toContain("Revert to Pending");
   });
 });

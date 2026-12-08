@@ -4,6 +4,7 @@ import { useRouter } from "vue-router";
 import { useCashAdvanceStore } from "@/stores/cashAdvance";
 import { useLiquidationStore } from "@/stores/liquidation";
 import { useReceiptStore } from "@/stores/receipts";
+import { usePenaltyStore } from "@/stores/penalty";
 import { useAuthStore } from "@/stores/auth";
 import { useToast } from "@/composables/useToast";
 import StatusBadge from "@/components/base/StatusBadge.vue";
@@ -42,7 +43,10 @@ import {
 } from "@/composables/useCurrencyRates";
 import { formatPeso, formatDate, truncateText } from "@/utils/formatters";
 import { numberOrZero } from "@/utils/numbers";
-import { getRequiredActionLabel } from "@/utils/requestActionIndicator";
+import {
+  getRequiredActionLabel,
+  canAdminRevertRequest,
+} from "@/utils/requestActionIndicator";
 import {
   computePenaltyDaysPastGrace,
   isLiquidationOverdue,
@@ -55,7 +59,6 @@ import { firstFilePathField } from "@/utils/receiptUtils";
 import { createDefaultTemplateData } from "@/utils/sbsiReportTemplateUtils";
 import { apiFetch } from "@/utils/apiFetch";
 import {
-  Activity,
   AlertTriangle,
   ArrowLeft,
   CheckCircle,
@@ -63,6 +66,7 @@ import {
   FilePieChart,
   Pencil,
   Plus,
+  RotateCcw,
   Trash2,
   Upload,
   Wallet,
@@ -72,6 +76,7 @@ import {
 const store = useCashAdvanceStore();
 const liqStore = useLiquidationStore();
 const receiptStore = useReceiptStore();
+const penaltyStore = usePenaltyStore();
 const auth = useAuthStore();
 const router = useRouter();
 const { addToast } = useToast();
@@ -79,12 +84,20 @@ const { fetchRates, sumReceiptsPhpAmount } = useCurrencyRates();
 
 /** Refresh both stores in parallel — balance is now authoritative in the DB */
 async function refreshAll() {
-  await Promise.all([
+  const requests = [
     liqStore.fetchSettlements(),
     store.fetchAll(),
     receiptStore.fetchCategories(),
     fetchRates(),
-  ]);
+  ];
+  if (!auth.isAdmin) {
+    requests.push(
+      penaltyStore.fetchMyPenalties().catch((err) => {
+        console.error("Failed to fetch overdue penalties", err);
+      }),
+    );
+  }
+  await Promise.all(requests);
 }
 
 const selectedAdvance = ref(null);
@@ -139,16 +152,20 @@ const reviewingCase = ref(null);
 const {
   approvingId,
   rejectingId,
+  revertingId,
   revisionAction,
   confirmPassword,
   rejectionComment,
   isReviewSubmitting,
   openApproveModal,
   openRejectModal,
+  openRevertModal,
   cancelApprove,
   cancelReject,
+  cancelRevert,
   confirmApprove,
   confirmReject,
+  confirmRevert,
 } = useLiquidationDecisions(
   liqStore,
   addToast,
@@ -174,11 +191,10 @@ const statusFilters = [
   "All",
   "Pending",
   "Under Review",
+  "Revise",
   "Approved",
   "Liquidated",
-  "Incomplete",
   "Overpayment",
-  "Rejected",
   "Overdue",
 ];
 const employeeStatusFilters = [
@@ -186,19 +202,17 @@ const employeeStatusFilters = [
   "Under Review",
   "Revise",
   "Signed",
-  "Incomplete",
   "Overpayment",
   "Liquidated",
-  "Rejected",
   "Overdue",
 ];
 const employeeLiquidationColumns = [
-  { key: "purpose", label: "Purpose", sortKey: "purpose" },
+  { key: "purpose", label: "Description", sortKey: "purpose" },
+  { key: "status", label: "Status", align: "center", sortKey: "status" },
   { key: "date", label: "Date Issued", sortKey: "date" },
   { key: "dueDate", label: "Due Date", sortKey: "dueDate" },
   { key: "amount", label: "Amount", align: "right", sortKey: "amount" },
   { key: "balance", label: "Balance", align: "right", sortKey: "balance" },
-  { key: "status", label: "Status", align: "center", sortKey: "status" },
   { key: "actions", label: "Action", align: "center" },
 ];
 const receiptCategoryOptions = computed(() => receiptStore.categories || []);
@@ -241,6 +255,9 @@ const hasIncompleteReceiptFields = computed(() => {
     if (receipt.ocrStatus && receipt.ocrStatus !== "done") return true;
     const ocrData = receipt.ocrData || {};
     const amount = Number(ocrData.amount);
+    const eventType = String(
+      receipt.eventType || receipt.event_type || ocrData.event_type || "",
+    ).trim();
 
     return (
       !String(ocrData.vendor || "").trim() ||
@@ -248,6 +265,7 @@ const hasIncompleteReceiptFields = computed(() => {
       !String(ocrData.tin || "").trim() ||
       !String(ocrData.invoiceNumber || "").trim() ||
       !receipt.categoryId ||
+      !eventType ||
       !Number.isFinite(amount) ||
       amount <= 0
     );
@@ -261,7 +279,10 @@ const currentAdvanceBalance = computed(() =>
 const isExpenseBelowRequiredBalance = computed(
   () =>
     Boolean(selectedAdvance.value) &&
-    isExpenseBelowBalance(totalExpenseAmount.value, currentAdvanceBalance.value),
+    isExpenseBelowBalance(
+      totalExpenseAmount.value,
+      currentAdvanceBalance.value,
+    ),
 );
 
 const variance = computed(() => {
@@ -310,7 +331,6 @@ const NON_NEW_LIQUIDATION_STATUSES = new Set([
   "pending",
   "under-review",
   "revise",
-  "rejected",
   "approved",
   "liquidated",
 ]);
@@ -457,12 +477,17 @@ watch(employeeTotalPages, (pages) => {
 });
 
 const tableColumns = [
-  { key: "purpose", label: "Purpose" },
-  { key: "requestorName", label: "Requestor Name" },
+  { key: "purpose", label: "Description" },
+  { key: "requestorName", label: "Submitted By" },
+  { key: "status", label: "Status", align: "center" },
   { key: "dateSubmitted", label: "Date Submitted" },
   { key: "dueDate", label: "Due Date" },
-  { key: "cashAdvanceAmount", label: "Cash Advance Amount", align: "right" },
-  { key: "status", label: "Status", align: "center" },
+  {
+    key: "cashAdvanceAmount",
+    label: "Cash Advance Amount",
+    align: "right",
+    headerClass: "max-w-[116px]",
+  },
   { key: "actions", sortKey: "databaseId", label: "Actions", align: "center" },
 ];
 
@@ -479,9 +504,9 @@ const mapBackendStatusToDisplayStatus = (backendStatus, row, acceptedTotal) => {
   if (backendStatus === "pending") return "Pending";
   if (backendStatus === "under-review" || backendStatus === "under review")
     return "Under Review";
+  if (backendStatus === "revise") return "Revise";
   if (backendStatus === "approved") return "Approved";
   if (backendStatus === "liquidated") return "Liquidated";
-  if (backendStatus === "rejected") return "Rejected";
   if (backendStatus === "incomplete") return "Incomplete";
   return calculateLiquidationStatus(row, acceptedTotal);
 };
@@ -509,7 +534,9 @@ const sourceCases = computed(() => {
         categoryId:
           Number(r.expense_category_id ?? defaultReceiptCategoryId.value) ||
           null,
-        invoiceNumber: r.invoice_number || "N/A",
+        invoiceNumber: r.invoice_number || "",
+        eventType: r.event_type || r.eventType || "",
+        fileType: r.file_type || r.fileType || "",
         transactionDate: r.transaction_date || r.created_at,
         tinNumber: r.tin || "N/A",
         items: r.items || [],
@@ -590,6 +617,7 @@ const sourceCases = computed(() => {
       shortfallExplanation: item.shortfall_explanation || "",
       adminNote: item.admin_note || "",
       revision_count: item.revision_count ?? 0,
+      rawStatus: String(item.status || "").toLowerCase(),
       cash_advance: item.cash_advance || null,
       audit_trail: item.audit_trail || item.cash_advance?.audit_trail || [],
       status_history:
@@ -776,7 +804,9 @@ const isReviewingOwnLiquidation = computed(() => {
 
 const liquidationKpis = computed(() => {
   const rows = liquidationRows.value;
-  const incomplete = rows.filter((item) => item.status === "Incomplete").length;
+  const pendingReview = rows.filter((item) =>
+    ["Pending", "Under Review", "Revise"].includes(item.status),
+  ).length;
   const liquidated = rows.filter((item) => item.status === "Liquidated").length;
   const outstanding = rows.reduce(
     (sum, item) => sum + numberOrZero(item.outstandingBalance),
@@ -794,9 +824,9 @@ const liquidationKpis = computed(() => {
       accent: "bg-accent",
     },
     {
-      label: "Incomplete",
-      value: incomplete,
-      sub: "Pending clearance",
+      label: "Pending Review",
+      value: pendingReview,
+      sub: "Awaiting clearance",
       icon: AlertTriangle,
       iconBg: "bg-amber-500/10",
       iconColor: "text-amber-500",
@@ -836,21 +866,12 @@ const employeeLiquidationKpis = computed(() => {
     0,
   );
 
-  const terminalStatuses = new Set(["Liquidated", "Settled", "Rejected"]);
-  const activeAdvances = employeeVisibleAdvances.value.filter(
-    (item) => !terminalStatuses.has(employeeAdvanceStatus(item)),
-  ).length;
+  const currentPenalties = numberOrZero(
+    penaltyStore.overdueMonetaryPenalties?.unpaid_total ??
+      penaltyStore.overdueMonetaryPenalties?.total_amount,
+  );
 
   return [
-    {
-      label: "Active Advances",
-      value: activeAdvances,
-      sub: "To reconcile",
-      icon: Activity,
-      iconBg: "bg-amber-500/10",
-      iconColor: "text-amber-500",
-      accent: "bg-amber-500",
-    },
     {
       label: "Ready to Liquidate",
       value: readyForLiquidation,
@@ -878,18 +899,24 @@ const employeeLiquidationKpis = computed(() => {
       iconColor: "text-blue-900",
       accent: "bg-blue-900",
     },
+    {
+      label: "Current Penalties",
+      value: formatPeso(currentPenalties),
+      sub: "Remaining overdue penalties",
+      icon: AlertTriangle,
+      iconBg: currentPenalties > 0 ? "bg-red-500/10" : "bg-emerald-500/10",
+      iconColor: currentPenalties > 0 ? "text-red-500" : "text-emerald-500",
+      accent: currentPenalties > 0 ? "bg-red-500" : "bg-emerald-500",
+    },
   ];
 });
 
 function employeeAdvanceStatus(advance) {
-  const linkedLiquidation = liqStore.settlements.find(
-    (settlement) => settlement.cash_advance_id === advance.id,
-  );
+  const linkedLiquidation = findLiquidationForAdvance(advance);
   const linkedLiquidationStatus = String(
     linkedLiquidation?.status || "",
   ).toLowerCase();
 
-  if (linkedLiquidationStatus === "rejected") return "Rejected";
   if (linkedLiquidationStatus === "revise") return "Revise";
   if (
     linkedLiquidationStatus === "pending" ||
@@ -1032,13 +1059,13 @@ function handleNewLiquidation() {
 
 function findLiquidationForAdvance(advance) {
   if (!advance) return null;
-  return (
-    liqStore.settlements.find(
-      (settlement) =>
-        String(settlement.cash_advance_id ?? settlement.cashAdvanceId) ===
-        String(advance.id),
-    ) || null
+  const matches = liqStore.settlements.filter(
+    (settlement) =>
+      String(settlement.cash_advance_id ?? settlement.cashAdvanceId) ===
+      String(advance.id),
   );
+  if (matches.length <= 1) return matches[0] || null;
+  return [...matches].sort((a, b) => Number(b.id || 0) - Number(a.id || 0))[0];
 }
 
 function employeeAdvanceActions(row) {
@@ -1063,10 +1090,7 @@ function employeeAdvanceActions(row) {
       icon: Trash2,
       variant: "danger",
       visible: !!settlement && settlementStatus === "pending",
-      handler: () => {
-        deletingLiqId.value = settlement.id;
-        isDeleteLiqModalOpen.value = true;
-      },
+      handler: () => handleDeleteLiquidationForRow(settlement),
     },
   ];
 }
@@ -1078,7 +1102,9 @@ const selectedAdvanceAcknowledged = computed(() =>
 const selectedAdvanceIsPhase2 = computed(() => {
   if (existingLiquidation.value) return true;
   const status = normalizeAdvanceStatus(selectedAdvance.value);
-  return PHASE_2_ADVANCE_STATUSES.has(status) || status === "pending-under-review";
+  return (
+    PHASE_2_ADVANCE_STATUSES.has(status) || status === "pending-under-review"
+  );
 });
 
 const selectedAdvanceCanLiquidate = computed(() => {
@@ -1100,6 +1126,16 @@ function canProceedWithLiquidationSubmission() {
       title: "Acknowledgement Required",
       message:
         "Please acknowledge the cash advance (sign) before submitting a liquidation. Preview only until Phase 2.",
+      type: "danger",
+    });
+    return false;
+  }
+
+  if (hasIncompleteReceiptFields.value) {
+    addToast({
+      title: "Incomplete Receipt Details",
+      message:
+        "Please complete all required receipt fields (including Type of Event) before submitting.",
       type: "danger",
     });
     return false;
@@ -1173,18 +1209,21 @@ const isEditingReviseLiquidation = computed(
 
 const isDeleteLiqModalOpen = ref(false);
 const deletingLiqId = ref(null);
+const isDeletingLiquidation = ref(false);
 
 function handleDeleteLiquidation() {
-  if (!existingLiquidation.value) return;
+  if (!existingLiquidation.value || isDeletingLiquidation.value) return;
   deletingLiqId.value = existingLiquidation.value.id;
   isDeleteLiqModalOpen.value = true;
 }
 
 async function confirmDeleteLiquidation(password) {
-  if (!deletingLiqId.value) return;
+  if (!deletingLiqId.value || isDeletingLiquidation.value) return;
+  const targetId = deletingLiqId.value;
   try {
+    isDeletingLiquidation.value = true;
     submitting.value = true;
-    await liqStore.deleteSettlement(deletingLiqId.value, password);
+    await liqStore.deleteSettlement(targetId, password);
     addToast({
       title: "Deleted",
       message: "Liquidation settlement deleted successfully.",
@@ -1202,6 +1241,7 @@ async function confirmDeleteLiquidation(password) {
       type: "danger",
     });
   } finally {
+    isDeletingLiquidation.value = false;
     submitting.value = false;
   }
 }
@@ -1225,7 +1265,7 @@ function getEmployeeAdvanceActionLabel(row) {
 }
 
 function getActions(row) {
-  const status = String(row.status || "").toLowerCase();
+  const status = String(row.rawStatus || row.status || "").toLowerCase();
   const isRevise = status === "revise";
   return [
     {
@@ -1239,6 +1279,15 @@ function getActions(row) {
       icon: Eye,
       visible: true,
       handler: () => openReview(row),
+    },
+    {
+      label: "Revert to Pending",
+      icon: RotateCcw,
+      visible: canAdminRevertRequest(row, "liquidation", {
+        isAdmin: auth.isAdmin,
+        currentUserId: auth.user?.id ?? null,
+      }),
+      handler: () => openRevertModal(row),
     },
     {
       label: "Delete",
@@ -1276,6 +1325,7 @@ function handleEditLiquidation(row) {
 }
 
 function handleDeleteLiquidationForRow(row) {
+  if (isDeletingLiquidation.value) return;
   deletingLiqId.value = row.id;
   isDeleteLiqModalOpen.value = true;
 }
@@ -1322,7 +1372,10 @@ function selectAdvance(adv) {
             date: r.transaction_date,
             tin: r.tin || "",
             invoiceNumber: r.invoice_number || "",
+            eventType: r.event_type || r.eventType || "",
+            fileType: r.file_type || r.fileType || "",
             location: r.location || "",
+            notes: r.notes || "",
             currency: r.currency || "PHP",
             ...extractReceiptFxSnapshot(r, r.currency || "PHP"),
             vatClassification: vatClass,
@@ -1471,10 +1524,10 @@ function selectAdvance(adv) {
 async function abortLiquidationDraftReceipts() {
   if (submitted.value) return;
   const existingIds = new Set(
-    (existingLiquidation.value?.receipts || []).map((r) => r.id)
+    (existingLiquidation.value?.receipts || []).map((r) => r.id),
   );
   const draftsToDelete = receipts.value.filter(
-    (r) => r.id && !existingIds.has(r.id) && !String(r.id).startsWith("temp-")
+    (r) => r.id && !existingIds.has(r.id) && !String(r.id).startsWith("temp-"),
   );
 
   if (draftsToDelete.length === 0) return;
@@ -1486,9 +1539,12 @@ async function abortLiquidationDraftReceipts() {
           method: "DELETE",
         });
       } catch (err) {
-        console.error(`Failed to delete liquidation receipt draft ${r.id}:`, err);
+        console.error(
+          `Failed to delete liquidation receipt draft ${r.id}:`,
+          err,
+        );
       }
-    })
+    }),
   );
 }
 
@@ -1658,9 +1714,14 @@ function closeReceiptDetails() {
   pendingReceiptDecision.value = "";
 }
 
-function setReceiptDecision(receiptId, decision) {
+function setReceiptDecision(receiptId, decision, notes = "") {
   const receipt = reviewReceipts.value.find((item) => item.id === receiptId);
-  if (receipt) receipt.decision = decision;
+  if (receipt) {
+    receipt.decision = decision;
+    if (decision === "rejected" && notes) {
+      receipt.notes = notes;
+    }
+  }
 }
 
 function requestReceiptDecision(decision) {
@@ -1681,10 +1742,12 @@ function cancelReceiptDecision() {
   pendingReceiptDecision.value = "";
 }
 
-function confirmReceiptDecision() {
+function confirmReceiptDecision(payload = {}) {
   if (!selectedReceipt.value || !pendingReceiptDecision.value) return;
-  setReceiptDecision(selectedReceipt.value.id, pendingReceiptDecision.value);
-  if (pendingReceiptDecision.value === "rejected") {
+  const reason = String(payload?.reason || "").trim();
+  const decision = pendingReceiptDecision.value;
+  setReceiptDecision(selectedReceipt.value.id, decision, reason);
+  if (decision === "rejected") {
     pendingReceiptDecision.value = "";
     receiptDetailsOpen.value = false;
     addToast({
@@ -1693,7 +1756,7 @@ function confirmReceiptDecision() {
         "Rejecting a receipt also rejects the entire liquidation settlement.",
       type: "danger",
     });
-    openRejectModal();
+    openRejectModal("revise", reason);
     return;
   }
   pendingReceiptDecision.value = "";
@@ -1729,7 +1792,8 @@ const { checkDeepLink: checkAdvanceDeepLink } = useNotificationDeepLink({
   queryKey: "advance",
   verifyUrl: (id) => `/api/serms/cash-advances/${id}`,
   onOpenRecord: (record) => {
-    const adv = store.items.find((a) => String(a.id) === String(record.id)) || record;
+    const adv =
+      store.items.find((a) => String(a.id) === String(record.id)) || record;
     openSettlementModal(adv, "view");
   },
 });
@@ -1750,11 +1814,7 @@ onMounted(async () => {
         <h1
           class="text-2xl font-bold leading-tight font-heading text-slate-800"
         >
-          {{
-            auth.isAdmin
-              ? "Liquidation Console"
-              : "Liquidation"
-          }}
+          {{ auth.isAdmin ? "Liquidation Console" : "Liquidation" }}
         </h1>
         <p class="mt-1 text-sm text-slate-400">
           {{
@@ -1851,7 +1911,7 @@ onMounted(async () => {
           }}</span>
         </template>
         <template #cell-cashAdvanceAmount="{ row }">
-          <span class="text-sm font-bold text-primary">{{
+          <span class="text-sm font-bold tabular-nums text-primary">{{
             formatPeso(row.cashAdvanceAmount)
           }}</span>
         </template>
@@ -1889,6 +1949,7 @@ onMounted(async () => {
       @view-receipt="viewReceiptDetails"
       @reject="(action) => openRejectModal(action || 'revise')"
       @approve="openApproveModal"
+      @revert="() => openRevertModal()"
     />
 
     <LiquidationReceiptModal
@@ -1906,28 +1967,37 @@ onMounted(async () => {
     <!-- Audit Confirmation Modal -->
     <DecisionConfirmationModal
       v-if="auth.isAdmin"
-      :is-open="!!approvingId || !!rejectingId"
-      :mode="approvingId ? 'approve' : revisionAction || 'revise'"
-      :is-submitting="isReviewSubmitting"
-      :min-comment-length="10"
-      title="Liquidation Settlement Audit"
-      :description="
+      :is-open="!!approvingId || !!rejectingId || !!revertingId"
+      :mode="
         approvingId
-          ? 'Are you sure you want to approve this liquidation settlement? This will mark the cash advance as settled.'
-          : revisionAction === 'revise'
-            ? 'Please provide instructions to request revision of this liquidation settlement.'
-            : 'Please provide a comment to authorize rejecting this liquidation settlement.'
+          ? 'approve'
+          : revertingId
+            ? 'revert'
+            : revisionAction || 'revise'
       "
+      :is-submitting="isReviewSubmitting"
       v-model:password="confirmPassword"
       v-model:comment="rejectionComment"
-      @close="approvingId ? cancelApprove() : cancelReject()"
-      @confirm="approvingId ? confirmApprove() : confirmReject()"
+      @close="
+        approvingId
+          ? cancelApprove()
+          : revertingId
+            ? cancelRevert()
+            : cancelReject()
+      "
+      @confirm="
+        approvingId
+          ? confirmApprove()
+          : revertingId
+            ? confirmRevert()
+            : confirmReject()
+      "
     />
     <BaseKpiGrid
       v-if="!auth.isAdmin"
       :kpis="employeeLiquidationKpis"
       gridClasses="grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
-      :isLoading="store.isLoading"
+      :isLoading="store.isLoading || (penaltyStore.isLoading && !penaltyStore.hasLoaded)"
       :skeletonCount="4"
     />
 
@@ -2002,12 +2072,12 @@ onMounted(async () => {
           </span>
         </template>
         <template #cell-amount="{ row }">
-          <span class="text-sm font-semibold text-slate-700">{{
+          <span class="text-sm font-semibold tabular-nums text-slate-700">{{
             formatPeso(row.amount || 0)
           }}</span>
         </template>
         <template #cell-balance="{ row }">
-          <span class="text-sm font-bold text-primary">{{
+          <span class="text-sm font-bold tabular-nums text-primary">{{
             formatPeso(row.balance || 0)
           }}</span>
         </template>
@@ -2059,15 +2129,15 @@ onMounted(async () => {
       "
       @close="closeSettlementModal"
     >
-      <div class="flex max-h-[90vh] flex-col w-full min-w-0 max-w-full overflow-x-clip">
+      <div
+        class="flex max-h-[90vh] flex-col w-full min-w-0 max-w-full overflow-x-clip"
+      >
         <div
           class="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 w-full min-w-0 shrink-0"
         >
           <div class="flex min-w-0 items-start gap-2">
             <button
-              v-if="
-                settlementModalStep === 'form' && canReturnToAdvanceList
-              "
+              v-if="settlementModalStep === 'form' && canReturnToAdvanceList"
               id="back-to-advance-selection"
               type="button"
               aria-label="Back to cash advances"
@@ -2129,7 +2199,9 @@ onMounted(async () => {
             </button>
           </div>
         </div>
-        <div class="w-full min-w-0 max-w-full flex-1 overflow-y-auto overflow-x-clip">
+        <div
+          class="w-full min-w-0 max-w-full flex-1 overflow-y-auto overflow-x-clip"
+        >
           <LiquidationAdvancePicker
             v-if="settlementModalStep === 'select'"
             :advances="employeeOutstandingAdvances"
@@ -2200,7 +2272,8 @@ onMounted(async () => {
     <DeleteConfirmModal
       v-model="isDeleteLiqModalOpen"
       title="Delete Liquidation Settlement"
-      message="Are you sure you want to delete this pending liquidation request? This will revert the parent cash advance status back to incomplete. This action cannot be undone."
+      message="Are you sure you want to delete this pending liquidation request?"
+      :loading="isDeletingLiquidation"
       @confirm="confirmDeleteLiquidation"
     />
   </div>

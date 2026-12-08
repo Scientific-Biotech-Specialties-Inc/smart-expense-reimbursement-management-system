@@ -3,13 +3,9 @@ import { ref, computed, watch } from "vue";
 import BaseModal from "@/components/base/BaseModal.vue";
 import BaseButton from "@/components/base/BaseButton.vue";
 import {
-  Activity,
   CheckCircle,
-  XCircle,
-  AlertTriangle,
   Eye,
   EyeOff,
-  Wallet,
 } from "lucide-vue-next";
 import { useAuthStore } from "@/stores/auth";
 
@@ -19,7 +15,7 @@ const props = defineProps({
     default: false,
   },
   mode: {
-    type: String, // 'approve' | 'revise' | 'reject' | 'disburse' | 'grant'
+    type: String, // 'approve' | 'revise' | 'reject' | 'disburse' | 'grant' | 'revert'
     required: true,
   },
   isSubmitting: {
@@ -39,6 +35,10 @@ const props = defineProps({
     default: "",
   },
   description: {
+    type: String,
+    default: "",
+  },
+  stepOneDescription: {
     type: String,
     default: "",
   },
@@ -70,6 +70,22 @@ const props = defineProps({
     type: String,
     default: "",
   },
+  requirePassword: {
+    type: Boolean,
+    default: true,
+  },
+  zIndexClass: {
+    type: String,
+    default: "z-50",
+  },
+  confirmLabel: {
+    type: String,
+    default: "",
+  },
+  commentPlaceholder: {
+    type: String,
+    default: "",
+  },
 });
 
 const emit = defineEmits([
@@ -84,6 +100,7 @@ const emit = defineEmits([
 const auth = useAuthStore();
 const isConfirmStep = ref(false);
 const showConfirmPassword = ref(false);
+const commentTouched = ref(false);
 // Freeze mode while closing so parent prop resets don't flash another mode's icon/text during the exit transition
 const effectiveMode = ref(props.mode);
 
@@ -113,15 +130,56 @@ watch(
     if (open) {
       isConfirmStep.value = false;
       showConfirmPassword.value = false;
+      commentTouched.value = false;
     }
   },
 );
 
+const isCommentMode = computed(() =>
+  ["reject", "revise", "revert"].includes(effectiveMode.value),
+);
+
+const isTwoStep = computed(() => isCommentMode.value && props.requirePassword);
+
+const stepOneLabel = computed(() => {
+  if (effectiveMode.value === "revert") return "Revert reason";
+  if (effectiveMode.value === "revise") return "Revision instructions";
+  return "Rejection reason";
+});
+
+const stepOneMessage = computed(() => {
+  const defaultMessage =
+    effectiveMode.value === "revert"
+      ? "Provide a reason for reverting this request to Pending."
+      : effectiveMode.value === "revise"
+        ? "Provide revision instructions for the applicant."
+        : "Provide a reason for rejecting this request.";
+  if (isTwoStep.value) {
+    return props.stepOneDescription || defaultMessage;
+  }
+  return props.description || defaultMessage;
+});
+
+const trimmedCommentLength = computed(
+  () => (localComment.value || "").trim().length,
+);
+
+const commentValidationError = computed(() => {
+  if (!commentTouched.value) return "";
+  if (trimmedCommentLength.value < props.minCommentLength) {
+    return `Please enter at least ${props.minCommentLength} characters.`;
+  }
+  if ((localComment.value || "").length > props.maxCommentLength) {
+    return `Must be ${props.maxCommentLength} characters or fewer.`;
+  }
+  return "";
+});
+
 const isRejectNextDisabled = computed(() => {
-  const len = (localComment.value || "").trim().length;
+  const len = trimmedCommentLength.value;
   return (
     len < props.minCommentLength ||
-    len > props.maxCommentLength ||
+    (localComment.value || "").length > props.maxCommentLength ||
     props.isSubmitting
   );
 });
@@ -131,75 +189,96 @@ const isProceedDisabled = computed(() => {
     effectiveMode.value === "approve" &&
     props.requiresSecondaryAudit &&
     !props.secondaryAuditConfirmed;
+  const missingPassword =
+    props.requirePassword && !localPassword.value?.trim();
+  const invalidComment =
+    !props.requirePassword && isCommentMode.value && isRejectNextDisabled.value;
   return (
-    !localPassword.value?.trim() || missingSecondaryAudit || props.isSubmitting
+    missingPassword ||
+    invalidComment ||
+    missingSecondaryAudit ||
+    props.isSubmitting
   );
 });
 
 const config = computed(() => {
   if (effectiveMode.value === "approve") {
     return {
-      icon: CheckCircle,
       headerBgClass: "bg-emerald-50/80",
-      iconWrapperClass:
-        "bg-emerald-50 text-emerald-600 border border-emerald-200",
+      headerTitleClass: "text-emerald-700",
       title: props.title || "Approve Request",
       promptTitle: "Confirm Approval",
       promptMessage:
         props.description ||
-        "Are you sure you want to approve this request? Please verify your identity by entering your password.",
+        (props.requirePassword
+          ? "Enter your password to approve this request."
+          : "Confirm approval of this item."),
+      confirmLabel: props.confirmLabel || "Approve",
       proceedBtnClass: "btn-primary",
     };
   }
   if (effectiveMode.value === "disburse") {
     return {
-      icon: Activity,
       headerBgClass: "bg-slate-50/80",
-      iconWrapperClass: "bg-accent/10 text-accent border border-accent/20",
+      headerTitleClass: "text-slate-700",
       title: props.title || "Disburse Request",
       promptTitle: "Confirm Disbursement",
       promptMessage:
-        props.description ||
-        "Are you sure you want to disburse this request? Please verify your identity by entering your password.",
+        props.description || "Enter your password to disburse this request.",
+      confirmLabel: props.confirmLabel || "Disburse",
       proceedBtnClass: "btn-primary",
     };
   }
   if (effectiveMode.value === "grant") {
     return {
-      icon: Wallet,
       headerBgClass: "bg-emerald-50/80",
-      iconWrapperClass:
-        "bg-emerald-50 text-emerald-600 border border-emerald-200",
+      headerTitleClass: "text-emerald-700",
       title: props.title || "Grant Reimbursement",
       promptTitle: "Confirm Grant",
       promptMessage:
         props.description ||
-        "Are you sure you want to mark this approved claim as granted? Please verify your identity.",
+        "Enter your password to mark this claim as granted.",
+      confirmLabel: props.confirmLabel || "Grant",
+      proceedBtnClass: "btn-primary",
+    };
+  }
+  if (effectiveMode.value === "revert") {
+    return {
+      headerBgClass: "bg-amber-50/80",
+      headerTitleClass: "text-amber-700",
+      title: props.title || "Revert Request to Pending",
+      promptTitle: "Confirm Revert to Pending",
+      promptMessage:
+        props.description ||
+        "Enter your password to revert this request to Pending.",
+      confirmLabel: props.confirmLabel || "Revert",
       proceedBtnClass: "btn-primary",
     };
   }
   if (effectiveMode.value === "revise") {
     return {
-      icon: AlertTriangle,
       headerBgClass: "bg-yellow-50/80",
-      iconWrapperClass: "bg-orange-50 text-orange-600 border border-orange-200",
+      headerTitleClass: "text-yellow-700",
       title: props.title || "Request Revision",
       promptTitle: "Confirm Revision Request",
       promptMessage:
         props.description ||
-        "Are you sure you want to return this request for revision? The applicant will be asked to revise and resubmit. After 3 revisions, it will be automatically rejected.",
+        "Enter your password to request revision. Auto-rejects after 3 revisions.",
+      confirmLabel: props.confirmLabel || "Request Revision",
       proceedBtnClass: "btn-primary",
     };
   }
   return {
-    icon: XCircle,
     headerBgClass: "bg-red-50/80",
-    iconWrapperClass: "bg-red-50 text-red-600 border border-red-200",
+    headerTitleClass: "text-red-700",
     title: props.title || "Reject Request",
     promptTitle: "Confirm Rejection",
     promptMessage:
       props.description ||
-      "Are you sure you want to reject this request? This will count toward the 3-strike limit; after 3 returns it becomes automatically rejected.",
+      (props.requirePassword
+        ? "Enter your password to reject this request. Counts toward the 3-strike limit."
+        : "Provide a reason for rejecting this item."),
+    confirmLabel: props.confirmLabel || "Reject",
     proceedBtnClass: "btn-danger",
   };
 });
@@ -209,9 +288,15 @@ function handleClose() {
 }
 
 function handleRejectNext() {
-  if (!isRejectNextDisabled.value) {
-    isConfirmStep.value = true;
+  commentTouched.value = true;
+  if (isRejectNextDisabled.value) {
+    return;
   }
+  if (!props.requirePassword) {
+    emit("confirm");
+    return;
+  }
+  isConfirmStep.value = true;
 }
 
 function handleFinalConfirm() {
@@ -225,66 +310,93 @@ function handleFinalConfirm() {
 <template>
   <BaseModal
     :isOpen="isOpen"
+    :z-index-class="zIndexClass"
+    :title="isConfirmStep && isCommentMode ? config.promptTitle : config.title"
+    :description="isCommentMode && !isConfirmStep ? stepOneMessage : config.promptMessage"
     @close="handleClose"
-    contentClass="!p-0 overflow-hidden"
+    contentClass="!p-0 gap-0 overflow-hidden"
   >
     <!-- Header -->
     <div
-      class="border-b border-slate-200 px-5 py-4 flex items-center gap-3"
+      class="border-b border-slate-200 px-6 py-4 flex items-center justify-between gap-3"
       :class="config.headerBgClass"
     >
-      <div
-        class="flex h-9 w-9 items-center justify-center rounded-lg"
-        :class="config.iconWrapperClass"
+      <h3
+        class="font-heading text-lg font-bold tracking-tight"
+        :class="config.headerTitleClass"
       >
-        <component :is="config.icon" class="w-5 h-5" />
-      </div>
-      <div>
-        <h3 class="font-heading text-sm font-bold text-slate-800">
-          {{
-            isConfirmStep && (effectiveMode === "reject" || effectiveMode === "revise")
-              ? config.promptTitle
-              : config.title
-          }}
-        </h3>
-      </div>
+        {{
+          isConfirmStep && isCommentMode
+            ? config.promptTitle
+            : config.title
+        }}
+      </h3>
+      <span
+        v-if="isTwoStep"
+        data-testid="decision-step-counter"
+        class="text-xs font-medium tabular-nums shrink-0 opacity-80"
+        :class="config.headerTitleClass"
+      >
+        Step {{ isConfirmStep ? 2 : 1 }} of 2
+      </span>
     </div>
 
     <!-- Content Area -->
-    <div class="p-5 flex flex-col gap-4">
-      <!-- REJECT/REVISE: Step 1 (Enter Comment) -->
+    <div class="px-6 pt-4 pb-5 flex flex-col gap-3.5">
+      <!-- REJECT/REVISE/REVERT: Step 1 (or single-step when password not required) -->
       <template
-        v-if="(effectiveMode === 'reject' || effectiveMode === 'revise') && !isConfirmStep"
+        v-if="
+          isCommentMode && !isConfirmStep
+        "
       >
-        <p class="text-sm font-medium text-slate-600 leading-relaxed">
-          {{
-            effectiveMode === "revise"
-              ? "Please provide clear instructions for the applicant to revise and resubmit."
-              : "Please provide a specific reason for rejecting this request. The applicant will be notified of this comment."
-          }}
+        <p class="text-sm text-slate-600 leading-relaxed">
+          {{ stepOneMessage }}
         </p>
 
-        <div class="input-wrapper">
+        <div class="space-y-1.5">
+          <label
+            for="decision-reason-textarea"
+            class="block text-xs font-medium text-slate-700"
+          >
+            {{ stepOneLabel }}
+          </label>
           <textarea
+            id="decision-reason-textarea"
             v-model="localComment"
             rows="3"
             :maxlength="maxCommentLength"
+            :aria-invalid="Boolean(commentValidationError)"
+            aria-describedby="decision-reason-feedback"
             class="input !font-sans resize-none"
+            :class="commentValidationError ? 'border-danger focus:ring-danger/20' : ''"
             :placeholder="
-              effectiveMode === 'revise'
-                ? 'Explain what needs to be revised...'
-                : 'Explain the reason for rejecting...'
+              commentPlaceholder ||
+              (effectiveMode === 'revert'
+                ? 'Explain why this request is being reverted (min. 10 characters)...'
+                : effectiveMode === 'revise'
+                  ? 'Explain what needs to be revised...'
+                  : 'Explain the reason for rejecting...')
             "
+            @blur="commentTouched = true"
           />
           <div
-            class="text-[10px] font-bold uppercase tracking-widest flex justify-end mt-1"
+            id="decision-reason-feedback"
+            class="min-h-[1rem] text-[11px] font-medium flex items-center justify-between gap-2 tabular-nums"
           >
             <span
+              class="text-danger"
+              role="alert"
+            >
+              {{ commentValidationError }}
+            </span>
+            <span
+              class="ml-auto"
               :class="
-                (localComment || '').trim().length < minCommentLength ||
-                (localComment || '').length > maxCommentLength
+                commentTouched &&
+                (trimmedCommentLength < minCommentLength ||
+                  (localComment || '').length > maxCommentLength)
                   ? 'text-danger'
-                  : 'text-accent'
+                  : 'text-slate-400'
               "
             >
               {{ (localComment || "").length }}/{{ maxCommentLength }}
@@ -293,7 +405,7 @@ function handleFinalConfirm() {
         </div>
 
         <div
-          class="flex items-center justify-end gap-2 mt-2 pt-2 border-t border-slate-100"
+          class="flex items-center justify-end gap-2 mt-1 pt-3 border-t border-slate-100"
         >
           <BaseButton
             variant="secondary"
@@ -304,42 +416,40 @@ function handleFinalConfirm() {
             Cancel
           </BaseButton>
           <BaseButton
-            :variant="effectiveMode === 'revise' ? 'primary' : 'destructive'"
+            :variant="effectiveMode === 'reject' ? 'destructive' : 'primary'"
             class="min-h-9 px-4"
+            :loading="!requirePassword && isSubmitting"
             :disabled="isRejectNextDisabled"
             @click="handleRejectNext"
           >
-            {{ effectiveMode === "revise" ? "Confirm Revise" : "Confirm Reject" }}
+            {{
+              requirePassword
+                ? "Continue"
+                : isSubmitting
+                  ? "Processing..."
+                  : config.confirmLabel
+            }}
           </BaseButton>
         </div>
       </template>
 
       <!-- Confirmation + Password Input -->
       <template v-else>
-        <div
-          v-if="effectiveMode === 'approve' && fastTrackEligible"
-          class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs font-medium text-emerald-800"
-        >
-          <span class="font-bold">[Fast-Track Eligible]</span> All receipts on
-          this claim are from Accredited SBSI Vendors with clean OCR and
-          duplicate checks.
-        </div>
+        <p class="text-sm text-slate-600 leading-relaxed">
+          {{ config.promptMessage }}
+        </p>
 
         <div
           v-if="effectiveMode === 'approve' && requiresSecondaryAudit"
-          class="rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 space-y-2.5"
+          class="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-2.5"
         >
-          <div class="space-y-1">
-            <p class="text-xs font-bold text-amber-900">
+          <div class="space-y-1.5">
+            <p class="text-xs font-semibold text-amber-900">
               Secondary Accounting Audit Required
-            </p>
-            <p class="text-xs text-amber-800 leading-relaxed">
-              This claim includes unverified or flagged vendor receipts that
-              require manual verification before approval:
             </p>
             <ul
               v-if="unverifiedVendors.length"
-              class="list-disc pl-4 text-xs font-medium text-amber-900"
+              class="list-disc pl-4 text-xs font-medium text-amber-900 space-y-0.5"
             >
               <li v-for="vendor in unverifiedVendors" :key="vendor">
                 {{ vendor }}
@@ -348,7 +458,7 @@ function handleFinalConfirm() {
           </div>
 
           <label
-            class="flex items-start gap-2 cursor-pointer text-xs font-semibold text-slate-800"
+            class="flex items-start gap-2 cursor-pointer text-xs font-medium text-slate-800"
           >
             <input
               type="checkbox"
@@ -358,80 +468,89 @@ function handleFinalConfirm() {
                 emit('update:secondaryAuditConfirmed', $event.target.checked)
               "
             />
-            <span
-              >Secondary Accounting Audit Completed
-              <span class="text-danger">*</span></span
-            >
+            <span>Secondary accounting audit completed</span>
           </label>
 
-          <div class="input-wrapper">
-            <label class="input-label mb-1 block"
-              >Secondary Audit Note (Optional)</label
+          <div class="space-y-1">
+            <label class="block text-xs font-medium text-slate-700"
+              >Audit note (optional)</label
             >
             <textarea
               :value="secondaryAuditNote"
               rows="2"
               maxlength="500"
               class="input !font-sans text-xs resize-none"
-              placeholder="Document verification details or accounting audit reference..."
+              placeholder="Verification details or audit reference..."
               @input="emit('update:secondaryAuditNote', $event.target.value)"
             />
           </div>
         </div>
 
-        <p class="text-sm font-medium text-slate-600 leading-relaxed">
-          {{ config.promptMessage }}
-        </p>
-
         <div
-          v-if="(effectiveMode === 'reject' || effectiveMode === 'revise') && localComment"
-          class="input-wrapper"
+          v-if="
+            ['reject', 'revert'].includes(effectiveMode) && localComment
+          "
+          class="rounded-lg bg-slate-50 px-3 py-2.5 space-y-1"
         >
-          <p class="input-label mb-1 block">
-            {{
-              effectiveMode === "revise" ? "Revision Instructions" : "Rejection Reason"
-            }}
+          <p class="text-xs font-medium text-slate-500">
+            {{ stepOneLabel }}
           </p>
-          <p class="text-xs text-slate-700 italic break-words">
+          <p class="text-xs text-slate-700 break-words">
             "{{ localComment }}"
           </p>
         </div>
 
-        <input
-          type="text"
-          :value="auth.user?.email"
-          autocomplete="username"
-          tabindex="-1"
-          aria-hidden="true"
-          class="sr-only"
-        />
-        <div class="input-wrapper">
-          <label class="input-label mb-1 block"
-            >Password <span class="text-danger">*</span></label
-          >
-          <div class="relative">
-            <input
-              :type="showConfirmPassword ? 'text' : 'password'"
-              class="input w-full pr-10"
-              v-model="localPassword"
-              placeholder="Enter your current password"
-              autocomplete="current-password"
-              @keyup.enter="handleFinalConfirm"
-            />
-            <button
-              type="button"
-              @click="showConfirmPassword = !showConfirmPassword"
-              class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
-              tabindex="-1"
+        <template v-if="requirePassword">
+          <input
+            type="text"
+            :value="auth.user?.email"
+            autocomplete="username"
+            tabindex="-1"
+            aria-hidden="true"
+            class="sr-only"
+          />
+          <div class="space-y-1.5">
+            <label class="block text-xs font-medium text-slate-700"
+              >Password</label
             >
-              <Eye v-if="!showConfirmPassword" class="w-4 h-4" />
-              <EyeOff v-else class="w-4 h-4" />
-            </button>
+            <div class="relative">
+              <input
+                :type="showConfirmPassword ? 'text' : 'password'"
+                class="input w-full pr-10"
+                v-model="localPassword"
+                placeholder="Enter your password"
+                autocomplete="current-password"
+                @keyup.enter="handleFinalConfirm"
+              />
+              <button
+                type="button"
+                @click="showConfirmPassword = !showConfirmPassword"
+                class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
+                :aria-label="showConfirmPassword ? 'Hide password' : 'Show password'"
+                tabindex="-1"
+              >
+                <Eye v-if="!showConfirmPassword" class="w-4 h-4" />
+                <EyeOff v-else class="w-4 h-4" />
+              </button>
+            </div>
           </div>
+        </template>
+
+        <div
+          v-if="effectiveMode === 'approve' && fastTrackEligible"
+          data-testid="fast-track-indicator"
+          class="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700"
+          title="All receipts on this claim are from Accredited SBSI Vendors with clean OCR and duplicate checks."
+        >
+          <CheckCircle
+            class="w-4 h-4 text-emerald-600 shrink-0"
+            aria-hidden="true"
+          />
+          <span>Fast-Track Eligible</span>
         </div>
 
         <div
-          class="flex items-center justify-end gap-2 mt-2 pt-2 border-t border-slate-100"
+          class="flex items-center justify-end gap-2 mt-1 pt-3 border-t border-slate-100"
         >
           <BaseButton
             variant="secondary"
@@ -449,7 +568,7 @@ function handleFinalConfirm() {
             :disabled="isProceedDisabled"
             @click="handleFinalConfirm"
           >
-            {{ isSubmitting ? "Processing..." : "Proceed" }}
+            {{ isSubmitting ? "Processing..." : config.confirmLabel }}
           </BaseButton>
         </div>
       </template>

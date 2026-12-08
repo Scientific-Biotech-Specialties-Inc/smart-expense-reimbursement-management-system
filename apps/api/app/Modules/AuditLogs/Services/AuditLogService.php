@@ -20,6 +20,7 @@ class AuditLogService
         'CLAIM_REVISED' => ['label' => 'Revision Requested', 'tone' => 'warning', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
         'CLAIM_REJECTED' => ['label' => 'Rejected', 'tone' => 'danger', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
         'CLAIM_GRANTED' => ['label' => 'Claim Granted', 'tone' => 'success', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
+        'CLAIM_REVERTED' => ['label' => 'Reverted to Pending', 'tone' => 'warning', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
         'PAYOUT_ACKNOWLEDGED' => ['label' => 'Payout Acknowledged', 'tone' => 'success', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
 
         'CASH_ADVANCE_SUBMITTED' => ['label' => 'Submitted', 'tone' => 'info', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
@@ -29,6 +30,7 @@ class AuditLogService
         'CASH_ADVANCE_REVISED' => ['label' => 'Revision Requested', 'tone' => 'warning', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
         'CASH_ADVANCE_REJECTED' => ['label' => 'Rejected', 'tone' => 'danger', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
         'CASH_ADVANCE_DISBURSED' => ['label' => 'Disbursed', 'tone' => 'success', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
+        'CASH_ADVANCE_REVERTED' => ['label' => 'Reverted to Pending', 'tone' => 'warning', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
         'CASH_ADVANCE_ACKNOWLEDGED' => ['label' => 'Acknowledged', 'tone' => 'success', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
 
         'LIQUIDATION_SUBMITTED' => ['label' => 'Submitted', 'tone' => 'info', 'domain' => 'liquidation', 'domain_label' => 'Liquidation'],
@@ -37,11 +39,15 @@ class AuditLogService
         'LIQUIDATION_APPROVED' => ['label' => 'Approved & Settled', 'tone' => 'success', 'domain' => 'liquidation', 'domain_label' => 'Liquidation'],
         'LIQUIDATION_REVISED' => ['label' => 'Revision Requested', 'tone' => 'warning', 'domain' => 'liquidation', 'domain_label' => 'Liquidation'],
         'LIQUIDATION_REJECTED' => ['label' => 'Rejected', 'tone' => 'danger', 'domain' => 'liquidation', 'domain_label' => 'Liquidation'],
+        'LIQUIDATION_REVERTED' => ['label' => 'Reverted to Pending', 'tone' => 'warning', 'domain' => 'liquidation', 'domain_label' => 'Liquidation'],
         'LIQUIDATION_DELETED' => ['label' => 'Deleted', 'tone' => 'danger', 'domain' => 'liquidation', 'domain_label' => 'Liquidation'],
 
         'OVERDUE_PENALTY' => ['label' => 'Daily Penalty Applied', 'tone' => 'danger', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
+        'OVERDUE_PENALTY_REVERTED' => ['label' => 'Overdue Penalty Reverted', 'tone' => 'warning', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
+        'PENALTY_SETTLED_VIA_REIMBURSEMENT' => ['label' => 'Penalty Settled via Reimbursement', 'tone' => 'success', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
 
         'PENALTY_STRIKE_ISSUED' => ['label' => 'Compliance Strike Issued', 'tone' => 'danger', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
+        'PENALTY_STRIKE_AUTO_CLEARED' => ['label' => 'Compliance Strike Auto-Cleared', 'tone' => 'success', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
         'PENALTY_STRIKE_WAIVED' => ['label' => 'Compliance Strike Waived', 'tone' => 'warning', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
         'PENALTY_CYCLE_RESET' => ['label' => 'Compliance Strikes Reset', 'tone' => 'success', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
         'PENALTY_APPEAL_SUBMITTED' => ['label' => 'Penalty Appeal Submitted', 'tone' => 'info', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
@@ -62,6 +68,9 @@ class AuditLogService
 
     private const DIFF_FIELDS = [
         'amount' => 'Amount',
+        'penalty_deduction_amount' => 'Penalty Deduction',
+        'net_payout_amount' => 'Net Payout',
+        'gross_amount' => 'Gross Amount',
         'description' => 'Description',
         'purpose' => 'Purpose',
         'date' => 'Date',
@@ -78,6 +87,7 @@ class AuditLogService
         'granted_by' => 'Granted By',
         'reference' => 'Reference Number',
         'status' => 'Status',
+        'revision_count' => 'Revision Count',
         'name' => 'Full Name',
         'first_name' => 'First Name',
         'middle_name' => 'Middle Name',
@@ -168,7 +178,7 @@ class AuditLogService
             return '—';
         }
 
-        if (in_array($key, ['amount', 'total_expense_amount', 'outstanding_balance'], true) && is_numeric($value)) {
+        if (in_array($key, ['amount', 'total_expense_amount', 'outstanding_balance', 'penalty_deduction_amount', 'net_payout_amount', 'gross_amount'], true) && is_numeric($value)) {
             return '₱' . number_format((float) $value, 2);
         }
 
@@ -189,6 +199,27 @@ class AuditLogService
 
         if (!empty($after['comment'])) {
             return $after['comment'];
+        }
+        if ($actionType === 'PENALTY_STRIKE_ISSUED' && !empty($after['reason'])) {
+            return (string) $after['reason'];
+        }
+        if (in_array($actionType, ['PENALTY_STRIKE_WAIVED', 'PENALTY_STRIKE_AUTO_CLEARED'], true) && !empty($after['resolution_note'])) {
+            return (string) $after['resolution_note'];
+        }
+        if ($actionType === 'PENALTY_APPEAL_SUBMITTED' && !empty($after['explanation'])) {
+            return (string) $after['explanation'];
+        }
+        if (in_array($actionType, ['PENALTY_APPEAL_APPROVED', 'PENALTY_APPEAL_REJECTED'], true) && !empty($after['admin_comment'])) {
+            return (string) $after['admin_comment'];
+        }
+        if ($actionType === 'OVERDUE_PENALTY' && isset($after['penalties_added'])) {
+            $amt = number_format((float) $after['penalties_added'], 2);
+            $days = (int) ($after['days_overdue'] ?? 0);
+            return "Penalty assessed: PHP {$amt} ({$days} days overdue)";
+        }
+        if ($actionType === 'OVERDUE_PENALTY_REVERTED' && isset($after['reverted_days'])) {
+            $days = (int) $after['reverted_days'];
+            return "Reverted {$days} overdue penalty day(s) after due date adjustment.";
         }
         if (!empty($after['admin_notes'])) {
             return $after['admin_notes'];
@@ -678,5 +709,348 @@ class AuditLogService
         foreach ($liquidations as $liq) {
             self::enrichLiquidation($liq, $canManage);
         }
+    }
+
+    /**
+     * Build a deduplicated, chronological compliance & overdue penalty audit trail for a user.
+     *
+     * @param  array<int, int>  $userAdvanceIds
+     * @return array<int, array<string, mixed>>
+     */
+    public static function buildUserPenaltyTrail(
+        User $user,
+        Collection $strikes,
+        Collection $monetaryRecords,
+        array $userAdvanceIds,
+        bool $canManage
+    ): array {
+        $strikeIds = $strikes->pluck('id')->map(fn ($id) => (int) $id)->filter()->values()->all();
+        $advanceIds = array_values(array_unique(array_filter(array_map('intval', $userAdvanceIds))));
+
+        $logs = AuditLog::with('actor')
+            ->where(function ($q) use ($user, $strikeIds, $advanceIds) {
+                $q->where(function ($uq) use ($user) {
+                    $uq->where('entity_type', 'user')
+                        ->where('entity_id', (int) $user->id)
+                        ->where('action_type', 'PENALTY_CYCLE_RESET');
+                });
+
+                if (!empty($strikeIds)) {
+                    $q->orWhere(function ($sq) use ($strikeIds) {
+                        $sq->where('entity_type', 'penalty_strike')
+                            ->whereIn('entity_id', $strikeIds);
+                    });
+                }
+
+                if (!empty($advanceIds)) {
+                    $q->orWhere(function ($cq) use ($advanceIds) {
+                        $cq->where('entity_type', 'cash_advance')
+                            ->whereIn('entity_id', $advanceIds)
+                            ->whereIn('action_type', ['OVERDUE_PENALTY', 'OVERDUE_PENALTY_REVERTED']);
+                    });
+                }
+            })
+            ->orderBy('created_at', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $entries = [];
+        $loggedStrikeIssued = [];
+        $loggedStrikeWaived = [];
+        $loggedStrikeAutoCleared = [];
+        $loggedOverdueAdvanceIds = [];
+
+        foreach ($logs as $log) {
+            $entries[] = self::formatLogEntry($log, $canManage);
+
+            if ($log->entity_type === 'penalty_strike') {
+                if ($log->action_type === 'PENALTY_STRIKE_ISSUED') {
+                    $loggedStrikeIssued[(int) $log->entity_id] = true;
+                } elseif ($log->action_type === 'PENALTY_STRIKE_WAIVED') {
+                    $loggedStrikeWaived[(int) $log->entity_id] = true;
+                } elseif ($log->action_type === 'PENALTY_STRIKE_AUTO_CLEARED') {
+                    $loggedStrikeAutoCleared[(int) $log->entity_id] = true;
+                }
+            } elseif ($log->entity_type === 'cash_advance' && $log->action_type === 'OVERDUE_PENALTY') {
+                $loggedOverdueAdvanceIds[(int) $log->entity_id] = true;
+            }
+        }
+
+        // Hybrid fallback synthesis for seeded records without raw audit_logs rows
+        foreach ($strikes as $strike) {
+            $strikeId = (int) $strike->id;
+            if (!isset($loggedStrikeIssued[$strikeId])) {
+                $entries[] = [
+                    'id' => 'synth-strike-issued-' . $strikeId,
+                    'domain' => 'penalty',
+                    'domain_label' => 'Penalties & Strikes',
+                    'action_type' => 'PENALTY_STRIKE_ISSUED',
+                    'label' => 'Compliance Strike Issued',
+                    'tone' => 'danger',
+                    'actor_name' => $strike->issued_by_name ?: 'System',
+                    'actor_role' => 'System',
+                    'ip_address' => null,
+                    'comment' => $strike->reason,
+                    'changes' => [],
+                    'created_at' => $strike->created_at ? Carbon::parse($strike->created_at)->toIso8601String() : null,
+                ];
+            }
+
+            if ($strike->status === 'waived' && !isset($loggedStrikeWaived[$strikeId])) {
+                $entries[] = [
+                    'id' => 'synth-strike-waived-' . $strikeId,
+                    'domain' => 'penalty',
+                    'domain_label' => 'Penalties & Strikes',
+                    'action_type' => 'PENALTY_STRIKE_WAIVED',
+                    'label' => 'Compliance Strike Waived',
+                    'tone' => 'warning',
+                    'actor_name' => 'Administrator',
+                    'actor_role' => 'Admin',
+                    'ip_address' => null,
+                    'comment' => $strike->resolution_note,
+                    'changes' => [],
+                    'created_at' => $strike->resolved_at ? Carbon::parse($strike->resolved_at)->toIso8601String() : null,
+                ];
+            } elseif ($strike->status === 'reset' && !isset($loggedStrikeAutoCleared[$strikeId])) {
+                $entries[] = [
+                    'id' => 'synth-strike-cleared-' . $strikeId,
+                    'domain' => 'penalty',
+                    'domain_label' => 'Penalties & Strikes',
+                    'action_type' => 'PENALTY_STRIKE_AUTO_CLEARED',
+                    'label' => 'Compliance Strike Auto-Cleared',
+                    'tone' => 'success',
+                    'actor_name' => 'System',
+                    'actor_role' => 'System',
+                    'ip_address' => null,
+                    'comment' => $strike->resolution_note,
+                    'changes' => [],
+                    'created_at' => $strike->resolved_at ? Carbon::parse($strike->resolved_at)->toIso8601String() : null,
+                ];
+            }
+        }
+
+        foreach ($monetaryRecords as $rec) {
+            $advanceId = (int) $rec->cash_advance_id;
+            if (isset($loggedOverdueAdvanceIds[$advanceId])) {
+                continue;
+            }
+            $ref = $rec->cashAdvance?->reference_no ?? ('CA-' . $advanceId);
+            $entries[] = [
+                'id' => 'synth-pen-' . (int) $rec->id,
+                'domain' => 'cash_advance',
+                'domain_label' => 'Cash Advance',
+                'action_type' => 'OVERDUE_PENALTY',
+                'label' => 'Daily Penalty Applied',
+                'tone' => 'danger',
+                'actor_name' => 'System',
+                'actor_role' => 'System',
+                'ip_address' => null,
+                'comment' => sprintf(
+                    '%s: Penalty assessed PHP %s (%d days overdue)',
+                    $ref,
+                    number_format((float) $rec->penalty_amount, 2),
+                    (int) $rec->days_overdue
+                ),
+                'changes' => [],
+                'created_at' => $rec->created_at ? Carbon::parse($rec->created_at)->toIso8601String() : null,
+            ];
+        }
+
+        usort($entries, [self::class, 'compareTrailEntries']);
+
+        return array_values($entries);
+    }
+
+    /**
+     * Compare trail entries chronologically by normalized UTC timestamp (nulls last), tie-breaking on id.
+     */
+    private static function compareTrailEntries(array $a, array $b): int
+    {
+        $tsA = self::normalizeTrailTimestamp($a['created_at'] ?? null);
+        $tsB = self::normalizeTrailTimestamp($b['created_at'] ?? null);
+
+        if ($tsA !== $tsB) {
+            return $tsA <=> $tsB;
+        }
+
+        return strcmp((string) ($a['id'] ?? ''), (string) ($b['id'] ?? ''));
+    }
+
+    private static function normalizeTrailTimestamp(?string $value): int
+    {
+        if ($value === null || trim($value) === '') {
+            return PHP_INT_MAX;
+        }
+
+        try {
+            return (int) Carbon::parse($value)->getPreciseTimestamp(6);
+        } catch (\Throwable) {
+            return PHP_INT_MAX;
+        }
+    }
+
+    /**
+     * Build a deduplicated, chronological cross-module overview activity trail for an employee.
+     * Queries audit_logs strictly via indexed (entity_type, entity_id) branches and reuses buildUserPenaltyTrail().
+     *
+     * @param  array<int, int>|null  $allUserAdvanceIds  All user cash advance IDs (unfiltered by period) for penalty log deduplication.
+     * @return array<int, array<string, mixed>>
+     */
+    public static function buildUserOverviewTrail(
+        User $user,
+        Collection $reimbursements,
+        Collection $cashAdvances,
+        Collection $liquidations,
+        Collection $strikes,
+        Collection $monetaryRecords,
+        bool $canManage,
+        ?array $allUserAdvanceIds = null
+    ): array {
+        $rmbById = $reimbursements->keyBy(fn ($r) => (int) $r->id);
+        $caById = $cashAdvances->keyBy(fn ($ca) => (int) $ca->id);
+        $liqById = $liquidations->keyBy(fn ($liq) => (int) $liq->id);
+
+        $rmbIds = $rmbById->keys()->all();
+        $caIds = $caById->keys()->all();
+        $liqIds = $liqById->keys()->all();
+
+        $logs = AuditLog::with('actor')
+            ->where(function ($q) use ($user, $rmbIds, $caIds, $liqIds) {
+                $q->where(function ($uq) use ($user) {
+                    $uq->where('entity_type', 'user')
+                        ->where('entity_id', (int) $user->id)
+                        ->where('action_type', '!=', 'PENALTY_CYCLE_RESET');
+                });
+
+                if (!empty($rmbIds)) {
+                    $q->orWhere(function ($rq) use ($rmbIds) {
+                        $rq->where('entity_type', 'reimbursement')
+                            ->whereIn('entity_id', $rmbIds);
+                    });
+                }
+
+                if (!empty($caIds)) {
+                    $q->orWhere(function ($cq) use ($caIds) {
+                        $cq->where('entity_type', 'cash_advance')
+                            ->whereIn('entity_id', $caIds)
+                            ->whereNotIn('action_type', ['OVERDUE_PENALTY', 'OVERDUE_PENALTY_REVERTED']);
+                    });
+                }
+
+                if (!empty($liqIds)) {
+                    $q->orWhere(function ($lq) use ($liqIds) {
+                        $lq->where('entity_type', 'liquidation')
+                            ->whereIn('entity_id', $liqIds);
+                    });
+                }
+            })
+            ->orderBy('created_at', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $entries = [];
+        $seenEntityActions = [];
+
+        foreach ($logs as $log) {
+            $entry = self::formatLogEntry($log, $canManage);
+            $entityId = (int) $log->entity_id;
+
+            if ($log->entity_type === 'reimbursement' && $rmbById->has($entityId)) {
+                $entry['domain_label'] = 'Reimbursement · ' . $rmbById->get($entityId)->reference_no;
+            } elseif ($log->entity_type === 'cash_advance' && $caById->has($entityId)) {
+                $entry['domain_label'] = 'Cash Advance · ' . $caById->get($entityId)->reference_no;
+            } elseif ($log->entity_type === 'liquidation' && $liqById->has($entityId)) {
+                $liqRef = 'LIQ-' . str_pad((string) $entityId, 5, '0', STR_PAD_LEFT);
+                $entry['domain_label'] = 'Liquidation · ' . $liqRef;
+            }
+
+            $entries[] = $entry;
+            $seenEntityActions["{$log->entity_type}:{$entityId}:{$log->action_type}"] = true;
+        }
+
+        // Synthesize baseline creation entries for seeded records lacking raw audit_logs rows
+        $submitterName = $user->name ?: 'Employee';
+        $submitterRole = ucfirst($user->role ?? 'employee');
+
+        foreach ($reimbursements as $rmb) {
+            $id = (int) $rmb->id;
+            $hasSubmitLog = isset($seenEntityActions["reimbursement:{$id}:CLAIM_SUBMITTED"])
+                || isset($seenEntityActions["reimbursement:{$id}:TS_REIMBURSEMENT_RECEIVED"]);
+
+            if (!$hasSubmitLog) {
+                $createdAt = $rmb->created_at ?? $rmb->date;
+                $entries[] = [
+                    'id' => 'synth-ov-rmb-' . $id,
+                    'domain' => 'reimbursement',
+                    'domain_label' => 'Reimbursement · ' . $rmb->reference_no,
+                    'action_type' => 'CLAIM_SUBMITTED',
+                    'label' => 'Submitted',
+                    'tone' => 'info',
+                    'actor_name' => $rmb->submitted_by_name ?: $submitterName,
+                    'actor_role' => $submitterRole,
+                    'ip_address' => null,
+                    'comment' => $rmb->description ?: null,
+                    'changes' => [],
+                    'created_at' => $createdAt ? Carbon::parse($createdAt)->toIso8601String() : null,
+                ];
+            }
+        }
+
+        foreach ($cashAdvances as $ca) {
+            $id = (int) $ca->id;
+            if (!isset($seenEntityActions["cash_advance:{$id}:CASH_ADVANCE_SUBMITTED"])) {
+                $createdAt = $ca->submitted_at ?? $ca->created_at;
+                $entries[] = [
+                    'id' => 'synth-ov-ca-' . $id,
+                    'domain' => 'cash_advance',
+                    'domain_label' => 'Cash Advance · ' . $ca->reference_no,
+                    'action_type' => 'CASH_ADVANCE_SUBMITTED',
+                    'label' => 'Submitted',
+                    'tone' => 'info',
+                    'actor_name' => $submitterName,
+                    'actor_role' => $submitterRole,
+                    'ip_address' => null,
+                    'comment' => $ca->purpose ?: null,
+                    'changes' => [],
+                    'created_at' => $createdAt ? Carbon::parse($createdAt)->toIso8601String() : null,
+                ];
+            }
+        }
+
+        foreach ($liquidations as $liq) {
+            $id = (int) $liq->id;
+            if (!isset($seenEntityActions["liquidation:{$id}:LIQUIDATION_SUBMITTED"])) {
+                $liqRef = 'LIQ-' . str_pad((string) $id, 5, '0', STR_PAD_LEFT);
+                $entries[] = [
+                    'id' => 'synth-ov-liq-' . $id,
+                    'domain' => 'liquidation',
+                    'domain_label' => 'Liquidation · ' . $liqRef,
+                    'action_type' => 'LIQUIDATION_SUBMITTED',
+                    'label' => 'Submitted',
+                    'tone' => 'info',
+                    'actor_name' => $submitterName,
+                    'actor_role' => $submitterRole,
+                    'ip_address' => null,
+                    'comment' => $liq->shortfall_explanation ?: null,
+                    'changes' => [],
+                    'created_at' => $liq->created_at ? Carbon::parse($liq->created_at)->toIso8601String() : null,
+                ];
+            }
+        }
+
+        // Reuse compliance/penalty trail synthesis (strikes, auto-clears, daily overdue penalties)
+        $penaltyEntries = self::buildUserPenaltyTrail(
+            user: $user,
+            strikes: $strikes,
+            monetaryRecords: $monetaryRecords,
+            userAdvanceIds: $allUserAdvanceIds ?? $caIds,
+            canManage: $canManage
+        );
+
+        $merged = array_merge($entries, $penaltyEntries);
+
+        usort($merged, [self::class, 'compareTrailEntries']);
+
+        return array_values($merged);
     }
 }

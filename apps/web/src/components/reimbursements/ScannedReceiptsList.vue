@@ -59,6 +59,14 @@ function getPhpConversionLabel(receipt) {
   );
 }
 
+function isReceiptBusy(receipt) {
+  return Boolean(
+    receipt?.isUploading ||
+      receipt?.isProcessing ||
+      receipt?.ocrStatus === "processing",
+  );
+}
+
 function getCategoryOptions() {
   return props.categories;
 }
@@ -101,6 +109,7 @@ function syncOcrData(receipt) {
     receipt.ocrData.discount_type = receipt.discountType;
     receipt.ocrData.expense_category_id = receipt.categoryId;
     receipt.ocrData.event_type = receipt.eventType;
+    receipt.ocrData.notes = receipt.notes || "";
   }
 }
 
@@ -254,8 +263,8 @@ function removeReceiptItem(receipt, index) {
               :images="receipt.images"
               :file-name="receipt.fileName || receipt.name"
               :file-type="receipt.fileType"
-              :is-uploading="receipt.isUploading"
-              :is-processing="receipt.isProcessing"
+              :is-uploading="Boolean(receipt.isUploading)"
+              :is-processing="Boolean(receipt.isProcessing || receipt.ocrStatus === 'processing')"
               :allow-remove="allowRemove"
               :disabled="disabled"
               :show-badge="false"
@@ -265,7 +274,17 @@ function removeReceiptItem(receipt, index) {
           </div>
 
           <!-- Right: Extracted Fields -->
-          <div class="lg:col-span-8 flex flex-col gap-4 min-w-0">
+          <div
+            class="lg:col-span-8 min-w-0"
+            :class="isReceiptBusy(receipt) ? 'cursor-not-allowed' : ''"
+          >
+            <fieldset
+              data-testid="receipt-fields-fieldset"
+              :disabled="disabled || isReceiptBusy(receipt)"
+              :inert="isReceiptBusy(receipt) ? '' : undefined"
+              class="flex flex-col gap-4 min-w-0 border-0 p-0 m-0"
+              :class="isReceiptBusy(receipt) ? 'pointer-events-none select-none' : ''"
+            >
             <!-- Row 1: Invoice + Date -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div class="input-wrapper">
@@ -278,7 +297,7 @@ function removeReceiptItem(receipt, index) {
                   }"
                   type="text"
                   v-model="receipt.invoiceNumber"
-                  :disabled="disabled || receipt.isUploading || receipt.isProcessing"
+                  :disabled="disabled || isReceiptBusy(receipt)"
                   @input="syncOcrData(receipt)"
                 />
                 <span v-if="isReceiptFieldMissing(receipt, 'invoiceNumber')" class="text-[10px] text-danger font-medium mt-0.5">
@@ -296,7 +315,7 @@ function removeReceiptItem(receipt, index) {
                     }"
                     type="date"
                     v-model="receipt.date"
-                    :disabled="disabled || receipt.isUploading || receipt.isProcessing"
+                    :disabled="disabled || isReceiptBusy(receipt)"
                     @input="syncOcrData(receipt)"
                   />
                 </div>
@@ -322,7 +341,7 @@ function removeReceiptItem(receipt, index) {
                 inputmode="numeric"
                 maxlength="15"
                 placeholder="000-000-000-000"
-                :disabled="disabled || receipt.isUploading || receipt.isProcessing"
+                :disabled="disabled || isReceiptBusy(receipt)"
                 @input="handleTinInput(receipt)"
                 @blur="handleTinBlur(receipt)"
               />
@@ -341,7 +360,7 @@ function removeReceiptItem(receipt, index) {
                 }"
                 type="text"
                 v-model="receipt.merchantName"
-                :disabled="disabled || receipt.isUploading || receipt.isProcessing"
+                :disabled="disabled || isReceiptBusy(receipt)"
                 @input="syncOcrData(receipt)"
               />
               <span v-if="isReceiptFieldMissing(receipt, 'merchantName')" class="text-[10px] text-danger font-medium mt-0.5">
@@ -362,7 +381,7 @@ function removeReceiptItem(receipt, index) {
                   type="text"
                   v-model="receipt.location"
                   placeholder="Enter location..."
-                  :disabled="disabled || receipt.isUploading || receipt.isProcessing"
+                  :disabled="disabled || isReceiptBusy(receipt)"
                   @input="syncOcrData(receipt)"
                 />
                 <MapPin
@@ -390,7 +409,7 @@ function removeReceiptItem(receipt, index) {
                         'input-error !border-danger focus:!border-danger': isReceiptFieldMissing(receipt, 'categoryId'),
                       }"
                       v-model="receipt.categoryId"
-                      :disabled="disabled || receipt.isUploading || receipt.isProcessing"
+                      :disabled="disabled || isReceiptBusy(receipt)"
                       @change="syncCategoryName(receipt)"
                     >
                       <option value="" disabled>Select category</option>
@@ -426,7 +445,7 @@ function removeReceiptItem(receipt, index) {
                       'input-error !border-danger focus:!border-danger': requireEventType && isReceiptFieldMissing(receipt, 'eventType'),
                     }"
                     v-model="receipt.eventType"
-                    :disabled="disabled || receipt.isUploading || receipt.isProcessing"
+                    :disabled="disabled || isReceiptBusy(receipt)"
                     @change="syncOcrData(receipt)"
                   >
                     <option value="" :disabled="requireEventType">Select type of event</option>
@@ -482,7 +501,7 @@ function removeReceiptItem(receipt, index) {
                           class="input !py-1 !text-sm disabled:opacity-50 disabled:cursor-not-allowed"
                           :class="{ 'cursor-not-allowed bg-slate-100 text-slate-500': disabled }"
                           v-model="item.name"
-                          :disabled="disabled || receipt.isUploading || receipt.isProcessing"
+                          :disabled="disabled || isReceiptBusy(receipt)"
                         />
                       </td>
                       <td class="px-2 py-2">
@@ -491,7 +510,7 @@ function removeReceiptItem(receipt, index) {
                           class="input !py-1 !text-sm text-center min-w-[60px] disabled:opacity-50 disabled:cursor-not-allowed"
                           :class="{ 'cursor-not-allowed bg-slate-100 text-slate-500': disabled }"
                           v-model="item.qty"
-                          :disabled="disabled || receipt.isUploading || receipt.isProcessing"
+                          :disabled="disabled || isReceiptBusy(receipt)"
                         />
                       </td>
                       <td class="px-4 py-2">
@@ -500,14 +519,14 @@ function removeReceiptItem(receipt, index) {
                           class="input !py-1 !text-sm text-right text-primary font-bold disabled:opacity-50 disabled:cursor-not-allowed"
                           :class="{ 'cursor-not-allowed bg-slate-100 text-slate-500': disabled }"
                           v-model.number="item.price"
-                          :disabled="disabled || receipt.isUploading || receipt.isProcessing"
+                          :disabled="disabled || isReceiptBusy(receipt)"
                           @input="recalculateFromItems(receipt)"
                         />
                       </td>
                       <td v-if="!disabled" class="py-2 text-center">
                         <button
                           class="text-slate-400 hover:text-danger transition-colors p-1 disabled:opacity-50 disabled:cursor-not-allowed"
-                          :disabled="receipt.isUploading || receipt.isProcessing"
+                          :disabled="disabled || isReceiptBusy(receipt)"
                           @click="removeReceiptItem(receipt, itemIdx)"
                         >
                           <X class="w-4 h-4" />
@@ -522,7 +541,7 @@ function removeReceiptItem(receipt, index) {
                 >
                   <button
                     class="text-xs font-bold text-accent flex items-center gap-1 hover:text-accent-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                    :disabled="receipt.isUploading || receipt.isProcessing"
+                    :disabled="disabled || isReceiptBusy(receipt)"
                     @click="addReceiptItem(receipt)"
                   >
                     <PlusCircle class="w-3.5 h-3.5" /> Add Item
@@ -540,7 +559,7 @@ function removeReceiptItem(receipt, index) {
                   <label class="input-label">Currency</label>
                   <CurrencySelect
                     v-model="receipt.currency"
-                    :disabled="disabled || receipt.isUploading || receipt.isProcessing"
+                    :disabled="disabled || isReceiptBusy(receipt)"
                     select-class="!bg-white"
                   />
                 </div>
@@ -551,7 +570,7 @@ function removeReceiptItem(receipt, index) {
                       class="input !bg-white appearance-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       :class="{ 'cursor-not-allowed bg-slate-100 text-slate-500': disabled }"
                       v-model="receipt.vatClassification"
-                      :disabled="disabled || receipt.isUploading || receipt.isProcessing"
+                      :disabled="disabled || isReceiptBusy(receipt)"
                       @change="handleVatClassChange(receipt)"
                     >
                       <option value="vat">VAT</option>
@@ -582,7 +601,7 @@ function removeReceiptItem(receipt, index) {
                       class="input !bg-white appearance-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       :class="{ 'cursor-not-allowed bg-slate-100 text-slate-500': disabled }"
                       v-model="receipt.discountType"
-                      :disabled="disabled || receipt.isUploading || receipt.isProcessing"
+                      :disabled="disabled || isReceiptBusy(receipt)"
                       @change="handleDiscountTypeChange(receipt)"
                     >
                       <option
@@ -607,7 +626,7 @@ function removeReceiptItem(receipt, index) {
                     min="0"
                     placeholder="0.00"
                     v-model="receipt.discountAmount"
-                    :disabled="disabled || !receipt.discountType || receipt.discountType === 'none' || receipt.isUploading || receipt.isProcessing"
+                    :disabled="disabled || !receipt.discountType || receipt.discountType === 'none' || isReceiptBusy(receipt)"
                     @input="handleDiscountAmountInput(receipt, $event)"
                   />
                 </div>
@@ -625,7 +644,7 @@ function removeReceiptItem(receipt, index) {
                     step="0.01"
                     min="0"
                     v-model="receipt.subtotal"
-                    :disabled="disabled || receipt.isUploading || receipt.isProcessing"
+                    :disabled="disabled || isReceiptBusy(receipt)"
                     @input="handleSubtotalChange(receipt)"
                   />
                   <span v-if="isReceiptFieldMissing(receipt, 'subtotal')" class="text-[10px] text-danger font-medium mt-0.5">
@@ -641,7 +660,7 @@ function removeReceiptItem(receipt, index) {
                     step="0.01"
                     min="0"
                     v-model="receipt.tax"
-                    :disabled="disabled || receipt.vatClassification === 'non-vat' || receipt.isUploading || receipt.isProcessing"
+                    :disabled="disabled || receipt.vatClassification === 'non-vat' || isReceiptBusy(receipt)"
                     @input="handleTaxChange(receipt)"
                   />
                 </div>
@@ -657,7 +676,7 @@ function removeReceiptItem(receipt, index) {
                       'input-error !border-danger focus:!border-danger': isReceiptFieldMissing(receipt, 'amount'),
                     }"
                     v-model="receipt.amount"
-                    :disabled="disabled || receipt.isUploading || receipt.isProcessing"
+                    :disabled="disabled || isReceiptBusy(receipt)"
                     @input="handleAmountInput(receipt, $event)"
                     @blur="handleAmountBlur(receipt, $event)"
                   />
@@ -667,6 +686,22 @@ function removeReceiptItem(receipt, index) {
                 </div>
               </div>
             </div>
+
+            <!-- Per-receipt Notes -->
+            <div class="input-wrapper pt-2 border-t border-slate-100">
+              <label class="input-label">Notes</label>
+              <textarea
+                data-testid="receipt-notes-input"
+                rows="2"
+                class="input !bg-white resize-y min-h-[68px] disabled:opacity-50 disabled:cursor-not-allowed"
+                :class="{ 'cursor-not-allowed bg-slate-100 text-slate-500': disabled }"
+                placeholder="Add optional notes or remarks for this receipt..."
+                v-model="receipt.notes"
+                :disabled="disabled || isReceiptBusy(receipt)"
+                @input="syncOcrData(receipt)"
+              />
+            </div>
+            </fieldset>
           </div>
         </div>
       </div>

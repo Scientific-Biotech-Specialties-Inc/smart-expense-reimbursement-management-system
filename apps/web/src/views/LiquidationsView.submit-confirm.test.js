@@ -46,6 +46,15 @@ vi.mock("@/stores/receipts", () => ({
   }),
 }));
 
+vi.mock("@/stores/penalty", () => ({
+  usePenaltyStore: () => ({
+    overdueMonetaryPenalties: { total_amount: 0, records: [] },
+    isLoading: false,
+    hasLoaded: true,
+    fetchMyPenalties: vi.fn().mockResolvedValue({}),
+  }),
+}));
+
 vi.mock("@/stores/auth", () => ({
   useAuthStore: () => ({
     isAdmin: false,
@@ -153,7 +162,22 @@ describe("LiquidationsView — Submit Confirmation Modal & Toast", () => {
       status: "signed",
       acknowledgedAt: "2026-10-01",
     };
-    wrapper.vm.receipts = [{ id: 1, ocrData: { amount: 500 } }];
+    wrapper.vm.receipts = [
+      {
+        id: 1,
+        categoryId: 1,
+        eventType: "Client Meeting",
+        ocrStatus: "done",
+        ocrData: {
+          vendor: "Jollibee",
+          date: "2026-10-01",
+          tin: "123-456-789-000",
+          invoiceNumber: "INV-1",
+          amount: 500,
+          event_type: "Client Meeting",
+        },
+      },
+    ];
     await wrapper.vm.$nextTick();
 
     const settlementForm = wrapper.findComponent(LiquidationSettlementForm);
@@ -190,7 +214,22 @@ describe("LiquidationsView — Submit Confirmation Modal & Toast", () => {
       status: "signed",
       acknowledgedAt: "2026-10-01",
     };
-    wrapper.vm.receipts = [{ id: 1, ocrData: { amount: 500 } }];
+    wrapper.vm.receipts = [
+      {
+        id: 1,
+        categoryId: 1,
+        eventType: "Client Meeting",
+        ocrStatus: "done",
+        ocrData: {
+          vendor: "Jollibee",
+          date: "2026-10-01",
+          tin: "123-456-789-000",
+          invoiceNumber: "INV-1",
+          amount: 500,
+          event_type: "Client Meeting",
+        },
+      },
+    ];
     await wrapper.vm.$nextTick();
 
     const settlementForm = wrapper.findComponent(LiquidationSettlementForm);
@@ -224,7 +263,22 @@ describe("LiquidationsView — Submit Confirmation Modal & Toast", () => {
       status: "signed",
       acknowledgedAt: "2026-10-01",
     };
-    wrapper.vm.receipts = [{ id: 1, ocrData: { amount: 500 } }];
+    wrapper.vm.receipts = [
+      {
+        id: 1,
+        categoryId: 1,
+        eventType: "Client Meeting",
+        ocrStatus: "done",
+        ocrData: {
+          vendor: "Jollibee",
+          date: "2026-10-01",
+          tin: "123-456-789-000",
+          invoiceNumber: "INV-1",
+          amount: 500,
+          event_type: "Client Meeting",
+        },
+      },
+    ];
     await wrapper.vm.$nextTick();
 
     const settlementForm = wrapper.findComponent(LiquidationSettlementForm);
@@ -261,7 +315,22 @@ describe("LiquidationsView — Submit Confirmation Modal & Toast", () => {
       status: "signed",
       acknowledgedAt: "2026-10-01",
     };
-    wrapper.vm.receipts = [{ id: 1, ocrData: { amount: 300 } }];
+    wrapper.vm.receipts = [
+      {
+        id: 1,
+        categoryId: 1,
+        eventType: "Client Meeting",
+        ocrStatus: "done",
+        ocrData: {
+          vendor: "Jollibee",
+          date: "2026-10-01",
+          tin: "123-456-789-000",
+          invoiceNumber: "INV-1",
+          amount: 300,
+          event_type: "Client Meeting",
+        },
+      },
+    ];
     await wrapper.vm.$nextTick();
 
     const settlementForm = wrapper.findComponent(LiquidationSettlementForm);
@@ -279,6 +348,54 @@ describe("LiquidationsView — Submit Confirmation Modal & Toast", () => {
     expect(submitLiquidationMock).not.toHaveBeenCalled();
     expect(addToastMock).toHaveBeenCalledWith(
       expect.objectContaining({
+        type: "danger",
+      })
+    );
+  });
+
+  it("blocks submit confirmation and shows danger toast when type of event is missing on a receipt", async () => {
+    const wrapper = mountView();
+    wrapper.vm.selectedAdvance = {
+      id: "ca-1",
+      amount: 500,
+      balance: 500,
+      status: "signed",
+      acknowledgedAt: "2026-10-01",
+    };
+    wrapper.vm.receipts = [
+      {
+        id: 1,
+        categoryId: 1,
+        eventType: "",
+        ocrStatus: "done",
+        ocrData: {
+          vendor: "Jollibee",
+          date: "2026-10-01",
+          tin: "123-456-789-000",
+          invoiceNumber: "INV-1",
+          amount: 500,
+          event_type: "",
+        },
+      },
+    ];
+    await wrapper.vm.$nextTick();
+
+    const settlementForm = wrapper.findComponent(LiquidationSettlementForm);
+    await settlementForm.vm.$emit("submit-liquidation");
+    await wrapper.vm.$nextTick();
+
+    const confirmModals = wrapper.findAllComponents(ConfirmModal);
+    const submitModal = confirmModals.find(
+      (m) =>
+        m.props("message")?.toLowerCase().includes("are you sure do you want to submit this request?") ||
+        m.props("message")?.toLowerCase().includes("are you sure you want to submit this request?")
+    );
+
+    expect(submitModal.props("isOpen")).toBe(false);
+    expect(submitLiquidationMock).not.toHaveBeenCalled();
+    expect(addToastMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Incomplete Receipt Details",
         type: "danger",
       })
     );

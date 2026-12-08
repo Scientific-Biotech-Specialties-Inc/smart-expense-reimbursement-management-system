@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from "vue";
-import { X, ShieldCheck, Eye, FileText, Download } from "lucide-vue-next";
+import { X, ShieldCheck, Eye, FileText, Download, Pencil, RotateCcw } from "lucide-vue-next";
 import { formatPeso, formatDate } from "@/utils/formatters";
 import {
   isLiquidationOverdue,
@@ -11,12 +11,16 @@ import BaseButton from "@/components/base/BaseButton.vue";
 import BaseModalTabs from "@/components/base/BaseModalTabs.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
 import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
-import ReceiptImagePreview from "@/components/base/ReceiptImagePreview.vue";
+import BaseReceiptCard from "@/components/base/BaseReceiptCard.vue";
 import UnifiedRoadmapStepper from "@/components/base/UnifiedRoadmapStepper.vue";
 import BaseAuditTrail from "@/components/base/BaseAuditTrail.vue";
 import SbsiReportPreviewModal from "@/components/base/SbsiReportPreviewModal.vue";
 import { useLiquidationStore } from "@/stores/liquidation";
 import { useReportExport } from "@/composables/useReportExport";
+import {
+  useCurrencyRates,
+  resolveReceiptExchangeRate,
+} from "@/composables/useCurrencyRates";
 
 const props = defineProps({
   isOpen: {
@@ -57,10 +61,27 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["close", "view-receipt", "reject", "approve", "navigate"]);
+const emit = defineEmits(["close", "view-receipt", "reject", "approve", "revert", "navigate"]);
 
 const liqStore = useLiquidationStore();
 const { isExporting, exportReport } = useReportExport();
+const { getConvertedPhpAmount } = useCurrencyRates();
+
+function getReceiptPhpAmount(receipt) {
+  const raw = Number(receipt?.amount || 0);
+  const converted = getConvertedPhpAmount(
+    raw,
+    receipt?.currency || "PHP",
+    resolveReceiptExchangeRate(receipt),
+  );
+  return converted ?? raw;
+}
+
+const rawLiquidationStatus = computed(() =>
+  String(
+    props.reviewingCase?.rawStatus || props.reviewingCase?.status || "",
+  ).toLowerCase(),
+);
 
 const isReportPreviewOpen = ref(false);
 const activeTab = ref("receipts");
@@ -308,204 +329,6 @@ function handleRoadmapNavigate(payload) {
             @navigate="handleRoadmapNavigate"
           />
 
-          <!-- Tabs + Active Panel -->
-          <div class="space-y-4">
-            <BaseModalTabs v-model="activeTab" :tabs="modalTabs" />
-
-            <!-- Receipts Tab -->
-            <div
-              v-show="activeTab === 'receipts'"
-              data-testid="modal-panel-receipts"
-            >
-              <div class="flex items-center justify-between gap-3 mb-3">
-                <h3 class="text-sm font-medium text-slate-700">
-                  Receipts ({{ reviewReceipts.length }})
-                </h3>
-                <BaseButton
-                  data-testid="export-admin-liquidation-report-btn"
-                  variant="secondary"
-                  size="sm"
-                  type="button"
-                  :loading="isExporting"
-                  :disabled="isExporting"
-                  @click="exportReport('liquidation', reviewingCase.databaseId ?? reviewingCase.id)"
-                >
-                  <Download class="w-3.5 h-3.5" />
-                  <span>{{ isExporting ? "Exporting..." : "Export Report" }}</span>
-                </BaseButton>
-              </div>
-
-              <div
-                v-if="reviewReceipts.length > 0"
-                class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
-              >
-                <article
-                  v-for="(receipt, idx) in reviewReceipts"
-                  :key="receipt.id"
-                  class="rounded-xl border border-slate-200 bg-white p-4 flex flex-col justify-between gap-3 shadow-sm"
-                >
-                  <!-- Reusable Receipt Image Preview (with zoom & clean title) -->
-                  <ReceiptImagePreview
-                    :index="idx + 1"
-                    :file-name="receipt.fileName || receipt.name || receipt.merchantName || `receipt_${receipt.id}`"
-                    :src="receipt.filePath ? getFileUrl(receipt.filePath) : (receipt.thumbnail || receipt.preview || receipt.file_url)"
-                    :file-type="receipt.fileType"
-                    :alt="receipt.merchantName || 'Receipt'"
-                    :enable-zoom="true"
-                    :show-badge="true"
-                    :show-delete-button="false"
-                    :receipt="receipt"
-                  />
-
-                  <!-- Receipt Info & Details Action -->
-                  <div class="space-y-2.5 pt-2 border-t border-slate-100">
-                    <div class="flex justify-between items-start gap-2">
-                      <div class="min-w-0">
-                        <p class="text-sm font-semibold text-slate-800 truncate">
-                          {{ receipt.merchantName || "Receipt" }}
-                        </p>
-                        <p class="text-xs text-slate-400 mt-0.5">
-                          {{ receipt.location || "--" }}
-                        </p>
-                      </div>
-                      <StatusBadge :status="receipt.decision === 'accepted' ? 'approved' : receipt.decision" />
-                    </div>
-
-                    <div class="flex justify-between items-center">
-                      <span class="text-[10px] font-medium uppercase tracking-wide text-primary bg-primary/5 px-2 py-0.5 rounded">
-                        {{ receipt.category || "General" }}
-                      </span>
-                      <span class="text-sm font-semibold text-slate-800">
-                        {{ formatPeso(receipt.amount || 0) }}
-                      </span>
-                    </div>
-
-                    <button
-                      class="w-full py-2 bg-slate-50 text-slate-600 text-xs font-medium rounded-lg hover:bg-slate-100 transition-colors flex items-center justify-center gap-1.5"
-                      type="button"
-                      @click="$emit('view-receipt', receipt)"
-                    >
-                      <Eye class="w-3.5 h-3.5" />
-                      Details
-                    </button>
-                  </div>
-                </article>
-              </div>
-
-              <div
-                v-else
-                class="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-400"
-              >
-                No receipts attached.
-              </div>
-            </div>
-
-            <!-- Report Attachment Tab -->
-            <div
-              v-show="activeTab === 'report'"
-              data-testid="modal-panel-report"
-            >
-              <div
-                v-if="hasReportAttachment"
-                class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3"
-              >
-                <p class="text-[11px] text-slate-400 uppercase tracking-wide">
-                  Report Attachment
-                </p>
-                <div class="flex flex-wrap items-center gap-3">
-                  <BaseButton
-                    data-testid="preview-liquidation-report-btn"
-                    variant="outline"
-                    size="sm"
-                    type="button"
-                    @click="isReportPreviewOpen = true"
-                  >
-                    <Eye class="w-3.5 h-3.5" />
-                    <span>Preview Report</span>
-                  </BaseButton>
-                  <a
-                    v-if="reviewingCase.reportUrl || reviewingCase.reportFilePath"
-                    :href="reviewingCase.reportUrl || getFileUrl(reviewingCase.reportFilePath)"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    data-testid="download-liquidation-report-link"
-                    class="inline-flex items-center gap-2 text-sm text-primary hover:underline"
-                  >
-                    <FileText class="w-3.5 h-3.5" />
-                    <span>View / Download Report</span>
-                    <Download class="w-3 h-3" />
-                  </a>
-                  <BaseButton
-                    v-else-if="resolvedTemplateData"
-                    data-testid="download-liquidation-report-pdf-btn"
-                    variant="ghost"
-                    size="sm"
-                    type="button"
-                    @click="handleFallbackPdfDownload"
-                  >
-                    <Download class="w-3.5 h-3.5" />
-                    <span>Download PDF</span>
-                  </BaseButton>
-                </div>
-              </div>
-
-              <div
-                v-else
-                class="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-400"
-              >
-                No report attachment uploaded.
-              </div>
-            </div>
-
-            <!-- Audit Trail Tab -->
-            <div
-              v-show="activeTab === 'audit'"
-              data-testid="modal-panel-audit"
-            >
-              <BaseAuditTrail
-                :trail="auditTrailItems"
-                :entity-title="`Liquidation-#${reviewingCase.id}`"
-              />
-            </div>
-          </div>
-
-          <!-- Reviewer Note / Explanation Section -->
-          <section
-            data-testid="modal-notes-section"
-            class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3"
-          >
-            <h3 class="text-sm font-semibold text-slate-800">
-              Reviewer Note / Explanation
-            </h3>
-
-            <template v-if="applicantExplanation || reviewerAdminNote">
-              <div v-if="applicantExplanation" class="space-y-1">
-                <p class="text-[11px] text-slate-400 uppercase tracking-wide">
-                  Applicant Explanation
-                </p>
-                <p class="text-sm leading-relaxed text-slate-700">
-                  {{ applicantExplanation }}
-                </p>
-              </div>
-              <div
-                v-if="reviewerAdminNote"
-                class="space-y-1"
-                :class="{ 'pt-2.5 border-t border-slate-100': applicantExplanation }"
-              >
-                <p class="text-[11px] text-slate-400 uppercase tracking-wide">
-                  Admin Notes
-                </p>
-                <p class="text-sm leading-relaxed text-slate-700">
-                  {{ reviewerAdminNote }}
-                </p>
-              </div>
-            </template>
-
-            <p v-else class="text-sm italic text-slate-400">
-              No notes provided
-            </p>
-          </section>
-
           <!-- Summary Section -->
           <section
             data-testid="modal-summary-section"
@@ -588,6 +411,168 @@ function handleRoadmapNavigate(payload) {
               </div>
             </div>
           </section>
+
+          <!-- Reviewer Note / Explanation Section -->
+          <section
+            data-testid="modal-notes-section"
+            class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3"
+          >
+            <h3 class="text-sm font-semibold text-slate-800">
+              Reviewer Note / Explanation
+            </h3>
+
+            <template v-if="applicantExplanation || reviewerAdminNote">
+              <div v-if="applicantExplanation" class="space-y-1">
+                <p class="text-[11px] text-slate-400 uppercase tracking-wide">
+                  Applicant Explanation
+                </p>
+                <p class="text-sm leading-relaxed text-slate-700">
+                  {{ applicantExplanation }}
+                </p>
+              </div>
+              <div
+                v-if="reviewerAdminNote"
+                class="space-y-1"
+                :class="{ 'pt-2.5 border-t border-slate-100': applicantExplanation }"
+              >
+                <p class="text-[11px] text-slate-400 uppercase tracking-wide">
+                  Admin Notes
+                </p>
+                <p class="text-sm leading-relaxed text-slate-700">
+                  {{ reviewerAdminNote }}
+                </p>
+              </div>
+            </template>
+
+            <p v-else class="text-sm italic text-slate-400">
+              No notes provided
+            </p>
+          </section>
+
+          <!-- Tabs + Active Panel -->
+          <div class="space-y-4 pt-4 border-t border-slate-100">
+            <BaseModalTabs v-model="activeTab" :tabs="modalTabs" />
+
+            <!-- Receipts Tab -->
+            <div
+              v-show="activeTab === 'receipts'"
+              data-testid="modal-panel-receipts"
+            >
+              <div class="flex items-center justify-between gap-3 mb-3">
+                <h3 class="text-sm font-medium text-slate-700">
+                  Receipts ({{ reviewReceipts.length }})
+                </h3>
+                <BaseButton
+                  data-testid="export-admin-liquidation-report-btn"
+                  variant="secondary"
+                  size="sm"
+                  type="button"
+                  :loading="isExporting"
+                  :disabled="isExporting"
+                  @click="exportReport('liquidation', reviewingCase.databaseId ?? reviewingCase.id)"
+                >
+                  <Download class="w-3.5 h-3.5" />
+                  <span>{{ isExporting ? "Exporting..." : "Export Report" }}</span>
+                </BaseButton>
+              </div>
+
+              <div
+                v-if="reviewReceipts.length > 0"
+                class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+              >
+                <BaseReceiptCard
+                  v-for="receipt in reviewReceipts"
+                  :key="receipt.id"
+                  :src="receipt.filePath ? getFileUrl(receipt.filePath) : (receipt.thumbnail || receipt.preview || receipt.file_url)"
+                  :alt="receipt.merchantName || 'Receipt'"
+                  :file-type="receipt.fileType || receipt.file_type || ''"
+                  :vendor-name="receipt.merchantName || 'Receipt'"
+                  :invoice-number="receipt.invoiceNumber || receipt.invoice_number || ''"
+                  :status="receipt.decision === 'accepted' ? 'approved' : (receipt.decision || receipt.status || 'pending')"
+                  :category="receipt.category || 'General'"
+                  :event-type="receipt.eventType || receipt.event_type || ''"
+                  :amount="getReceiptPhpAmount(receipt)"
+                  currency="PHP"
+                  @details="$emit('view-receipt', receipt)"
+                />
+              </div>
+
+              <div
+                v-else
+                class="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-400"
+              >
+                No receipts attached.
+              </div>
+            </div>
+
+            <!-- Report Attachment Tab -->
+            <div
+              v-show="activeTab === 'report'"
+              data-testid="modal-panel-report"
+            >
+              <div
+                v-if="hasReportAttachment"
+                class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3"
+              >
+                <p class="text-[11px] text-slate-400 uppercase tracking-wide">
+                  Report Attachment
+                </p>
+                <div class="flex flex-wrap items-center gap-3">
+                  <BaseButton
+                    data-testid="preview-liquidation-report-btn"
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    @click="isReportPreviewOpen = true"
+                  >
+                    <Eye class="w-3.5 h-3.5" />
+                    <span>Preview Report</span>
+                  </BaseButton>
+                  <a
+                    v-if="reviewingCase.reportUrl || reviewingCase.reportFilePath"
+                    :href="reviewingCase.reportUrl || getFileUrl(reviewingCase.reportFilePath)"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="download-liquidation-report-link"
+                    class="inline-flex items-center gap-2 text-sm text-primary hover:underline"
+                  >
+                    <FileText class="w-3.5 h-3.5" />
+                    <span>View / Download Report</span>
+                    <Download class="w-3 h-3" />
+                  </a>
+                  <BaseButton
+                    v-else-if="resolvedTemplateData"
+                    data-testid="download-liquidation-report-pdf-btn"
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    @click="handleFallbackPdfDownload"
+                  >
+                    <Download class="w-3.5 h-3.5" />
+                    <span>Download PDF</span>
+                  </BaseButton>
+                </div>
+              </div>
+
+              <div
+                v-else
+                class="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-400"
+              >
+                No report attachment uploaded.
+              </div>
+            </div>
+
+            <!-- Audit Trail Tab -->
+            <div
+              v-show="activeTab === 'audit'"
+              data-testid="modal-panel-audit"
+            >
+              <BaseAuditTrail
+                :trail="auditTrailItems"
+                :entity-title="`Liquidation-#${reviewingCase.id}`"
+              />
+            </div>
+          </div>
         </div>
 
         <!-- Footer -->
@@ -606,26 +591,40 @@ function handleRoadmapNavigate(payload) {
             >
               You cannot process your own liquidation settlement.
             </p>
-            <div class="flex gap-2">
-              <select
-                @change="$emit('reject', $event.target.value); $event.target.value=''"
-                class="flex-1 sm:flex-none py-2.5 px-4 border border-slate-200 text-slate-700 text-sm font-medium rounded-lg bg-white hover:bg-slate-50 transition-colors text-center"
-                :disabled="isReviewingOwnLiquidation"
-                value=""
-              >
-                <option value="" disabled selected>Actions ▾</option>
-                <option value="revise">Request Revision</option>
-                <option value="reject">Reject</option>
-              </select>
-              <button
-                class="flex-1 sm:flex-none py-2.5 px-5 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
+              <BaseButton
+                v-if="rawLiquidationStatus === 'revise'"
+                data-testid="revert-liquidation-btn"
+                variant="secondary"
                 type="button"
+                class="w-full sm:w-auto"
+                :disabled="isReviewingOwnLiquidation"
+                @click="$emit('revert')"
+              >
+                <RotateCcw class="w-4 h-4" />
+                <span>Revert to Pending</span>
+              </BaseButton>
+              <BaseButton
+                data-testid="request-revision-btn"
+                variant="secondary"
+                type="button"
+                class="w-full sm:w-auto"
+                :disabled="isReviewingOwnLiquidation"
+                @click="$emit('reject', 'revise')"
+              >
+                <Pencil class="w-4 h-4" />
+                <span>Request Revision</span>
+              </BaseButton>
+              <BaseButton
+                variant="primary"
+                type="button"
+                class="w-full sm:w-auto"
                 :disabled="isReviewingOwnLiquidation"
                 @click="$emit('approve')"
               >
-                <ShieldCheck class="w-4 h-4 inline-block mr-1" />
-                Approve
-              </button>
+                <ShieldCheck class="w-4 h-4" />
+                <span>Approve</span>
+              </BaseButton>
             </div>
           </div>
           <div
@@ -636,6 +635,19 @@ function handleRoadmapNavigate(payload) {
               Liquidation status:
               <StatusBadge :status="reviewingCase.status" />
             </div>
+            <BaseButton
+              v-if="
+                !isReviewingOwnLiquidation &&
+                ['liquidated', 'rejected'].includes(rawLiquidationStatus)
+              "
+              data-testid="revert-liquidation-btn"
+              variant="secondary"
+              type="button"
+              @click="$emit('revert')"
+            >
+              <RotateCcw class="w-4 h-4" />
+              <span>Revert to Pending</span>
+            </BaseButton>
           </div>
         </footer>
       </div>

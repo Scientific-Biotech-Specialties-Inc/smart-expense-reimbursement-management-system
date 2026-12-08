@@ -146,6 +146,14 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   /**
+   * Navigate back to the capstone-auth-module homepage (/home) without
+   * clearing the active session.
+   */
+  function redirectToHub() {
+    window.location.href = resolveAuthModuleUrl("/home");
+  }
+
+  /**
    * Log the user out: clear local state, then redirect to the
    * capstone-auth-module's logout endpoint to invalidate the token server-side.
    */
@@ -442,6 +450,7 @@ export const useAuthStore = defineStore("auth", () => {
     setToken,
     restoreSession,
     redirectToLogin,
+    redirectToHub,
     handleCallback,
     fetchProfile,
     logout,

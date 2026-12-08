@@ -4,146 +4,59 @@ import { useRouter } from "vue-router";
 import { usePenaltyStore } from "@/stores/penalty";
 import BaseButton from "@/components/base/BaseButton.vue";
 import { formatMediumDate, formatSourceModule } from "@/utils/penaltyFormatters";
-import { AlertTriangle, ShieldAlert, ArrowRight, FileText } from "lucide-vue-next";
-
-const props = defineProps({
-  onAppealAction: {
-    type: Function,
-    default: null,
-  },
-});
+import { ShieldAlert, ArrowRight } from "lucide-vue-next";
 
 const router = useRouter();
 const penaltyStore = usePenaltyStore();
 
-const strikesCount = computed(() => penaltyStore.activeStrikesCount);
-const strikeLimit = computed(() => penaltyStore.strikeLimit || 3);
-const isPenalized = computed(
-  () => penaltyStore.isPenalized || strikesCount.value >= strikeLimit.value,
-);
-const shouldRender = computed(
-  () => isPenalized.value || strikesCount.value > 0,
-);
+const strikesCount = computed(() => Number(penaltyStore.activeStrikesCount ?? 0));
+const isPenalized = computed(() => Boolean(penaltyStore.isPenalized) || strikesCount.value >= 1);
 const activeStrikes = computed(() => penaltyStore.activeStrikes || []);
-const pendingAppeal = computed(() => penaltyStore.pendingAppeal);
 
 function goToRecord(redirectPath) {
   if (!redirectPath) return;
   router.push(redirectPath);
 }
-
-function handleAppealCta() {
-  if (props.onAppealAction) {
-    props.onAppealAction();
-    return;
-  }
-  router.push("/penalties");
-}
 </script>
 
 <template>
   <section
-    v-if="shouldRender"
+    v-if="isPenalized"
     data-testid="penalty-status-banner"
-    :role="isPenalized ? 'alert' : 'status'"
-    :class="[
-      'rounded-xl border p-5',
-      isPenalized
-        ? 'border-red-300 bg-red-50 text-red-950'
-        : 'border-amber-300 bg-amber-50 text-amber-950',
-    ]"
+    role="alert"
+    class="rounded-xl border border-red-300 bg-red-50 p-5 text-red-950"
   >
-    <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-      <div class="flex items-start gap-3.5 min-w-0">
-        <div
-          :class="[
-            'mt-0.5 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg border',
-            isPenalized
-              ? 'border-red-200 bg-red-100 text-red-700'
-              : 'border-amber-200 bg-amber-100 text-amber-800',
-          ]"
-        >
-          <ShieldAlert v-if="isPenalized" class="h-5 w-5" aria-hidden="true" />
-          <AlertTriangle v-else class="h-5 w-5" aria-hidden="true" />
-        </div>
-
-        <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap items-center gap-3">
-            <h2
-              :class="[
-                'text-base font-bold leading-snug',
-                isPenalized ? 'text-red-950' : 'text-amber-950',
-              ]"
-            >
-              {{
-                isPenalized
-                  ? "Account Submission Hold Active"
-                  : "Compliance Warning: Active Strikes Recorded"
-              }}
-            </h2>
-            <span
-              data-testid="banner-strike-counter"
-              :class="[
-                'text-sm font-bold tabular-nums',
-                isPenalized ? 'text-red-800' : 'text-amber-900',
-              ]"
-            >
-              {{ strikesCount }}/{{ strikeLimit }}
-            </span>
-          </div>
-
-          <p
-            class="mt-1 text-sm leading-relaxed max-w-[65ch]"
-            :class="isPenalized ? 'text-red-900' : 'text-amber-900'"
-          >
-            <template v-if="isPenalized">
-              New Reimbursements and Cash Advances are paused until your compliance appeal letter is approved.
-            </template>
-            <template v-else>
-              Resolve your overdue items promptly to avoid reaching {{ strikeLimit }} strikes and triggering a submission hold.
-            </template>
-          </p>
-
-          <!-- Strike Meter -->
-          <div class="mt-3 flex max-w-xs items-center gap-1.5" aria-hidden="true">
-            <span
-              v-for="slot in strikeLimit"
-              :key="slot"
-              class="h-2 flex-1 rounded-full"
-              :class="
-                slot <= strikesCount
-                  ? isPenalized
-                    ? 'bg-red-600'
-                    : 'bg-amber-600'
-                  : isPenalized
-                    ? 'bg-red-200'
-                    : 'bg-amber-200'
-              "
-            />
-          </div>
-        </div>
+    <div class="flex items-start gap-3.5 min-w-0">
+      <div
+        class="mt-0.5 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg border border-red-200 bg-red-100 text-red-700"
+      >
+        <ShieldAlert class="h-5 w-5" aria-hidden="true" />
       </div>
 
-      <div v-if="isPenalized" class="flex-shrink-0">
-        <BaseButton
-          data-testid="banner-appeal-cta"
-          variant="destructive"
-          size="md"
-          @click="handleAppealCta"
-        >
-          <FileText class="h-4 w-4" aria-hidden="true" />
-          <span>
-            {{ pendingAppeal ? "View Pending Appeal" : "Submit Appeal Letter" }}
+      <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-3">
+          <h2 class="text-base font-bold leading-snug text-red-950">
+            Account Submission Hold Active
+          </h2>
+          <span
+            data-testid="banner-strike-counter"
+            class="text-sm font-bold tabular-nums text-red-800"
+          >
+            {{ strikesCount }} {{ strikesCount === 1 ? "active strike" : "active strikes" }}
           </span>
-        </BaseButton>
+        </div>
+
+        <p class="mt-1 text-sm leading-relaxed max-w-[65ch] text-red-900">
+          New Cash Advance and Reimbursement requests are paused while you have unsigned overdue payouts.
+          Sign each overdue payout below to automatically clear its strike and lift the hold once all strikes are cleared.
+        </p>
       </div>
     </div>
 
     <!-- Active Strike Quick Redirects -->
     <div
       v-if="activeStrikes.length > 0"
-      class="mt-4 border-t pt-3.5 space-y-2.5"
-      :class="isPenalized ? 'border-red-200' : 'border-amber-200'"
+      class="mt-4 border-t border-red-200 pt-3.5 space-y-2.5"
     >
       <div
         v-for="strike in activeStrikes"

@@ -4,6 +4,7 @@ import * as vueRouter from "vue-router";
 import { useReimbursementStore } from "@/stores/reimbursement";
 import { useCashAdvanceStore } from "@/stores/cashAdvance";
 import { useAuthStore } from "@/stores/auth";
+import { usePenaltyHoldGuard } from "@/composables/usePenaltyHoldGuard";
 import { useToast } from "@/composables/useToast";
 import BaseKpiGrid from "@/components/base/BaseKpiGrid.vue";
 import BaseUtilityToolbar from "@/components/base/BaseUtilityToolbar.vue";
@@ -22,6 +23,7 @@ import {
 const store = useReimbursementStore();
 const cashAdvanceStore = useCashAdvanceStore();
 const auth = useAuthStore();
+const { refreshPenaltyHold } = usePenaltyHoldGuard();
 const { addToast } = useToast();
 
 const isLoading = computed(() => store.isLoading || cashAdvanceStore.isLoading);
@@ -30,31 +32,76 @@ const statusFilters = ["All", "Acknowledged", "Awaiting Acknowledgement"];
 
 const employeePayoutColumns = [
   { key: "description", sortKey: "description", label: "Description" },
-  { key: "typeLabel", sortKey: "typeLabel", label: "Type" },
-  { key: "amount", label: "Amount", align: "right" },
-  { key: "payoutMethod", label: "Payout Method" },
-  { key: "grantedDate", label: "Granted Date" },
   {
     key: "acknowledgementStatus",
     label: "Acknowledgement Status",
     align: "center",
+    widthClass: "w-[164px]",
   },
-  { key: "action", sortKey: "id", label: "Action", align: "center" },
+  {
+    key: "grantedDate",
+    label: "Granted Date",
+    widthClass: "w-[144px]",
+  },
+  {
+    key: "amount",
+    label: "Amount",
+    align: "right",
+    widthClass: "w-[136px]",
+  },
+  {
+    key: "typeLabel",
+    sortKey: "typeLabel",
+    label: "Category",
+    widthClass: "w-[148px]",
+  },
+  {
+    key: "action",
+    sortKey: "id",
+    label: "Action",
+    align: "center",
+    widthClass: "w-[112px]",
+  },
 ];
 
 const adminPayoutColumns = [
   { key: "description", sortKey: "description", label: "Description" },
-  { key: "typeLabel", sortKey: "typeLabel", label: "Type" },
-  { key: "employeeName", sortKey: "employeeName", label: "Employee" },
-  { key: "amount", label: "Amount", align: "right" },
-  { key: "payoutMethod", label: "Payout Method" },
-  { key: "grantedDate", label: "Granted Date" },
+  {
+    key: "employeeName",
+    sortKey: "employeeName",
+    label: "Submitted By",
+    widthClass: "w-[164px]",
+  },
   {
     key: "acknowledgementStatus",
     label: "Acknowledgement Status",
     align: "center",
+    widthClass: "w-[164px]",
   },
-  { key: "action", sortKey: "id", label: "Action", align: "center" },
+  {
+    key: "grantedDate",
+    label: "Granted Date",
+    widthClass: "w-[144px]",
+  },
+  {
+    key: "amount",
+    label: "Amount",
+    align: "right",
+    widthClass: "w-[136px]",
+  },
+  {
+    key: "typeLabel",
+    sortKey: "typeLabel",
+    label: "Category",
+    widthClass: "w-[148px]",
+  },
+  {
+    key: "action",
+    sortKey: "id",
+    label: "Action",
+    align: "center",
+    widthClass: "w-[112px]",
+  },
 ];
 
 const payoutColumns = computed(() =>
@@ -190,6 +237,7 @@ async function handleAcknowledge(signature) {
       await store.fetchAll();
     }
     addToast({ message: "Payout acknowledged successfully!", type: "success" });
+    refreshPenaltyHold();
     const updated = tableRows.value.find(
       (r) => String(r.id) === String(target.id) && r.type === target.type,
     );
@@ -278,7 +326,7 @@ onMounted(async () => {
       search-placeholder="Search reference number, type, payout method, or amount..."
     >
       <template #extra-filters>
-        <div class="flex flex-col gap-3 p-1">
+        <div class="flex flex-col gap-3">
           <div>
             <label class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 block">
               Type

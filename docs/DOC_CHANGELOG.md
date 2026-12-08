@@ -22,6 +22,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 > **Note for AI Subagents & Developers:** Always consult this file when you need chronological historical context, previous architectural pivots, or design rationale before modifying codebase features or documentation guides.
 
+## [Unreleased] - Dec 8, 2026
+
+### Added
+- **Automatic Overdue Monetary Penalty Deduction via Reimbursement (`docs/SERMS.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`, `apps/api`, `apps/web`):**
+  - Documented and implemented automatic FIFO settlement of unpaid liquidation monetary penalties when Finance grants a reimbursement payout, backed by an immutable append-only `penalty_payments` ledger, gross-vs-net payout separation (`Penalty Offset` for `PHP 0.00` net payouts), `outstanding_balance` / revert synchronization, and `PENALTY_SETTLED_VIA_REIMBURSEMENT` audit logging.
+
+### Changed
+- **Overdue Monetary Penalty Maximum Cap (`docs/SERMS.md`, `docs/PRD.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
+  - Documented the **`PHP 500.00` (10 penalty days) per-advance maximum cap** for daily overdue liquidation penalties (`PHP 50.00/day` past the 7-day grace period) and immutability behavior for pre-existing persisted penalty records.
+
+### Added
+- **Employee Overview Custom Date / Range Financial Period Filter (`docs/SERMS.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
+  - Updated §6.10 in `docs/SERMS.md` to specify `period=custom` (`date_from`, `date_to`) inclusive `created_at` bounds, `422` validation when `date_from > date_to`, and the `Custom` `From`/`To` date inputs in `AdminEmployeesView.vue`.
+- **Admin Employee Overview & Cross-Module Financial Profile (`docs/SERMS.md`, `docs/CHANGELOG.md`, `apps/api`, `apps/web`):**
+  - Documented §6.10 in `docs/SERMS.md` covering the read-only Admin Employee Overview directory (`/admin/employees`) and detail modal (`?user=<id>`), `GET /api/admin/employees` and `GET /api/admin/employees/{userId}` SQL-aggregated contracts, period-scoped vs. live exposure/compliance semantics, `AuditLogService::buildUserOverviewTrail()`, and reciprocal deep-linking with Penalty Management (`/admin/penalties?user=<id>`).
+
+## [Unreleased] - Dec 7, 2026
+
+### Added
+- **Admin Penalty Management Employee Breakdown & Audit Trail (`docs/SERMS.md`, `docs/CHANGELOG.md`, `apps/api`, `apps/web`):**
+  - Updated `docs/SERMS.md` (§6.5) with the `audit_logs_entity_action_idx` composite index migration, expanded SQL-aggregated `GET /api/penalties/admin/overview` standings metrics (`total_strikes_count`, `overdue_monetary_total`, `overdue_monetary_count`), `GET /api/penalties/admin/users/{userId}` per-employee breakdown & deduplicated `audit_trail` contract, and `AdminPenaltiesView.vue` / reusable `EmployeePenaltyDetailsModal.vue` specifications.
+
+## [Unreleased] - Dec 6, 2026
+
+### Added
+- **Admin "Revert to Pending" Specification (`docs/SERMS.md`, `apps/api`, `apps/web`):**
+  - Documented the Admin **Revert to Pending** workflow in `docs/SERMS.md` (§4.2, §6.1, §6.4) across Reimbursements, Cash Advances, and Liquidations, including eligible source statuses, `revision_count` decrement rules, Liquidation balance restoration with immutable `penalties`, `403` self-revert & `409` active-replacement conflict guards, passwordless `PATCH /api/reimbursements/{id}` status lockdown, `CLAIM_REVERTED` / `CASH_ADVANCE_REVERTED` / `LIQUIDATION_REVERTED` audit actions, employee notifications, `DB::afterCommit()` `PRS`/`TS` status syncs, and the two-step `DecisionConfirmationModal.vue` (`mode="revert"`) UI across table and modal actions.
+
 ## [Unreleased] - Dec 4, 2026
 
 ### Changed

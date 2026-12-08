@@ -5,16 +5,17 @@ export function useLiquidationDecisions(liqStore, addToast, reviewingCase, refre
   const auth = useAuthStore();
   const approvingId = ref(null);
   const rejectingId = ref(null);
+  const revertingId = ref(null);
   const rejectionComment = ref("");
   const confirmPassword = ref("");
   const isReviewSubmitting = ref(false);
 
-  function isReviewingOwnLiquidation() {
+  function isOwnRow(target) {
     const currentUserId = auth.user?.id;
     const ownerId =
-      reviewingCase.value?.requestorId ??
-      reviewingCase.value?.userId ??
-      reviewingCase.value?.user_id;
+      target?.requestorId ??
+      target?.userId ??
+      target?.user_id;
 
     return (
       currentUserId !== null &&
@@ -23,6 +24,10 @@ export function useLiquidationDecisions(liqStore, addToast, reviewingCase, refre
       ownerId !== undefined &&
       String(currentUserId) === String(ownerId)
     );
+  }
+
+  function isReviewingOwnLiquidation() {
+    return isOwnRow(reviewingCase.value);
   }
 
   function openApproveModal() {
@@ -43,7 +48,7 @@ export function useLiquidationDecisions(liqStore, addToast, reviewingCase, refre
 
   const revisionAction = ref("revise");
 
-  function openRejectModal(action = "revise") {
+  function openRejectModal(action = "revise", initialComment = "") {
     if (isReviewingOwnLiquidation()) {
       addToast({
         title: "Action Not Allowed",
@@ -53,9 +58,9 @@ export function useLiquidationDecisions(liqStore, addToast, reviewingCase, refre
       return;
     }
 
-    revisionAction.value = action;
+    revisionAction.value = "revise";
     confirmPassword.value = "";
-    rejectionComment.value = "";
+    rejectionComment.value = initialComment || "";
     rejectingId.value = reviewingCase.value?.databaseId || null;
     approvingId.value = null;
   }
@@ -130,25 +135,24 @@ export function useLiquidationDecisions(liqStore, addToast, reviewingCase, refre
       });
       return;
     }
-    if (rejectionComment.value.length < 5) {
+    if (rejectionComment.value.trim().length < 10) {
       addToast({
         title: "Validation Error",
-        message: `${revisionAction.value === "revise" ? "Revision" : "Rejection"} comment must be at least 5 characters.`,
+        message: "Revision comment must be at least 10 characters.",
         type: "danger",
       });
       return;
     }
     isReviewSubmitting.value = true;
     try {
-      const result = await liqStore.auditSettlement(rejectingId.value, {
-        status: revisionAction.value,
+      await liqStore.auditSettlement(rejectingId.value, {
+        status: "revise",
         password: confirmPassword.value,
         admin_note: rejectionComment.value,
       });
-      const isRejected = result?.status === "rejected";
       addToast({
-        title: isRejected ? "Settlement Rejected" : "Settlement Returned for Revision",
-        message: isRejected ? "The liquidation settlement was rejected (exceeded revision limit)." : "The liquidation settlement was returned for revision.",
+        title: "Settlement Returned for Revision",
+        message: "The liquidation settlement was returned for revision.",
         type: "success",
       });
 
@@ -167,18 +171,102 @@ export function useLiquidationDecisions(liqStore, addToast, reviewingCase, refre
     }
   }
 
+  function openRevertModal(targetRow = null) {
+    const target = targetRow || reviewingCase.value;
+    if (isOwnRow(target)) {
+      addToast({
+        title: "Action Not Allowed",
+        message: "You cannot process your own liquidation settlement.",
+        type: "danger",
+      });
+      return;
+    }
+
+    confirmPassword.value = "";
+    rejectionComment.value = "";
+    revertingId.value = target?.databaseId ?? target?.id ?? null;
+    approvingId.value = null;
+    rejectingId.value = null;
+  }
+
+  function cancelRevert() {
+    revertingId.value = null;
+    confirmPassword.value = "";
+    rejectionComment.value = "";
+  }
+
+  async function confirmRevert() {
+    if (!revertingId.value || isReviewSubmitting.value) return;
+    const trimmedReason = (rejectionComment.value || "").trim();
+    if (!confirmPassword.value?.trim()) {
+      addToast({
+        title: "Validation Error",
+        message: "Password is required to revert this settlement.",
+        type: "danger",
+      });
+      return;
+    }
+    if (trimmedReason.length < 10) {
+      addToast({
+        title: "Validation Error",
+        message: "Revert reason must be at least 10 characters.",
+        type: "danger",
+      });
+      return;
+    }
+    if (trimmedReason.length > 255) {
+      addToast({
+        title: "Validation Error",
+        message: "Revert reason cannot exceed 255 characters.",
+        type: "danger",
+      });
+      return;
+    }
+
+    isReviewSubmitting.value = true;
+    try {
+      await liqStore.revertSettlement(
+        revertingId.value,
+        trimmedReason,
+        confirmPassword.value,
+      );
+      addToast({
+        title: "Settlement Reverted",
+        message: "The liquidation settlement was reverted to pending.",
+        type: "success",
+      });
+
+      if (refreshAllCallback) await refreshAllCallback();
+      if (closeReviewCallback) closeReviewCallback();
+
+      cancelRevert();
+    } catch (err) {
+      addToast({
+        title: "Revert Failed",
+        message: err.message || "Failed to revert liquidation settlement.",
+        type: "danger",
+      });
+    } finally {
+      isReviewSubmitting.value = false;
+    }
+  }
+
   return {
     approvingId,
     rejectingId,
+    revertingId,
     revisionAction,
     rejectionComment,
     confirmPassword,
     isReviewSubmitting,
     openApproveModal,
     openRejectModal,
+    openRevertModal,
     cancelApprove,
     cancelReject,
+    cancelRevert,
     confirmApprove,
     confirmReject,
+    confirmRevert,
   };
 }

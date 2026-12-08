@@ -4,6 +4,7 @@ namespace App\Modules\Shared\Http\Controllers;
 
 use App\Modules\AuditLogs\Services\AuditLogService;
 use App\Modules\CashAdvances\Services\PrsCashAdvanceService;
+use App\Modules\Penalties\Exceptions\PenaltyHoldException;
 use App\Modules\Reimbursements\Services\PrsActivityReimbursementService;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
@@ -44,6 +45,8 @@ class InternalPrsController extends Controller
                 'message' => 'The given data was invalid.',
                 'errors'  => $e->errors(),
             ], 422);
+        } catch (PenaltyHoldException $e) {
+            return $e->render($request);
         } catch (\Throwable $e) {
             Log::error('InternalPrsController::storeReimbursement failed.', [
                 'activity_id' => $request->input('activity_id') ?? $request->input('activity_submission_id'),
@@ -133,6 +136,8 @@ class InternalPrsController extends Controller
                 'message' => 'The given data was invalid.',
                 'errors'  => $e->errors(),
             ], 422);
+        } catch (PenaltyHoldException $e) {
+            return $e->render($request);
         } catch (\Throwable $e) {
             Log::error('InternalPrsController::storeCashAdvance failed.', [
                 'itinerary_id' => $request->input('itinerary_id') ?? $request->input('planned_activity_id'),

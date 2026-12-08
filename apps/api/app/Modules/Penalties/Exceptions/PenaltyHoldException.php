@@ -9,8 +9,8 @@ use RuntimeException;
 class PenaltyHoldException extends RuntimeException
 {
     public function __construct(
-        string $message = 'Your account is on a penalty hold due to 3 active compliance strikes. Please submit a Compliance Appeal Letter to lift the hold.',
-        public readonly int $activeStrikesCount = 3,
+        string $message = 'Your account is on a penalty hold due to active unsigned payout strike(s). Sign your overdue payout(s) to automatically clear each strike and lift the hold.',
+        public readonly int $activeStrikesCount = 1,
     ) {
         parent::__construct($message, 403);
     }

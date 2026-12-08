@@ -67,6 +67,15 @@ vi.mock("@/stores/receipts", () => ({
   }),
 }));
 
+vi.mock("@/stores/penalty", () => ({
+  usePenaltyStore: () => ({
+    overdueMonetaryPenalties: { total_amount: 0, records: [] },
+    isLoading: false,
+    hasLoaded: true,
+    fetchMyPenalties: vi.fn().mockResolvedValue({}),
+  }),
+}));
+
 vi.mock("@/stores/cashAdvance", () => ({
   useCashAdvanceStore: () => ({
     get items() {
@@ -221,6 +230,7 @@ describe("LiquidationsView — revise status keeps Update button disabled until 
             tin: "123-456-789-000",
             invoice_number: "INV-9",
             expense_category_id: 1,
+            event_type: "Client Meeting",
             vat_classification: "vat",
             file_path: "receipts/r1.jpg",
           },
@@ -268,6 +278,7 @@ describe("LiquidationsView — revise status keeps Update button disabled until 
             tin: "123-456-789-000",
             invoice_number: "INV-11",
             expense_category_id: 2,
+            event_type: "Client Meeting",
             vat_classification: "vat",
             file_path: "receipts/r3.jpg",
           },
@@ -315,6 +326,7 @@ describe("LiquidationsView — revise status keeps Update button disabled until 
             tin: "123-456-789-000",
             invoice_number: "INV-12",
             expense_category_id: null,
+            event_type: "Client Meeting",
             vat_classification: "vat",
             file_path: "receipts/r4.jpg",
           },
@@ -406,6 +418,7 @@ describe("LiquidationsView — revise status keeps Update button disabled until 
             tin: "123-456-789-000",
             invoice_number: "INV-25",
             expense_category_id: 1,
+            event_type: "Client Meeting",
             vat_classification: "vat",
             file_path: "receipts/r5.jpg",
           },
@@ -484,6 +497,7 @@ describe("LiquidationsView — revise status keeps Update button disabled until 
             tin: "123-456-789-000",
             invoice_number: "INV-26",
             expense_category_id: 1,
+            event_type: "Client Meeting",
             vat_classification: "vat",
             file_path: "receipts/r6.jpg",
           },

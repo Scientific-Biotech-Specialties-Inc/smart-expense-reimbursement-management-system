@@ -124,7 +124,8 @@ const formattedAmount = computed(() =>
           Granter's Signature
         </p>
         <div
-          class="flex h-24 w-full max-w-sm items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white"
+          data-testid="granter-signature-box"
+          class="flex h-32 w-full items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white p-3"
         >
           <img
             :src="granterSignature"
@@ -165,7 +166,8 @@ const formattedAmount = computed(() =>
       </p>
       <div
         v-if="isAcknowledged"
-        class="relative flex h-32 w-full max-w-lg mx-auto items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white"
+        data-testid="employee-signature-box"
+        class="relative flex h-32 w-full items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white p-3"
       >
         <img
           v-if="employeeSignature"
@@ -179,11 +181,14 @@ const formattedAmount = computed(() =>
           Verified
         </span>
       </div>
-      <div v-else-if="canAcknowledge" class="flex flex-col items-center">
+      <div v-else-if="canAcknowledge">
         <BaseSignaturePad
           model-value=""
           label=""
           placeholder="Click Acknowledge below to sign in the payout modal"
+          height-class="h-32"
+          max-width-class="max-w-none"
+          :center="false"
           :disabled="true"
           :allow-profile-signature="false"
           :show-helper-note="false"

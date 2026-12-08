@@ -390,9 +390,12 @@ export function isReceiptFieldMissing(receipt, fieldKey) {
   return isMissingFieldValue(receipt, fieldKey);
 }
 
-export function getMissingReceiptFields(receipt) {
+export function getMissingReceiptFields(receipt, { requireEventType = false } = {}) {
   if (!receipt) return [];
-  return REQUIRED_RECEIPT_FIELDS.filter(({ key }) =>
+  const fields = requireEventType
+    ? [...REQUIRED_RECEIPT_FIELDS, { key: "eventType", label: "Type of Event" }]
+    : REQUIRED_RECEIPT_FIELDS;
+  return fields.filter(({ key }) =>
     isMissingFieldValue(receipt, key),
   );
 }
@@ -402,12 +405,13 @@ export function getMissingReceiptFields(receipt) {
  * listing any missing required fields, or null when all required fields exist.
  *
  * @param {object|null|undefined} receipt
+ * @param {{ requireEventType?: boolean }} [options]
  * @returns {string|null}
  */
-export function markOcrReturnedAndGetMissingWarning(receipt) {
+export function markOcrReturnedAndGetMissingWarning(receipt, options = {}) {
   if (!receipt) return null;
   receipt.hasOcrReturned = true;
-  const missing = getMissingReceiptFields(receipt);
+  const missing = getMissingReceiptFields(receipt, options);
   if (missing.length === 0) return null;
   return `Missing required field(s): ${missing.map((f) => f.label).join(", ")}`;
 }

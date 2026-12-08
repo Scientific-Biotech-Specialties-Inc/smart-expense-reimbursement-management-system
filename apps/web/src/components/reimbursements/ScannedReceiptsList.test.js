@@ -304,5 +304,76 @@ describe("ScannedReceiptsList — Required Field Highlighting", () => {
       expect(wrapper.text()).not.toContain("Uploading and extracting receipt data...");
     });
   });
+
+  describe("Disabled fields and notes while OCR scan is in progress", () => {
+    it("disables receipt fields and notes while isProcessing is true and displays processing label", async () => {
+      const receipt = {
+        id: "r-scan",
+        fileName: "receipt.jpg",
+        invoiceNumber: "",
+        merchantName: "",
+        notes: "",
+        amount: "",
+        items: [],
+        isUploading: false,
+        isProcessing: true,
+        ocrStatus: "processing",
+        ocrData: {},
+      };
+      const wrapper = mount(ScannedReceiptsList, {
+        props: {
+          receipts: [receipt],
+          categories: [{ id: 1, name: "Meals" }],
+        },
+      });
+
+      expect(wrapper.find('[data-testid="receipt-header-processing-label"]').exists()).toBe(false);
+
+      const fieldset = wrapper.find('[data-testid="receipt-fields-fieldset"]');
+      expect(fieldset.exists()).toBe(true);
+      expect(fieldset.attributes("disabled")).toBeDefined();
+      expect(fieldset.attributes("inert")).toBeDefined();
+      expect(fieldset.classes()).toContain("pointer-events-none");
+      expect(fieldset.classes()).toContain("select-none");
+
+      const notesInput = wrapper.find('[data-testid="receipt-notes-input"]');
+      expect(notesInput.exists()).toBe(true);
+      expect(notesInput.attributes("disabled")).toBeDefined();
+
+      const textInputs = wrapper.findAll('input[type="text"]');
+      expect(textInputs.length).toBeGreaterThan(0);
+      for (const input of textInputs) {
+        expect(input.attributes("disabled")).toBeDefined();
+      }
+    });
+
+    it("allows editing notes once OCR finishes", async () => {
+      const receipt = {
+        id: "r-done",
+        fileName: "receipt.jpg",
+        invoiceNumber: "INV-1",
+        merchantName: "Vendor",
+        notes: "",
+        amount: "100.00",
+        items: [],
+        isUploading: false,
+        isProcessing: false,
+        ocrStatus: "done",
+        ocrData: {},
+      };
+      const wrapper = mount(ScannedReceiptsList, {
+        props: {
+          receipts: [receipt],
+          categories: [{ id: 1, name: "Meals" }],
+        },
+      });
+
+      const notesInput = wrapper.find('[data-testid="receipt-notes-input"]');
+      expect(notesInput.attributes("disabled")).toBeUndefined();
+      await notesInput.setValue("Client lunch during site visit");
+      expect(receipt.notes).toBe("Client lunch during site visit");
+      expect(receipt.ocrData.notes).toBe("Client lunch during site visit");
+    });
+  });
 });
 

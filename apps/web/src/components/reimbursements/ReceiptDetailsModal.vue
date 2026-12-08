@@ -1,17 +1,17 @@
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 import { useAuthStore } from "@/stores/auth";
-import { formatAmount, formatDate } from "@/utils/formatters";
+import { formatDate } from "@/utils/formatters";
 import {
-  DISCOUNT_TYPE_OPTIONS,
-  formatDiscountTypeLabel,
   normalizeDiscountType,
   normalizeVatClassification,
   receiptDiscountAmount,
   receiptFinancials,
 } from "@/utils/receiptUtils";
+import BaseButton from "@/components/base/BaseButton.vue";
 import BaseReceiptDetailModal from "@/components/base/BaseReceiptDetailModal.vue";
 import CmsSuggestVendorAction from "@/components/base/CmsSuggestVendorAction.vue";
+import DecisionConfirmationModal from "@/components/base/DecisionConfirmationModal.vue";
 import { CheckCircle, XCircle } from "lucide-vue-next";
 
 const props = defineProps({
@@ -29,13 +29,6 @@ const emit = defineEmits([
 ]);
 
 const auth = useAuthStore();
-const selectedVatClassification = ref("vat");
-const selectedDiscountType = ref("none");
-const selectedDiscountAmount = ref("0.00");
-const TAX_CLASSIFICATIONS = [
-  { value: "vat", label: "VAT" },
-  { value: "non-vat", label: "Non-VAT" },
-];
 
 const isProcessing = computed(() => props.receipt?.status === "processing");
 const isOwnSubmission = computed(() => {
@@ -53,13 +46,33 @@ const isReviewableReceipt = computed(
     isParentReimbursementReviewable.value &&
     ["processing", "pending", "submitted"].includes(props.receipt?.status),
 );
-const canEditVatClassification = computed(() => auth.isAdmin && isReviewableReceipt.value && !isProcessing.value && !isOwnSubmission.value);
+const selectedVatClassification = computed(() =>
+  normalizeVatClassification(props.receipt?.vat_classification),
+);
 const hasVatClassification = computed(() => !!selectedVatClassification.value);
 const isApproveDisabled = computed(() => isProcessing.value || props.isSubmitting || isOwnSubmission.value || !hasVatClassification.value);
 const isConfirmDecisionDisabled = computed(() => isProcessing.value || props.isSubmitting || isOwnSubmission.value || (props.pendingDecisionAction === "Approve" && !hasVatClassification.value));
+const isConfirmationModalOpen = computed(
+  () => Boolean(props.isOpen && props.receipt && props.pendingDecisionAction),
+);
+const confirmationMode = computed(() =>
+  props.pendingDecisionAction === "Approve" ? "approve" : "reject",
+);
 
-const effectiveDiscountAmount = computed(() =>
-  selectedDiscountType.value === "none" ? 0 : Math.max(0, Number(selectedDiscountAmount.value) || 0),
+function handleConfirmDecision() {
+  if (isConfirmDecisionDisabled.value) return;
+  emit("confirm-decision", {
+    vat_classification: selectedVatClassification.value,
+    vat_amount: receiptVatAmount.value,
+    total_amount: receiptGrossSalesAmount.value,
+    discount_amount: effectiveDiscountAmount.value,
+    discount_type: selectedDiscountType.value,
+  });
+}
+
+const effectiveDiscountAmount = computed(() => receiptDiscountAmount(props.receipt));
+const selectedDiscountType = computed(() =>
+  normalizeDiscountType(props.receipt?.discount_type, effectiveDiscountAmount.value),
 );
 
 const receiptAmounts = computed(() =>
@@ -79,36 +92,6 @@ const localReviewerNotes = computed({
   get: () => props.reviewerNotes,
   set: (val) => emit("update:reviewerNotes", val),
 });
-
-watch(
-  () => [
-    props.receipt?.id,
-    props.receipt?.vat_classification,
-    props.receipt?.discount_type,
-    props.receipt?.discount_amount,
-  ],
-  ([, vatClassification, discountType, discountAmount]) => {
-    selectedVatClassification.value = normalizeVatClassification(vatClassification);
-    const parsedDiscount = receiptDiscountAmount(props.receipt);
-    selectedDiscountType.value = normalizeDiscountType(discountType, parsedDiscount);
-    selectedDiscountAmount.value =
-      selectedDiscountType.value === "none" ? "0.00" : parsedDiscount.toFixed(2);
-  },
-  { immediate: true },
-);
-
-function handleDiscountTypeChange() {
-  if (selectedDiscountType.value === "none") {
-    selectedDiscountAmount.value = "0.00";
-  }
-}
-
-function handleDiscountAmountInput() {
-  const num = Number(selectedDiscountAmount.value) || 0;
-  if (num > 0 && selectedDiscountType.value === "none") {
-    selectedDiscountType.value = "other";
-  }
-}
 
 const categoryName = computed(() => {
   const cat = props.receipt?.expense_category ?? props.receipt?.category;
@@ -150,89 +133,31 @@ const normalizedReceipt = computed(() => {
     :receipt="normalizedReceipt"
     @close="emit('close')"
   >
-    <template #vat-field>
-      <select
-        v-if="canEditVatClassification"
-        v-model="selectedVatClassification"
-        class="input !py-1 !text-sm !bg-white"
-        :disabled="isSubmitting"
-      >
-        <option v-for="opt in TAX_CLASSIFICATIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-      </select>
-      <p v-else class="text-sm text-slate-700 uppercase">{{ selectedVatClassification || "—" }}</p>
-    </template>
-
-    <template #discount-type-field>
-      <select
-        v-if="canEditVatClassification"
-        v-model="selectedDiscountType"
-        class="input !py-1 !text-sm !bg-white"
-        :disabled="isSubmitting"
-        @change="handleDiscountTypeChange"
-      >
-        <option v-for="opt in DISCOUNT_TYPE_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-      </select>
-      <p v-else class="text-sm text-slate-700">{{ formatDiscountTypeLabel(selectedDiscountType) }}</p>
-    </template>
-
-    <template #discount-amount-field>
-      <input
-        v-if="canEditVatClassification"
-        v-model="selectedDiscountAmount"
-        type="number"
-        step="0.01"
-        min="0"
-        class="input !py-1 !text-sm !bg-white disabled:opacity-70 disabled:cursor-not-allowed disabled:bg-slate-50"
-        placeholder="0.00"
-        :disabled="isSubmitting || selectedDiscountType === 'none'"
-        @input="handleDiscountAmountInput"
-      />
-      <p v-else class="text-sm text-slate-700">{{ formatAmount(effectiveDiscountAmount, receipt?.currency || "PHP") }}</p>
-    </template>
-
     <template #actions>
       <!-- Admin Review Actions -->
       <div v-if="auth.isAdmin && receipt && isReviewableReceipt">
         <p v-if="isOwnSubmission" class="text-xs text-danger mb-2">You cannot process your own receipt.</p>
 
-        <!-- Notes -->
-        <div class="mb-3">
-          <label class="text-[11px] text-slate-400 uppercase tracking-wide block mb-1">Notes</label>
-          <textarea
-            v-model="localReviewerNotes"
-            class="input min-h-[56px] resize-none text-sm"
-            placeholder="Optional notes..."
-            :disabled="isProcessing || isSubmitting || isOwnSubmission"
-          />
-        </div>
-
-        <!-- Pending Confirmation -->
-        <div v-if="pendingDecisionAction" class="flex items-center justify-between gap-3 p-3 rounded-lg bg-slate-50 border border-slate-200">
-          <p class="text-sm text-slate-700">{{ pendingDecisionAction }} this receipt?</p>
-          <div class="flex gap-2 shrink-0">
-            <button class="px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-100" :disabled="isProcessing || isSubmitting" @click="emit('cancel-decision')">Cancel</button>
-            <button class="px-3 py-1.5 text-xs font-medium bg-primary text-white rounded-lg hover:bg-primary/90 disabled:opacity-50" :disabled="isConfirmDecisionDisabled" @click="emit('confirm-decision', { vat_classification: selectedVatClassification, vat_amount: receiptVatAmount, total_amount: receiptGrossSalesAmount, discount_amount: effectiveDiscountAmount, discount_type: selectedDiscountType })">
-              {{ isSubmitting ? "..." : "Confirm" }}
-            </button>
-          </div>
-        </div>
-
         <!-- Decision Buttons -->
-        <div v-else class="flex items-center justify-end gap-2">
-          <button
-            class="px-4 py-2 border border-red-200 text-red-600 text-xs font-medium rounded-lg hover:bg-red-50 flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors"
+        <div class="flex items-center justify-end gap-2">
+          <BaseButton
+            variant="secondary"
+            size="sm"
+            class="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 px-4 min-h-9"
             :disabled="isProcessing || isSubmitting || isOwnSubmission"
             @click="emit('request-decision', 'Reject')"
           >
             <XCircle class="w-3.5 h-3.5" /> Reject
-          </button>
-          <button
-            class="px-5 py-2 bg-primary text-white text-xs font-medium rounded-lg hover:bg-primary/90 flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors shadow-sm"
+          </BaseButton>
+          <BaseButton
+            variant="primary"
+            size="sm"
+            class="px-5 min-h-9 shadow-sm"
             :disabled="isApproveDisabled"
             @click="emit('request-decision', 'Approve')"
           >
             <CheckCircle class="w-3.5 h-3.5" /> Approve
-          </button>
+          </BaseButton>
         </div>
       </div>
 
@@ -245,4 +170,25 @@ const normalizedReceipt = computed(() => {
       <CmsSuggestVendorAction v-if="auth.isAdmin && receipt" :receipt="receipt" />
     </template>
   </BaseReceiptDetailModal>
+
+  <DecisionConfirmationModal
+    :is-open="isConfirmationModalOpen"
+    :mode="confirmationMode"
+    :require-password="false"
+    z-index-class="z-[70]"
+    :is-submitting="isSubmitting"
+    :title="confirmationMode === 'approve' ? 'Approve Receipt' : 'Reject Receipt'"
+    :description="
+      confirmationMode === 'approve'
+        ? 'Confirm approval of this receipt. Its status will be updated to approved.'
+        : 'Provide a reason for rejecting this receipt.'
+    "
+    :confirm-label="
+      confirmationMode === 'approve' ? 'Approve Receipt' : 'Reject Receipt'
+    "
+    comment-placeholder="Explain why this receipt is being rejected (min. 10 characters)..."
+    v-model:comment="localReviewerNotes"
+    @close="emit('cancel-decision')"
+    @confirm="handleConfirmDecision"
+  />
 </template>

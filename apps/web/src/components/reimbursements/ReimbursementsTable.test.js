@@ -5,11 +5,11 @@ import ReimbursementsTable from "./ReimbursementsTable.vue";
 
 describe("ReimbursementsTable column sizing", () => {
   const columns = [
-    { key: "reportDescription", label: "Report Description" },
-    { key: "category", label: "Category", widthClass: "w-[140px]", paddingClass: "px-3" },
-    { key: "amount", label: "Amount", align: "right", widthClass: "w-[136px]" },
-    { key: "dateSubmitted", label: "Date Submitted", widthClass: "w-[168px]" },
+    { key: "reportDescription", label: "Description" },
     { key: "displayStatus", label: "Status", align: "center", widthClass: "w-[148px]" },
+    { key: "dateSubmitted", label: "Date Submitted", widthClass: "w-[144px]" },
+    { key: "amount", label: "Amount", align: "right", widthClass: "w-[136px]" },
+    { key: "category", label: "Category", widthClass: "w-[140px]", paddingClass: "px-3" },
     { key: "action", sortKey: "id", label: "Action", align: "center", widthClass: "w-[116px]" },
   ];
 
@@ -44,13 +44,21 @@ describe("ReimbursementsTable column sizing", () => {
     });
 
     const headers = wrapper.findAll("thead th");
+    expect(headers.map((th) => th.text())).toEqual([
+      "Description",
+      "Status",
+      "Date Submitted",
+      "Amount",
+      "Category",
+      "Action",
+    ]);
     expect(headers[0].classes()).not.toContain("w-[140px]");
-    expect(headers[1].classes()).toContain("w-[140px]");
-    expect(headers[1].classes()).toContain("px-3");
+    expect(headers[4].classes()).toContain("w-[140px]");
+    expect(headers[4].classes()).toContain("px-3");
 
     const cells = wrapper.findAll("tbody tr td");
     expect(cells[0].classes()).not.toContain("max-w-[240px]");
-    expect(cells[1].classes()).toContain("px-3");
+    expect(cells[4].classes()).toContain("px-3");
   });
 
   it("does not render extra source or ticket chips in the report description cell", () => {
@@ -178,5 +186,37 @@ describe("ReimbursementsTable column sizing", () => {
     expect(admTrs[2].find('[data-testid="action-pending-indicator"]').exists()).toBe(false); // granted: waiting on employee
     expect(admTrs[5].find('[data-testid="action-pending-indicator"]').exists()).toBe(false); // admin's own pending: cannot self-approve
     expect(admTrs[6].find('[data-testid="action-pending-indicator"]').attributes("title")).toBe("Grant payout");
+  });
+
+  it("exposes Revert to Pending action only for eligible non-owned admin rows", () => {
+    const wrapper = mount(ReimbursementsTable, {
+      props: {
+        rows: [
+          { ...rows[0], id: 10, user_id: 2, displayStatus: "approved" },
+          { ...rows[0], id: 11, user_id: 99, displayStatus: "rejected" },
+          { ...rows[0], id: 12, user_id: 2, displayStatus: "granted", payout: { id: 1 } },
+        ],
+        totalRows: 3,
+        columns,
+        currentPage: 1,
+        isAdmin: true,
+        currentUserId: 99,
+      },
+      global: {
+        stubs: {
+          StatusBadge: true,
+          BasePagination: true,
+          ActionDropdownMenu: {
+            props: ["actions"],
+            template: "<div class='actions-stub'>{{ actions.filter(a => a.visible).map(a => a.label).join(',') }}</div>",
+          },
+        },
+      },
+    });
+
+    const trs = wrapper.findAll("tbody tr");
+    expect(trs[0].find(".actions-stub").text()).toContain("Revert to Pending");
+    expect(trs[1].find(".actions-stub").text()).not.toContain("Revert to Pending");
+    expect(trs[2].find(".actions-stub").text()).not.toContain("Revert to Pending");
   });
 });

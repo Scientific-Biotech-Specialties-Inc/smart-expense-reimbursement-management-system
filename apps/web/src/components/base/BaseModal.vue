@@ -38,18 +38,27 @@ function onOpenChange(open) {
   }
 }
 
+const EXTERNAL_OVERLAY_SELECTOR =
+  "[data-image-preview-modal], [data-report-expanded-overlay]"
+
 function handleOutsideInteraction(event) {
   if (
-    event?.target?.closest?.("[data-image-preview-modal]") ||
-    document.querySelector("[data-image-preview-modal]")
+    event?.target?.closest?.(EXTERNAL_OVERLAY_SELECTOR) ||
+    document.querySelector(EXTERNAL_OVERLAY_SELECTOR)
   ) {
     event.preventDefault()
   }
 }
 
 function handleEscapeKeyDown(event) {
-  if (document.querySelector("[data-image-preview-modal]")) {
+  if (document.querySelector(EXTERNAL_OVERLAY_SELECTOR)) {
     event.preventDefault()
+  }
+}
+
+function handleFocusOut(event) {
+  if (event?.relatedTarget?.closest?.(EXTERNAL_OVERLAY_SELECTOR)) {
+    event.stopPropagation()
   }
 }
 </script>
@@ -64,6 +73,7 @@ function handleEscapeKeyDown(event) {
       @interact-outside="handleOutsideInteraction"
       @focus-outside="handleOutsideInteraction"
       @escape-key-down="handleEscapeKeyDown"
+      @focusout="handleFocusOut"
     >
       <!-- VisuallyHidden fallback for Radix Dialog Accessibility -->
       <VisuallyHidden as-child>

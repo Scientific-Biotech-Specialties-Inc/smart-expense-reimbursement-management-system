@@ -10,17 +10,6 @@ defineProps({
 
 <template>
   <div class="kpi-card group relative">
-    <div class="flex items-center justify-between mb-4">
-      <span
-        v-if="kpi.sub"
-        class="text-xs text-slate-400"
-        style="font-family: 'Open Sans', sans-serif"
-      >
-        {{ kpi.sub }}
-      </span>
-      <div v-else class="h-3 w-20 animate-pulse rounded bg-slate-200"></div>
-    </div>
-    
     <!-- Value skeleton (always pulses since it's a skeleton component) -->
     <div class="mb-1 h-8 w-24 animate-pulse rounded bg-slate-200"></div>
     

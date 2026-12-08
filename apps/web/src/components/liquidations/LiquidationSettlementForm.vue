@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch, nextTick } from "vue";
+import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
 import {
   FilePieChart,
   CheckCircle,
@@ -9,17 +9,22 @@ import {
   AlertCircle,
   Download,
   Eye,
+  PlusCircle,
+  ChevronDown,
+  UploadCloud,
+  Layers,
 } from "lucide-vue-next";
 import BaseButton from "@/components/base/BaseButton.vue";
 import BaseModalTabs from "@/components/base/BaseModalTabs.vue";
-import FileUpload from "@/components/base/FileUpload.vue";
-import ScannedReceiptsList from "@/components/reimbursements/ScannedReceiptsList.vue";
+import LiquidationReceiptEditorModal from "@/components/liquidations/LiquidationReceiptEditorModal.vue";
+import ReceiptQualityRejectionModal from "@/components/reimbursements/ReceiptQualityRejectionModal.vue";
 import UnifiedRoadmapStepper from "@/components/base/UnifiedRoadmapStepper.vue";
 import BaseAuditTrail from "@/components/base/BaseAuditTrail.vue";
-import ReceiptImagePreview from "@/components/base/ReceiptImagePreview.vue";
+import BaseReceiptCard from "@/components/base/BaseReceiptCard.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
 import BaseReceiptDetailModal from "@/components/base/BaseReceiptDetailModal.vue";
 import SbsiReportDocumentEditor from "@/components/base/SbsiReportDocumentEditor.vue";
+import { useLiquidationReceiptUploads } from "@/composables/useLiquidationReceiptUploads";
 import { useLiquidationStore } from "@/stores/liquidation";
 import { useReportExport } from "@/composables/useReportExport";
 import {
@@ -144,7 +149,7 @@ const localTemplateData = ref(props.reportTemplateData);
 const localManualMode = ref(props.isManualMode);
 const localManualAttachment = ref(null);
 
-const { isForeignCurrency, formatPhpConversionLabel } = useCurrencyRates();
+const { getConvertedPhpAmount } = useCurrencyRates();
 useReceiptCurrencyWatcher(() => props.receipts);
 
 watch(
@@ -490,9 +495,18 @@ async function handleRemoveReceipt(receiptToRemove) {
   const updated = props.receipts.filter(
     (r) =>
       r !== receiptToRemove &&
-      (!receiptToRemove.id || r.id !== receiptToRemove.id),
+      (!receiptToRemove.id || r.id !== receiptToRemove.id) &&
+      (!receiptToRemove.localId || r.localId !== receiptToRemove.localId),
   );
   emit("update:receipts", updated);
+
+  // Remove from active editor session if present
+  const removedKey = getReceiptKey(receiptToRemove);
+  if (removedKey) {
+    editorReceiptKeys.value = editorReceiptKeys.value.filter(
+      (k) => k !== removedKey,
+    );
+  }
 
   const existingIds = new Set(
     (props.existingLiquidation?.receipts || []).map((r) => r.id),
@@ -514,6 +528,169 @@ async function handleRemoveReceipt(receiptToRemove) {
     }
   }
 }
+
+function getReceiptKey(receipt) {
+  if (!receipt) return null;
+  if (receipt.localId) return `local:${receipt.localId}`;
+  if (receipt.id !== undefined && receipt.id !== null) return `id:${receipt.id}`;
+  return null;
+}
+
+const isReceiptEditorOpen = ref(false);
+const receiptEditorMode = ref("add"); // 'add' | 'edit'
+const editorReceiptKeys = ref([]);
+const isHeaderAddDropdownOpen = ref(false);
+const headerAddDropdownRef = ref(null);
+
+function handleAddDropdownOutsideClick(event) {
+  if (
+    headerAddDropdownRef.value &&
+    !headerAddDropdownRef.value.contains(event.target)
+  ) {
+    isHeaderAddDropdownOpen.value = false;
+  }
+}
+
+onMounted(() => {
+  window.addEventListener("click", handleAddDropdownOutsideClick);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("click", handleAddDropdownOutsideClick);
+});
+
+const {
+  files: uploadFiles,
+  fileInput,
+  uploadMode,
+  qualityRejection,
+  clearQualityRejection,
+  handleRetake,
+  triggerFileInput,
+  onFileInput,
+  retryOcr,
+  cleanupUploadedFiles,
+} = useLiquidationReceiptUploads({
+  getReceipts: () => props.receipts,
+  onUpdateReceipts: (next) => emit("update:receipts", next),
+  onUploadError: (payload) => emit("upload-error", payload),
+  onEntryAdded: (entry) => {
+    const key = getReceiptKey(entry);
+    if (!isReceiptEditorOpen.value || receiptEditorMode.value !== "add") {
+      receiptEditorMode.value = "add";
+      editorReceiptKeys.value = key ? [key] : [];
+    } else if (key && !editorReceiptKeys.value.includes(key)) {
+      editorReceiptKeys.value = [...editorReceiptKeys.value, key];
+    }
+    isReceiptEditorOpen.value = true;
+  },
+  onSplitEntriesAdded: (primaryEntry, newEntries) => {
+    const primaryKey = getReceiptKey(primaryEntry);
+    if (primaryKey && editorReceiptKeys.value.includes(primaryKey)) {
+      const addedKeys = newEntries.map(getReceiptKey).filter(Boolean);
+      editorReceiptKeys.value = [
+        ...new Set([...editorReceiptKeys.value, ...addedKeys]),
+      ];
+    }
+  },
+  getMaxSizeMb: () => 2,
+});
+
+const editorReceipts = computed(() => {
+  if (!editorReceiptKeys.value.length) return [];
+  const keySet = new Set(editorReceiptKeys.value);
+  const source = uploadFiles.value.length ? uploadFiles.value : props.receipts;
+  return source.filter((r) => {
+    const localKey = r?.localId ? `local:${r.localId}` : null;
+    const idKey = r?.id !== undefined && r?.id !== null ? `id:${r.id}` : null;
+    return (localKey && keySet.has(localKey)) || (idKey && keySet.has(idKey));
+  });
+});
+
+watch(
+  () => editorReceipts.value.length,
+  (len) => {
+    if (isReceiptEditorOpen.value && len === 0) {
+      handleCloseReceiptEditor();
+    }
+  },
+);
+
+function triggerReceiptUpload(mode) {
+  isHeaderAddDropdownOpen.value = false;
+  triggerFileInput(mode);
+}
+
+function handleOpenReceiptEditor(receipt) {
+  const key = getReceiptKey(receipt);
+  receiptEditorMode.value = "edit";
+  editorReceiptKeys.value = key ? [key] : [];
+  isReceiptEditorOpen.value = true;
+}
+
+function handleCloseReceiptEditor() {
+  isReceiptEditorOpen.value = false;
+}
+
+function isReceiptIncomplete(receipt) {
+  if (!receipt) return true;
+  if (receipt.ocrStatus === "processing" || receipt.status === "processing") {
+    return false;
+  }
+  const vendor = String(
+    receipt.merchantName || receipt.vendor || receipt.ocrData?.vendor || "",
+  ).trim();
+  const date = String(
+    receipt.date ||
+      receipt.transactionDate ||
+      receipt.transaction_date ||
+      receipt.ocrData?.date ||
+      "",
+  ).trim();
+  const tin = String(
+    receipt.tin || receipt.tinNumber || receipt.ocrData?.tin || "",
+  ).trim();
+  const invoice = String(
+    receipt.invoiceNumber ||
+      receipt.invoice_number ||
+      receipt.ocrData?.invoiceNumber ||
+      "",
+  ).trim();
+  const categoryId =
+    receipt.categoryId ??
+    receipt.expense_category_id ??
+    receipt.ocrData?.expense_category_id;
+  const eventType = String(
+    receipt.eventType || receipt.event_type || receipt.ocrData?.event_type || "",
+  ).trim();
+  const amount = getReceiptAmount(receipt);
+
+  return (
+    !vendor ||
+    !date ||
+    !tin ||
+    !invoice ||
+    !categoryId ||
+    !eventType ||
+    !Number.isFinite(amount) ||
+    amount <= 0
+  );
+}
+
+function getReceiptCardStatus(receipt) {
+  if (receipt.ocrStatus === "processing" || receipt.status === "processing") {
+    return "processing";
+  }
+  if (!isFormDisabled.value) {
+    if (receipt.ocrStatus === "failed") return "rejected";
+    if (isReceiptIncomplete(receipt)) return "incomplete";
+  }
+  return receipt.decision === "accepted"
+    ? "approved"
+    : receipt.decision || receipt.status || "pending";
+}
+
+defineExpose({ cleanupUploadedFiles });
 
 const selectedViewReceipt = ref(null);
 const isReceiptDetailOpen = ref(false);
@@ -543,6 +720,16 @@ function getReceiptAmount(receipt) {
   return Number(receipt.amount || receipt.total_amount || receipt.ocrData?.amount || 0);
 }
 
+function getReceiptPhpAmount(receipt) {
+  const raw = getReceiptAmount(receipt);
+  const converted = getConvertedPhpAmount(
+    raw,
+    receipt?.currency || "PHP",
+    resolveReceiptExchangeRate(receipt),
+  );
+  return converted ?? raw;
+}
+
 function handleOpenReceiptDetails(receipt) {
   selectedViewReceipt.value = receipt;
   isReceiptDetailOpen.value = true;
@@ -550,7 +737,6 @@ function handleOpenReceiptDetails(receipt) {
 
 function handleCloseReceiptDetails() {
   isReceiptDetailOpen.value = false;
-  selectedViewReceipt.value = null;
 }
 
 const settlementAuditTrail = computed(() => {
@@ -588,6 +774,7 @@ watch(
   () => [props.selectedAdvance?.id, props.existingLiquidation?.id],
   () => {
     activeTab.value = "receipts";
+    handleCloseReceiptEditor();
     handleCloseReceiptDetails();
   },
 );
@@ -615,6 +802,7 @@ const normalizedViewReceipt = computed(() => {
     category: getReceiptCategoryName(r),
     tin: r.tin || r.tinNumber || r.tin_number || r.ocrData?.tin || "—",
     location: r.location || r.ocrData?.location || "--",
+    notes: r.notes || r.ocrData?.notes || "",
     vatClassification: vatClass,
     currency,
     ...extractReceiptFxSnapshot(fxSource, currency),
@@ -705,286 +893,7 @@ const normalizedViewReceipt = computed(() => {
       class="!p-2"
     />
 
-    <!-- Tabs + Active Tab Panels (v-show preserves draft/reactive state across switches) -->
-    <div class="space-y-4">
-      <BaseModalTabs v-model="activeTab" :tabs="modalTabs" />
-
-      <!-- Receipts Tab -->
-      <div
-        v-show="activeTab === 'receipts'"
-        data-testid="modal-panel-receipts"
-        class="space-y-4"
-      >
-        <div class="space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <label class="input-label !mb-0">
-              Receipt Attachments ({{ receipts.length }})
-            </label>
-            <div class="flex items-center gap-3">
-              <BaseButton
-                data-testid="export-liquidation-report-btn"
-                variant="secondary"
-                size="sm"
-                type="button"
-                :loading="isExporting"
-                :disabled="isExporting"
-                @click="handleExportLiquidationReport"
-              >
-                <Download class="w-3.5 h-3.5" />
-                <span>{{ isExporting ? "Exporting..." : "Export Report" }}</span>
-              </BaseButton>
-            </div>
-          </div>
-
-          <template v-if="!isFormDisabled">
-            <FileUpload
-              :model-value="receipts"
-              @update:model-value="$emit('update:receipts', $event)"
-              :max-size-mb="2"
-              @upload-error="$emit('upload-error', $event)"
-            />
-          </template>
-        </div>
-
-        <!-- View Mode: Even, controlled receipt card grid boxes with section max-width -->
-        <template v-if="isFormDisabled">
-          <div
-            v-if="receipts.length > 0"
-            class="w-full max-w-full"
-          >
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 auto-rows-fr">
-              <article
-                v-for="(receipt, idx) in receipts"
-                :key="receipt.id || idx"
-                class="relative min-h-[390px] rounded-3xl bg-slate-800 flex flex-col justify-end shadow-md h-full overflow-hidden isolate transform-gpu"
-              >
-                <!-- Full-bleed Stretched Receipt Image Background (no top, left, or right margin/padding) -->
-                <div class="absolute inset-0 overflow-hidden rounded-3xl">
-                  <ReceiptImagePreview
-                    class="h-full rounded-3xl"
-                    :file-name="receipt.fileName || receipt.name || receipt.merchantName || `receipt_${receipt.id || idx + 1}`"
-                    :src="getReceiptSrc(receipt)"
-                    :file-type="receipt.fileType"
-                    :alt="receipt.merchantName || receipt.name || 'Receipt'"
-                    :enable-zoom="true"
-                    :show-badge="false"
-                    :show-delete-button="false"
-                    aspect-class="h-full w-full"
-                    frame-class="border-0 rounded-3xl bg-slate-100"
-                    img-class="w-full h-full object-cover"
-                    :receipt="receipt"
-                  />
-                </div>
-
-                <!-- Transparent Frosted Blur Overlay for Lower Card Contrast -->
-                <div
-                  class="pointer-events-none absolute inset-x-0 bottom-0 h-56 rounded-b-3xl backdrop-blur-md bg-gradient-to-t from-slate-800/75 via-slate-800/45 to-transparent frosted-bottom-mask"
-                  aria-hidden="true"
-                />
-
-                <!-- Lower Card Content: Title, Price, Status, View Details -->
-                <div class="relative z-10 px-5 pb-5 pt-4 flex flex-col gap-3.5">
-                  <div class="space-y-2.5">
-                    <div class="flex items-center justify-between gap-2.5">
-                      <p
-                        class="text-base font-bold text-white truncate min-w-0 flex-1 drop-shadow-sm"
-                        :title="receipt.merchantName || receipt.vendor || receipt.name || 'Receipt'"
-                      >
-                        {{ receipt.merchantName || receipt.vendor || receipt.name || "Receipt" }}
-                      </p>
-                      <span
-                        class="rounded-full bg-slate-800/45 backdrop-blur-sm border border-white/15 px-3 py-1 text-xs font-semibold text-white shrink-0"
-                      >
-                        {{ formatAmount(getReceiptAmount(receipt), receipt.currency || "PHP") }}
-                      </span>
-                    </div>
-                    <p
-                      v-if="isForeignCurrency(receipt.currency)"
-                      data-testid="liquidation-card-php-conversion"
-                      class="text-[11px] font-medium text-slate-200/95 truncate"
-                    >
-                      {{ formatPhpConversionLabel(getReceiptAmount(receipt), receipt.currency, resolveReceiptExchangeRate(receipt)) }}
-                    </p>
-
-                    <div class="flex items-center">
-                      <StatusBadge
-                        :status="receipt.decision === 'accepted' ? 'approved' : (receipt.decision || receipt.status || 'pending')"
-                        tier="high"
-                      />
-                    </div>
-                  </div>
-
-                  <BaseButton
-                    variant="primary"
-                    type="button"
-                    class="w-full sm:w-auto sm:self-end"
-                    @click="handleOpenReceiptDetails(receipt)"
-                  >
-                    <Eye class="w-3.5 h-3.5" />
-                    <span>View Details</span>
-                  </BaseButton>
-                </div>
-              </article>
-            </div>
-          </div>
-
-          <div
-            v-else
-            class="p-6 text-center text-sm text-slate-400 bg-slate-50 border border-dashed rounded-xl border-slate-200"
-          >
-            No receipts attached to this liquidation.
-          </div>
-        </template>
-
-        <!-- Create / Edit Mode: Scanned Receipts List for Interactive Editing -->
-        <template v-else>
-          <ScannedReceiptsList
-            v-if="receipts.length > 0"
-            :receipts="receipts"
-            :categories="receiptCategoryOptions"
-            :allow-remove="true"
-            :disabled="false"
-            @remove-receipt="handleRemoveReceipt"
-          />
-        </template>
-      </div>
-
-      <!-- Report Attachment Tab -->
-      <div
-        v-show="activeTab === 'report'"
-        data-testid="modal-panel-report"
-      >
-        <section
-          class="p-5 sm:p-6 bg-white border rounded-2xl border-slate-200/90 shadow-sm space-y-4"
-          data-testid="liquidation-report-attachment-card"
-        >
-          <div class="flex items-center justify-between">
-            <label class="input-label !mb-0">
-              Report Attachment
-              <span class="text-danger ml-0.5">*</span>
-            </label>
-          </div>
-
-          <SbsiReportDocumentEditor
-            type="liquidation"
-            :model-value="effectiveTemplateData"
-            :report-file="localManualAttachment"
-            :receipts="receipts"
-            :allocated-amount="selectedAdvance?.amount ?? selectedAdvance?.balance ?? 0"
-            :utilized-amount="totalExpenseAmount"
-            :variance="variance"
-            :purpose="selectedAdvance?.purpose || ''"
-            :disbursement-date="disbursementDateValue"
-            :record-id="existingLiquidation?.id || selectedAdvance?.id || null"
-            :disabled="isFormDisabled"
-            :readonly="isFormDisabled"
-            @update:model-value="handleTemplateModelUpdate"
-            @update:report-file="handleReportFileUpdate"
-            @update:mode="handleEditorModeUpdate"
-          />
-        </section>
-      </div>
-
-      <!-- Audit Trail Tab -->
-      <div
-        v-show="activeTab === 'audit'"
-        data-testid="modal-panel-audit"
-      >
-        <BaseAuditTrail
-          :trail="settlementAuditTrail"
-          :entity-title="
-            existingLiquidation?.id
-              ? `Liquidation-#${existingLiquidation.id}`
-              : `Cash-Advance-#${selectedAdvance?.id}`
-          "
-        />
-      </div>
-    </div>
-
-    <!-- Reviewer Note / Explanation Section (always visible below tab panels) -->
-    <section
-      data-testid="modal-notes-section"
-      class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3"
-    >
-      <template v-if="!isFormDisabled">
-        <div class="space-y-2">
-          <div class="flex items-center justify-between">
-            <label class="input-label !mb-0">
-              Reviewer Note / Explanation
-              <span class="text-xs font-normal text-slate-400 ml-1">(Optional)</span>
-            </label>
-          </div>
-
-          <div
-            class="relative rounded-xl border border-slate-200 bg-white transition overflow-hidden focus-within:border-primary focus-within:ring-1 focus-within:ring-primary"
-          >
-            <textarea
-              :value="shortfallExplanation"
-              @input="
-                (e) =>
-                  $emit('update:shortfallExplanation', e.target.value.slice(0, 255))
-              "
-              rows="3"
-              maxlength="255"
-              class="w-full resize-none border-0 bg-transparent p-4 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-0 min-h-[96px]"
-              placeholder="Provide an optional note for this liquidation..."
-            />
-            <div
-              class="flex items-center justify-end px-4 pb-3 pt-1 text-xs font-medium text-slate-400 select-none"
-            >
-              <span>{{ (shortfallExplanation || "").length }} / 255</span>
-            </div>
-          </div>
-        </div>
-
-        <div
-          v-if="adminNoteText"
-          class="pt-3 border-t border-slate-100 space-y-1"
-        >
-          <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            Admin Notes
-          </p>
-          <p class="text-sm leading-relaxed text-slate-700">
-            {{ adminNoteText }}
-          </p>
-        </div>
-      </template>
-
-      <template v-else>
-        <h4 class="text-sm font-semibold text-slate-800">
-          Reviewer Note / Explanation
-        </h4>
-
-        <template v-if="applicantNoteText || adminNoteText">
-          <div v-if="applicantNoteText" class="space-y-1">
-            <p class="text-[11px] text-slate-400 uppercase tracking-wide">
-              Applicant Explanation
-            </p>
-            <p class="text-sm leading-relaxed text-slate-700">
-              {{ applicantNoteText }}
-            </p>
-          </div>
-          <div
-            v-if="adminNoteText"
-            class="space-y-1"
-            :class="{ 'pt-2.5 border-t border-slate-100': applicantNoteText }"
-          >
-            <p class="text-[11px] text-slate-400 uppercase tracking-wide">
-              Admin Notes
-            </p>
-            <p class="text-sm leading-relaxed text-slate-700">
-              {{ adminNoteText }}
-            </p>
-          </div>
-        </template>
-
-        <p v-else class="text-sm italic text-slate-400">
-          No notes provided
-        </p>
-      </template>
-    </section>
-
-    <!-- Summary Section (always visible below Notes) -->
+    <!-- Summary Section (always visible above Notes and Tabs) -->
     <section
       data-testid="modal-summary-section"
       class="space-y-4"
@@ -1135,6 +1044,271 @@ const normalizedViewReceipt = computed(() => {
       </section>
     </section>
 
+    <!-- Reviewer Note / Explanation Section (always visible above tab panels) -->
+    <section
+      data-testid="modal-notes-section"
+      class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3"
+    >
+      <template v-if="!isFormDisabled">
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="input-label !mb-0">
+              Reviewer Note / Explanation
+              <span class="text-xs font-normal text-slate-400 ml-1">(Optional)</span>
+            </label>
+          </div>
+
+          <div
+            class="relative rounded-xl border border-slate-200 bg-white transition overflow-hidden focus-within:border-primary focus-within:ring-1 focus-within:ring-primary"
+          >
+            <textarea
+              :value="shortfallExplanation"
+              @input="
+                (e) =>
+                  $emit('update:shortfallExplanation', e.target.value.slice(0, 255))
+              "
+              rows="3"
+              maxlength="255"
+              class="w-full resize-none border-0 bg-transparent p-4 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-0 min-h-[96px]"
+              placeholder="Provide an optional note for this liquidation..."
+            />
+            <div
+              class="flex items-center justify-end px-4 pb-3 pt-1 text-xs font-medium text-slate-400 select-none"
+            >
+              <span>{{ (shortfallExplanation || "").length }} / 255</span>
+            </div>
+          </div>
+        </div>
+
+        <div
+          v-if="adminNoteText"
+          class="pt-3 border-t border-slate-100 space-y-1"
+        >
+          <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            Admin Notes
+          </p>
+          <p class="text-sm leading-relaxed text-slate-700">
+            {{ adminNoteText }}
+          </p>
+        </div>
+      </template>
+
+      <template v-else>
+        <h4 class="text-sm font-semibold text-slate-800">
+          Reviewer Note / Explanation
+        </h4>
+
+        <template v-if="applicantNoteText || adminNoteText">
+          <div v-if="applicantNoteText" class="space-y-1">
+            <p class="text-[11px] text-slate-400 uppercase tracking-wide">
+              Applicant Explanation
+            </p>
+            <p class="text-sm leading-relaxed text-slate-700">
+              {{ applicantNoteText }}
+            </p>
+          </div>
+          <div
+            v-if="adminNoteText"
+            class="space-y-1"
+            :class="{ 'pt-2.5 border-t border-slate-100': applicantNoteText }"
+          >
+            <p class="text-[11px] text-slate-400 uppercase tracking-wide">
+              Admin Notes
+            </p>
+            <p class="text-sm leading-relaxed text-slate-700">
+              {{ adminNoteText }}
+            </p>
+          </div>
+        </template>
+
+        <p v-else class="text-sm italic text-slate-400">
+          No notes provided
+        </p>
+      </template>
+    </section>
+
+    <!-- Tabs + Active Tab Panels (v-show preserves draft/reactive state across switches) -->
+    <div class="space-y-4 pt-4 border-t border-slate-100">
+      <BaseModalTabs v-model="activeTab" :tabs="modalTabs" />
+
+      <!-- Receipts Tab -->
+      <div
+        v-show="activeTab === 'receipts'"
+        data-testid="modal-panel-receipts"
+        class="space-y-4"
+      >
+        <input
+          ref="fileInput"
+          type="file"
+          accept="image/jpeg,image/png"
+          :multiple="uploadMode === 'multi'"
+          class="hidden"
+          data-testid="liquidation-receipt-file-input"
+          @change="onFileInput"
+        />
+
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <label class="input-label !mb-0">
+            Receipt Attachments ({{ receipts.length }})
+          </label>
+          <div class="flex items-center gap-2.5">
+            <div
+              v-if="!isFormDisabled"
+              ref="headerAddDropdownRef"
+              class="relative inline-block text-left"
+              @click.stop
+            >
+              <button
+                type="button"
+                data-testid="add-receipt-header-btn"
+                class="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-primary px-3.5 text-xs font-bold text-white transition-colors duration-150 ease-out hover:bg-primary/90 focus:outline-none"
+                @click.stop="isHeaderAddDropdownOpen = !isHeaderAddDropdownOpen"
+              >
+                <PlusCircle class="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Add Receipt</span>
+                <ChevronDown class="w-3.5 h-3.5 -mr-0.5" aria-hidden="true" />
+              </button>
+
+              <transition
+                enter-active-class="transition duration-150 ease-out"
+                enter-from-class="transform scale-95 opacity-0"
+                enter-to-class="transform scale-100 opacity-100"
+                leave-active-class="transition duration-100 ease-in"
+                leave-from-class="transform scale-100 opacity-100"
+                leave-to-class="transform scale-95 opacity-0"
+              >
+                <div
+                  v-if="isHeaderAddDropdownOpen"
+                  class="absolute right-0 z-30 mt-2 w-48 origin-top-right divide-y divide-slate-100 rounded-lg bg-white shadow-lg ring-1 ring-black/5 focus:outline-none"
+                >
+                  <div class="p-1">
+                    <button
+                      type="button"
+                      data-testid="add-single-receipt-option"
+                      class="group flex w-full items-center rounded-md px-2.5 py-2 text-xs font-bold text-slate-800 hover:bg-accent hover:text-white transition-colors duration-150 ease-out"
+                      @click="triggerReceiptUpload('single')"
+                    >
+                      <UploadCloud class="mr-2 h-4 w-4 text-accent group-hover:text-white" aria-hidden="true" />
+                      Single Receipt
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="add-multi-receipt-option"
+                      class="group flex w-full items-center rounded-md px-2.5 py-2 text-xs font-bold text-slate-800 hover:bg-accent hover:text-white transition-colors duration-150 ease-out"
+                      @click="triggerReceiptUpload('multi')"
+                    >
+                      <Layers class="mr-2 h-4 w-4 text-accent group-hover:text-white" aria-hidden="true" />
+                      Multi Receipt
+                    </button>
+                  </div>
+                </div>
+              </transition>
+            </div>
+
+            <BaseButton
+              data-testid="export-liquidation-report-btn"
+              variant="secondary"
+              size="sm"
+              type="button"
+              :loading="isExporting"
+              :disabled="isExporting"
+              @click="handleExportLiquidationReport"
+            >
+              <Download class="w-3.5 h-3.5" />
+              <span>{{ isExporting ? "Exporting..." : "Export Report" }}</span>
+            </BaseButton>
+          </div>
+        </div>
+
+        <!-- Unified Receipt Card Grid (both View and Create/Edit modes) -->
+        <div
+          v-if="receipts.length > 0"
+          class="w-full max-w-full"
+        >
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <BaseReceiptCard
+              v-for="(receipt, idx) in receipts"
+              :key="receipt.localId || receipt.id || idx"
+              :src="getReceiptSrc(receipt)"
+              :alt="receipt.merchantName || receipt.vendor || receipt.name || 'Receipt'"
+              :file-type="receipt.fileType || receipt.file_type || ''"
+              :vendor-name="receipt.merchantName || receipt.vendor || receipt.name || 'Receipt'"
+              :invoice-number="receipt.invoiceNumber || receipt.invoice_number || receipt.ocrData?.invoiceNumber || ''"
+              :status="getReceiptCardStatus(receipt)"
+              :category="getReceiptCategoryName(receipt)"
+              :event-type="receipt.eventType || receipt.event_type || receipt.ocrData?.event_type || ''"
+              :amount="getReceiptPhpAmount(receipt)"
+              currency="PHP"
+              :is-processing="receipt.ocrStatus === 'processing' || receipt.status === 'processing'"
+              :action-label="isFormDisabled ? 'Details' : 'Edit'"
+              :allow-remove="!isFormDisabled"
+              @details="isFormDisabled ? handleOpenReceiptDetails(receipt) : handleOpenReceiptEditor(receipt)"
+              @remove="handleRemoveReceipt(receipt)"
+            />
+          </div>
+        </div>
+
+        <!-- Empty State (View Mode) -->
+        <div
+          v-else-if="isFormDisabled"
+          class="p-6 text-center text-sm text-slate-400 bg-slate-50 border border-dashed rounded-xl border-slate-200"
+        >
+          No receipts attached to this liquidation.
+        </div>
+      </div>
+
+      <!-- Report Attachment Tab -->
+      <div
+        v-show="activeTab === 'report'"
+        data-testid="modal-panel-report"
+      >
+        <section
+          class="p-5 sm:p-6 bg-white border rounded-2xl border-slate-200/90 shadow-sm space-y-4"
+          data-testid="liquidation-report-attachment-card"
+        >
+          <div class="flex items-center justify-between">
+            <label class="input-label !mb-0">
+              Report Attachment
+              <span class="text-danger ml-0.5">*</span>
+            </label>
+          </div>
+
+          <SbsiReportDocumentEditor
+            type="liquidation"
+            :model-value="effectiveTemplateData"
+            :report-file="localManualAttachment"
+            :receipts="receipts"
+            :allocated-amount="selectedAdvance?.amount ?? selectedAdvance?.balance ?? 0"
+            :utilized-amount="totalExpenseAmount"
+            :variance="variance"
+            :purpose="selectedAdvance?.purpose || ''"
+            :disbursement-date="disbursementDateValue"
+            :record-id="existingLiquidation?.id || selectedAdvance?.id || null"
+            :disabled="isFormDisabled"
+            :readonly="isFormDisabled"
+            @update:model-value="handleTemplateModelUpdate"
+            @update:report-file="handleReportFileUpdate"
+            @update:mode="handleEditorModeUpdate"
+          />
+        </section>
+      </div>
+
+      <!-- Audit Trail Tab -->
+      <div
+        v-show="activeTab === 'audit'"
+        data-testid="modal-panel-audit"
+      >
+        <BaseAuditTrail
+          :trail="settlementAuditTrail"
+          :entity-title="
+            existingLiquidation?.id
+              ? `Liquidation-#${existingLiquidation.id}`
+              : `Cash-Advance-#${selectedAdvance?.id}`
+          "
+        />
+      </div>
+    </div>
+
     <div
       v-if="!isFormDisabled && receipts.length > 0 && isBelowBalance"
       data-testid="liquidation-balance-error"
@@ -1204,6 +1378,29 @@ const normalizedViewReceipt = computed(() => {
       :is-open="isReceiptDetailOpen && !!selectedViewReceipt"
       :receipt="normalizedViewReceipt"
       @close="handleCloseReceiptDetails"
+    />
+
+    <!-- Receipt Editor Modal for Create / Edit Mode -->
+    <LiquidationReceiptEditorModal
+      :is-open="isReceiptEditorOpen"
+      :mode="receiptEditorMode"
+      :receipts="editorReceipts"
+      :categories="receiptCategoryOptions"
+      @close="handleCloseReceiptEditor"
+      @add-receipts="triggerReceiptUpload"
+      @remove-receipt="handleRemoveReceipt"
+      @retry-ocr="retryOcr"
+    />
+
+    <!-- Receipt Quality Rejection Modal -->
+    <ReceiptQualityRejectionModal
+      :is-open="!!qualityRejection"
+      :rejected-file="qualityRejection?.file ?? null"
+      :rejection-code="qualityRejection?.rejectionCode ?? ''"
+      :rejection-reason="qualityRejection?.rejectionReason ?? ''"
+      :show-segmented-option="false"
+      @retake="handleRetake"
+      @close="clearQualityRejection"
     />
   </div>
 </template>

@@ -7,6 +7,17 @@ import { useAuthStore } from "@/stores/auth";
 
 const addToastMock = vi.fn();
 const apiFetchMock = vi.fn();
+const routerReplaceMock = vi.fn(() => Promise.resolve());
+const routerPushMock = vi.fn();
+const mockRoute = { query: {} };
+
+vi.mock("vue-router", () => ({
+  useRoute: () => mockRoute,
+  useRouter: () => ({
+    replace: routerReplaceMock,
+    push: routerPushMock,
+  }),
+}));
 
 vi.mock("@/composables/useToast", () => ({
   useToast: () => ({
@@ -22,39 +33,33 @@ function makeOverviewPayload() {
   return {
     data: {
       kpis: {
-        penalized_count: 2,
-        pending_appeals_count: 1,
-        warning_count: 3,
-        resolved_cycles_count: 4,
+        penalized_count: 1,
+        active_strikes_total: 2,
+        auto_cleared_count: 4,
+        overdue_monetary_total: 350,
       },
-      pending_appeals: [
-        {
-          id: 77,
-          user_id: 10,
-          cycle_number: 1,
-          explanation: "Delayed due to field travel connectivity.",
-          letter_file_name: "signed-letter.pdf",
-          letter_mime_type: "application/pdf",
-          letter_url: "https://example.test/signed-letter.pdf",
-          status: "pending",
-          created_at: "2026-11-25T09:00:00Z",
-          user: { id: 10, name: "Juan Dela Cruz", email: "juan@example.com" },
-        },
-      ],
       standings: [
         {
+          id: 10,
           user_id: 10,
           name: "Juan Dela Cruz",
           email: "juan@example.com",
-          active_strikes_count: 3,
+          active_strikes_count: 2,
+          total_strikes_count: 5,
+          overdue_monetary_total: 250,
+          overdue_monetary_count: 5,
           standing: "penalized",
           current_cycle: 1,
         },
         {
+          id: 22,
           user_id: 22,
           name: "Maria ZeroStrike",
           email: "maria@example.com",
           active_strikes_count: 0,
+          total_strikes_count: 1,
+          overdue_monetary_total: 100,
+          overdue_monetary_count: 2,
           standing: "clear",
           current_cycle: 1,
         },
@@ -63,22 +68,74 @@ function makeOverviewPayload() {
   };
 }
 
-function makeStrikesPayload() {
+function makeEmployeeDetailPayload() {
   return {
-    data: [
-      {
-        id: 301,
-        user_id: 10,
-        user_name: "Juan Dela Cruz",
-        source_module: "cash_advance",
-        source_id: 55,
-        source_reference: "CA-2026-055",
-        trigger_type: "ca_unsigned_overdue",
-        reason: "Unsigned after 3 days",
-        status: "active",
-        created_at: "2026-11-24T08:00:00Z",
+    data: {
+      user: {
+        id: 10,
+        employee_id: "EMP-0010",
+        name: "Juan Dela Cruz",
+        email: "juan@example.com",
+        department: "Sales",
+        role: "employee",
       },
-    ],
+      active_strikes_count: 2,
+      standing: "penalized",
+      is_penalized: true,
+      current_cycle: 1,
+      totals: {
+        active_strikes_count: 2,
+        reset_strikes_count: 3,
+        total_strikes_count: 5,
+        overdue_monetary_total: 250,
+        overdue_monetary_count: 5,
+      },
+      active_strikes: [
+        {
+          id: 301,
+          cycle_number: 1,
+          source_module: "cash_advance",
+          source_id: 55,
+          source_reference: "CA-2026-055",
+          redirect_path: "/cash-advances?view=55",
+          trigger_type: "ca_unsigned_overdue",
+          reason: "Unsigned after 3 days",
+          status: "active",
+          created_at: "2026-11-24T08:00:00Z",
+        },
+      ],
+      history_strikes: [],
+      all_strikes: [
+        {
+          id: 301,
+          cycle_number: 1,
+          source_module: "cash_advance",
+          source_id: 55,
+          source_reference: "CA-2026-055",
+          redirect_path: "/cash-advances?view=55",
+          trigger_type: "ca_unsigned_overdue",
+          reason: "Unsigned after 3 days",
+          status: "active",
+          created_at: "2026-11-24T08:00:00Z",
+        },
+      ],
+      overdue_monetary_penalties: {
+        total_amount: 250,
+        count: 1,
+        records: [
+          {
+            id: 1,
+            cash_advance_id: 55,
+            reference_no: "CA-2026-00055",
+            redirect_path: "/cash-advances?view=55",
+            days_overdue: 5,
+            penalty_amount: 250,
+            created_at: "2026-11-24T08:00:00Z",
+          },
+        ],
+      },
+      audit_trail: [],
+    },
   };
 }
 
@@ -86,8 +143,24 @@ const mountOptions = {
   global: {
     stubs: {
       BaseModal: {
-        props: ["isOpen"],
-        template: '<div v-if="isOpen"><slot /></div>',
+        props: ["isOpen", "zIndexClass"],
+        template: '<div v-if="isOpen" :data-z="zIndexClass"><slot /></div>',
+      },
+      ActionDropdownMenu: {
+        props: ["actions"],
+        template: `
+          <div class="action-menu-stub">
+            <button
+              v-for="(action, i) in actions.filter((a) => a.visible !== false)"
+              :key="i"
+              type="button"
+              :data-action-label="action.label"
+              @click="action.handler()"
+            >
+              {{ action.label }}
+            </button>
+          </div>
+        `,
       },
     },
   },
@@ -98,21 +171,18 @@ describe("AdminPenaltiesView", () => {
     setActivePinia(createPinia());
     addToastMock.mockReset();
     apiFetchMock.mockReset();
+    routerReplaceMock.mockClear();
+    routerPushMock.mockClear();
+    mockRoute.query = {};
 
     const auth = useAuthStore();
     auth.user = { id: 1, name: "Admin User", is_admin: true };
   });
 
-  it("loads KPIs, pending appeals, and reviews an appeal with mandatory reject comment & approve reset", async () => {
-    apiFetchMock.mockImplementation(async (url, opts = {}) => {
+  it("renders unified Employee Standings table, Penalized/Clear filters, and zero Appeals UI", async () => {
+    apiFetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/serms/penalties/admin/overview")) {
         return { ok: true, json: async () => makeOverviewPayload() };
-      }
-      if (url.startsWith("/api/serms/penalties/admin/strikes") && !opts.method) {
-        return { ok: true, json: async () => makeStrikesPayload() };
-      }
-      if (url === "/api/serms/penalties/admin/appeals/77/review") {
-        return { ok: true, json: async () => ({ data: { status: "approved" } }) };
       }
       return { ok: true, json: async () => ({ data: {} }) };
     });
@@ -120,42 +190,49 @@ describe("AdminPenaltiesView", () => {
     const wrapper = mount(AdminPenaltiesView, mountOptions);
     await flushPromises();
 
-    const html = wrapper.html();
-    expect(html.indexOf("Penalized Employees")).toBeGreaterThan(-1);
-    expect(wrapper.find('[data-testid="open-manual-strike-btn"]').exists()).toBe(false);
-    expect(wrapper.text()).not.toContain("Issue Manual Strike");
+    expect(wrapper.text()).toContain("Employee Compliance Standings");
+    expect(wrapper.text()).toContain("Auto-Cleared Strikes");
+    expect(wrapper.text()).not.toContain("Pending Appeals");
+    expect(wrapper.text()).not.toContain("Review Pending Appeal");
+    expect(wrapper.text()).toContain("Total Strikes");
+    expect(wrapper.text()).toContain("Overdue Charges");
+    expect(wrapper.text()).toContain("PHP 250.00");
+    expect(wrapper.text()).toContain("PHP 100.00");
+    expect(wrapper.findAll("tbody tr")).toHaveLength(2);
 
-    expect(wrapper.text()).toContain("Juan Dela Cruz");
-    expect(wrapper.text()).toContain("Nov 25, 2026");
+    // Filter popover -> "Penalized" queries standing=penalized
+    const filtersBtn = wrapper
+      .findAll("button")
+      .find((b) => b.text().trim() === "Filters");
+    expect(filtersBtn).toBeDefined();
+    await filtersBtn.trigger("click");
 
-    await wrapper.find('[data-testid="review-appeal-77"]').trigger("click");
-    expect(wrapper.find('[data-testid="appeal-pdf-preview"]').exists()).toBe(true);
-
-    // Reject without comment is blocked client-side
-    await wrapper.find('[data-testid="reject-appeal-btn"]').trigger("click");
-    expect(wrapper.text()).toContain("rejection comment is required");
-
-    // Approve & Reset to 0 posts decision: 'approve'
-    await wrapper.find("#review-comment").setValue("Verified signed letter.");
-    await wrapper.find('[data-testid="approve-appeal-btn"]').trigger("click");
+    const penalizedOption = wrapper
+      .findAll("button")
+      .find((b) => b.text().trim() === "Penalized");
+    expect(penalizedOption).toBeDefined();
+    await penalizedOption.trigger("click");
     await flushPromises();
-
     expect(apiFetchMock).toHaveBeenCalledWith(
-      "/api/serms/penalties/admin/appeals/77/review",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ decision: "approve", comment: "Verified signed letter." }),
-      }),
+      "/api/serms/penalties/admin/overview?standing=penalized",
     );
+
+    // Live search input filters displayed standings rows
+    const searchInput = wrapper.find('input[placeholder*="Search employee"]');
+    await searchInput.setValue("Maria");
+    expect(wrapper.findAll("tbody tr")).toHaveLength(1);
+    expect(wrapper.text()).toContain("Maria ZeroStrike");
+    await searchInput.setValue("");
+    expect(wrapper.findAll("tbody tr")).toHaveLength(2);
   });
 
-  it("omits manual strike controls and leaves 0/3 standing actions blank while keeping Reset Strikes for 1+ strikes", async () => {
-    apiFetchMock.mockImplementation(async (url, opts = {}) => {
+  it("opens EmployeePenaltyDetailsModal from View Details and navigates to source record", async () => {
+    apiFetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/serms/penalties/admin/overview")) {
         return { ok: true, json: async () => makeOverviewPayload() };
       }
-      if (url.startsWith("/api/serms/penalties/admin/strikes") && !opts.method) {
-        return { ok: true, json: async () => makeStrikesPayload() };
+      if (url === "/api/serms/penalties/admin/users/10") {
+        return { ok: true, json: async () => makeEmployeeDetailPayload() };
       }
       return { ok: true, json: async () => ({ data: {} }) };
     });
@@ -163,59 +240,35 @@ describe("AdminPenaltiesView", () => {
     const wrapper = mount(AdminPenaltiesView, mountOptions);
     await flushPromises();
 
-    expect(wrapper.find('[data-testid="open-manual-strike-btn"]').exists()).toBe(false);
+    await wrapper
+      .find('[data-testid="standing-actions-10"] [data-action-label="View Details"]')
+      .trigger("click");
+    await flushPromises();
 
-    const standingsTab = wrapper
-      .findAll("button")
-      .find((b) => b.text() === "Employee Standings");
-    await standingsTab.trigger("click");
+    expect(apiFetchMock).toHaveBeenCalledWith("/api/serms/penalties/admin/users/10");
+    expect(wrapper.text()).toContain("Cleared Strikes");
 
-    expect(wrapper.text()).not.toContain("Issue Strike");
-    expect(wrapper.find('[data-testid="reset-user-10"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="reset-user-22"]').exists()).toBe(false);
+    await wrapper.find('[data-testid="strike-go-to-301"]').trigger("click");
+    expect(routerPushMock).toHaveBeenCalledWith("/cash-advances?view=55");
 
-    const rows = wrapper.findAll("tbody tr");
-    expect(rows).toHaveLength(2);
-    const zeroStrikeActionsCell = rows[1].findAll("td").at(-1);
-    expect(zeroStrikeActionsCell.text().trim()).toBe("");
+    await wrapper
+      .find('[data-testid="standing-actions-10"] [data-action-label="View Financial Overview"]')
+      .trigger("click");
+    expect(routerPushMock).toHaveBeenCalledWith("/admin/employees?user=10");
   });
 
-  it("requires reason and waives an active strike from Strike History tab", async () => {
-    apiFetchMock.mockImplementation(async (url, opts = {}) => {
-      if (url.startsWith("/api/serms/penalties/admin/overview")) {
-        return { ok: true, json: async () => makeOverviewPayload() };
-      }
-      if (url.startsWith("/api/serms/penalties/admin/strikes") && !opts.method) {
-        return { ok: true, json: async () => makeStrikesPayload() };
-      }
-      if (url === "/api/serms/penalties/admin/strikes/301/waive") {
-        return { ok: true, json: async () => ({ data: { status: "waived" } }) };
-      }
-      return { ok: true, json: async () => ({ data: {} }) };
+  it("cleans malformed ?user= query params without fetching", async () => {
+    mockRoute.query = { user: "abc" };
+
+    apiFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => makeOverviewPayload(),
     });
 
-    const wrapper = mount(AdminPenaltiesView, mountOptions);
+    mount(AdminPenaltiesView, mountOptions);
     await flushPromises();
 
-    const historyTab = wrapper
-      .findAll("button")
-      .find((b) => b.text() === "Strike History");
-    await historyTab.trigger("click");
-
-    await wrapper.find('[data-testid="waive-strike-301"]').trigger("click");
-    await wrapper.find("form").trigger("submit");
-    expect(wrapper.text()).toContain("reason is required");
-
-    await wrapper.find("#action-reason").setValue("Approved exception for medical leave");
-    await wrapper.find("form").trigger("submit");
-    await flushPromises();
-
-    expect(apiFetchMock).toHaveBeenCalledWith(
-      "/api/serms/penalties/admin/strikes/301/waive",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ reason: "Approved exception for medical leave" }),
-      }),
-    );
+    expect(apiFetchMock).not.toHaveBeenCalledWith("/api/serms/penalties/admin/users/abc");
+    expect(routerReplaceMock).toHaveBeenCalled();
   });
 });
