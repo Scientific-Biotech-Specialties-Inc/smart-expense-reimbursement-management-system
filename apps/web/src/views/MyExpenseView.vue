@@ -3,7 +3,9 @@ import { ref, computed, onMounted, onUnmounted, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
 import { useReceiptStore } from "@/stores/receipts";
+import { usePenaltyHoldGuard } from "@/composables/usePenaltyHoldGuard";
 import { useToast } from "@/composables/useToast";
+import PenaltyHoldActionWrapper from "@/components/base/PenaltyHoldActionWrapper.vue";
 import { formatPeso } from "@/utils/formatters";
 import { EXPENSE_CATEGORIES } from "@/utils/constants";
 import { canEditReceipt, canDeleteReceipt } from "@/utils/receiptUtils";
@@ -35,6 +37,7 @@ import {
 
 const auth = useAuthStore();
 const receiptsStore = useReceiptStore();
+const { isPenalized, activeStrikesCount, refreshPenaltyHold } = usePenaltyHoldGuard();
 const { addToast } = useToast();
 const router = useRouter();
 
@@ -63,6 +66,13 @@ function forwardReceipt(receipt) {
 }
 
 function forwardReceipts(receipts) {
+  if (isPenalized.value) {
+    addToast({
+      message: "Submissions are paused due to active unsigned payout strikes. Sign overdue payouts in Penalties first.",
+      type: "error",
+    });
+    return;
+  }
   const reason = getForwardingBlockReason(receipts);
   if (reason) {
     addToast({ message: reason, type: "error" });
@@ -356,6 +366,7 @@ const { checkDeepLink } = useNotificationDeepLink({
 
 onMounted(async () => {
   window.addEventListener("click", handleWindowClick);
+  refreshPenaltyHold();
   const tasks = [fetchReceipts(1), receiptsStore.fetchCategories()];
   await Promise.all(tasks);
   checkDeepLink();
@@ -440,19 +451,25 @@ const kpis = computed(() => [
         </div>
         <div class="flex flex-wrap items-center gap-3">
           <!-- Forward to Reimbursement -->
-          <button
-            @click="forwardSelected"
-            :disabled="selectedCount === 0"
-            class="btn min-h-[42px] px-4 py-2 border border-transparent inline-flex items-center justify-center gap-2 font-medium"
-            :class="
-              selectedCount > 0
-                ? 'bg-primary text-white hover:bg-primary/90'
-                : 'bg-slate-100 text-slate-400 opacity-50 cursor-not-allowed'
-            "
+          <PenaltyHoldActionWrapper
+            :is-penalized="isPenalized"
+            :active-strikes-count="activeStrikesCount"
+            wrapper-class="w-auto"
           >
-            <Send class="w-4 h-4 shrink-0" />
-            <span>To Reimbursement</span>
-          </button>
+            <button
+              @click="forwardSelected"
+              :disabled="selectedCount === 0 || isPenalized"
+              class="btn min-h-[42px] px-4 py-2 border border-transparent inline-flex items-center justify-center gap-2 font-medium"
+              :class="
+                selectedCount > 0 && !isPenalized
+                  ? 'bg-primary text-white hover:bg-primary/90'
+                  : 'bg-slate-100 text-slate-400 opacity-50 cursor-not-allowed'
+              "
+            >
+              <Send class="w-4 h-4 shrink-0" />
+              <span>To Reimbursement</span>
+            </button>
+          </PenaltyHoldActionWrapper>
           <!-- Upload Receipt Dropdown -->
           <div ref="dropdownRef" class="relative inline-block text-left" @click.stop>
             <button

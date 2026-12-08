@@ -53,11 +53,9 @@ function makeOverviewDetail(overrides = {}) {
     },
     compliance: {
       active_strikes_count: 2,
-      strike_limit: 3,
       total_strikes_count: 4,
-      standing: "warning",
-      is_penalized: false,
-      pending_appeals_count: 0,
+      standing: "penalized",
+      is_penalized: true,
       overdue_monetary_total: 250,
       overdue_monetary_count: 5,
       penalty_redirect_path: "/admin/penalties?user=10",
@@ -164,7 +162,7 @@ describe("EmployeeOverviewDetailsModal", () => {
     expect(header.text()).toContain("Juan Dela Cruz");
     expect(header.text()).not.toContain("EMP-0010");
     expect(header.text()).not.toContain("juan@example.com");
-    expect(header.text()).not.toContain("Warning");
+    expect(header.text()).not.toContain("Penalized");
 
     const summarySection = wrapper.find('[data-testid="modal-summary-section"]');
     expect(summarySection.exists()).toBe(true);
@@ -175,8 +173,9 @@ describe("EmployeeOverviewDetailsModal", () => {
     expect(summarySection.text()).toContain("Employee");
     expect(summarySection.text()).toContain("L2");
     expect(summarySection.text()).toContain("Dec 7, 2026");
-    expect(summarySection.text()).toContain("Warning");
-    expect(summarySection.text()).toContain("2/3");
+    expect(summarySection.text()).toContain("Penalized");
+    expect(summarySection.text()).toContain("2");
+    expect(summarySection.text()).not.toContain("2/3");
     expect(summarySection.text()).toContain("PHP 250.00");
 
     expect(wrapper.findAll('[data-testid="employee-summary-card"]')).toHaveLength(4);
@@ -266,11 +265,9 @@ describe("EmployeeOverviewDetailsModal", () => {
       },
       compliance: {
         active_strikes_count: 0,
-        strike_limit: 3,
         total_strikes_count: 0,
         standing: "clear",
         is_penalized: false,
-        pending_appeals_count: 0,
         overdue_monetary_total: 0,
         overdue_monetary_count: 0,
         penalty_redirect_path: "/admin/penalties?user=10",

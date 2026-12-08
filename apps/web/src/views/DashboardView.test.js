@@ -334,7 +334,7 @@ describe("DashboardView", () => {
     expect(adminWrapper.find('[data-testid="dashboard-penalty-banner"]').exists()).toBe(false);
   });
 
-  it("replaces Total Reimbursement Request with Total Current Penalties showing current-cycle strikes on employee dashboard", async () => {
+  it("replaces Total Reimbursement Request with Active Penalty Strikes on employee dashboard", async () => {
     const auth = useAuthStore();
     auth.user = { id: 1, name: "Employee", email: "employee@example.com", is_admin: false };
 
@@ -353,8 +353,8 @@ describe("DashboardView", () => {
 
     const penaltyStore = usePenaltyStore();
     penaltyStore.activeStrikesCount = 2;
-    penaltyStore.strikeLimit = 3;
-    penaltyStore.standing = "warning";
+    penaltyStore.standing = "penalized";
+    penaltyStore.isPenalized = true;
     penaltyStore.fetchMyPenalties = vi.fn().mockResolvedValue({});
 
     const wrapper = mount(DashboardView, {
@@ -370,11 +370,11 @@ describe("DashboardView", () => {
     const labels = kpis.map((k) => k.label);
 
     expect(labels).not.toContain("Total Reimbursement Request");
-    expect(labels).toContain("Total Current Penalties");
+    expect(labels).toContain("Active Penalty Strikes");
 
-    const penaltyKpi = kpis.find((k) => k.label === "Total Current Penalties");
+    const penaltyKpi = kpis.find((k) => k.label === "Active Penalty Strikes");
     expect(penaltyKpi.value).toBe(2);
-    expect(wrapper.text()).toContain("Total Current Penalties");
+    expect(wrapper.text()).toContain("Active Penalty Strikes");
     expect(wrapper.text()).toContain("2");
     expect(wrapper.text()).not.toContain("/3");
   });

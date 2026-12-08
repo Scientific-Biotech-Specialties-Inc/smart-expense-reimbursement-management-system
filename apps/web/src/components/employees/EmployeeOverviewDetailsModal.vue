@@ -434,7 +434,7 @@ const activeSummaryCards = computed(() => {
     {
       key: "audit-strikes",
       label: "Active Strikes",
-      value: `${compliance.value.active_strikes_count ?? 0}/${compliance.value.strike_limit ?? 3}`,
+      value: String(compliance.value.active_strikes_count ?? 0),
       subtext: `Total lifetime strikes: ${compliance.value.total_strikes_count ?? 0}`,
     },
     {
@@ -444,10 +444,10 @@ const activeSummaryCards = computed(() => {
       subtext: `${compliance.value.overdue_monetary_count ?? 0} penalty entries`,
     },
     {
-      key: "audit-appeals",
-      label: "Pending Appeals",
-      value: String(compliance.value.pending_appeals_count ?? 0),
-      subtext: `Period: ${periodLabel.value}`,
+      key: "audit-period",
+      label: "Reporting Period",
+      value: periodLabel.value,
+      subtext: "Selected financial scope",
     },
   ];
 });
@@ -653,13 +653,7 @@ function openCanonicalRecord(path) {
               <div class="flex items-center justify-between text-sm">
                 <span class="text-slate-500">Active Strikes</span>
                 <span class="font-medium text-slate-800 tabular-nums">
-                  {{ compliance.active_strikes_count ?? 0 }}/{{ compliance.strike_limit ?? 3 }}
-                  <span
-                    v-if="(compliance.pending_appeals_count ?? 0) > 0"
-                    class="ml-1.5 text-xs font-semibold text-amber-700"
-                  >
-                    (Pending appeal)
-                  </span>
+                  {{ compliance.active_strikes_count ?? 0 }}
                 </span>
               </div>
               <div class="flex items-center justify-between text-sm pt-1 border-t border-slate-200/60">

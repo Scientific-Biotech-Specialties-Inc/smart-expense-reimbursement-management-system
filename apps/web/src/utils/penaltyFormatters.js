@@ -2,13 +2,11 @@ import { formatDate } from "@/utils/formatters";
 
 const MODULE_LABELS = {
   cash_advance: "Cash Advance",
-  liquidation: "Liquidation",
   reimbursement: "Reimbursement",
 };
 
 const TRIGGER_LABELS = {
   ca_unsigned_overdue: "Unsigned Cash Advance Overdue",
-  liquidation_overdue: "Overdue Liquidation",
   rmb_unsigned_overdue: "Unsigned Reimbursement Payout Overdue",
 };
 

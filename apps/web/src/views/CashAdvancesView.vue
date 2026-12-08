@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { useCashAdvanceStore } from "@/stores/cashAdvance";
 import { useAuthStore } from "@/stores/auth";
+import { usePenaltyHoldGuard } from "@/composables/usePenaltyHoldGuard";
 import { useToast } from "@/composables/useToast";
 import { useCashAdvanceList } from "@/composables/useCashAdvanceList";
 import DeleteConfirmModal from "@/components/base/DeleteConfirmModal.vue";
@@ -11,6 +12,7 @@ import DecisionConfirmationModal from "@/components/base/DecisionConfirmationMod
 import BaseKpiGrid from "@/components/base/BaseKpiGrid.vue";
 import BaseUtilityToolbar from "@/components/base/BaseUtilityToolbar.vue";
 import BaseButton from "@/components/base/BaseButton.vue";
+import PenaltyHoldActionWrapper from "@/components/base/PenaltyHoldActionWrapper.vue";
 import CashAdvanceTable from "@/components/cash-advances/CashAdvanceTable.vue";
 import CashAdvanceDetailsModal from "@/components/cash-advances/CashAdvanceDetailsModal.vue";
 import PayoutDetailsModal from "@/components/payouts/PayoutDetailsModal.vue";
@@ -21,6 +23,7 @@ import { useNotificationDeepLink } from "@/composables/useNotificationDeepLink";
 
 const store = useCashAdvanceStore();
 const auth = useAuthStore();
+const { isPenalized, activeStrikesCount, refreshPenaltyHold } = usePenaltyHoldGuard();
 const router = useRouter();
 const { addToast } = useToast();
 
@@ -119,6 +122,7 @@ async function handleAcknowledgePayout(signature) {
   try {
     await store.acknowledgeRequest(targetId, signature);
     await store.fetchAll();
+    refreshPenaltyHold();
     addToast({ message: "Payout acknowledged successfully!", type: "success" });
     const updated = store.items.find((r) => String(r.id) === String(targetId));
     if (updated) {
@@ -145,6 +149,7 @@ const { checkDeepLink } = useNotificationDeepLink({
 });
 
 onMounted(async () => {
+  refreshPenaltyHold();
   await store.fetchAll();
   checkDeepLink();
 });
@@ -340,15 +345,21 @@ async function confirmDelete(password) {
       :statuses="statusTabs"
     >
       <template #actions>
-        <BaseButton
-          id="request-advance-btn"
-          variant="primary"
-          class="min-h-[42px] px-5 w-full sm:w-fit font-bold whitespace-nowrap"
-          @click="$router.push('/cash-advances/new')"
+        <PenaltyHoldActionWrapper
+          :is-penalized="isPenalized"
+          :active-strikes-count="activeStrikesCount"
         >
-          <Plus class="w-4 h-4" />
-          New Request
-        </BaseButton>
+          <BaseButton
+            id="request-advance-btn"
+            variant="primary"
+            :disabled="isPenalized"
+            class="min-h-[42px] px-5 w-full sm:w-fit font-bold whitespace-nowrap"
+            @click="if (!isPenalized) router.push('/cash-advances/new');"
+          >
+            <Plus class="w-4 h-4" />
+            New Request
+          </BaseButton>
+        </PenaltyHoldActionWrapper>
       </template>
     </BaseUtilityToolbar>
 

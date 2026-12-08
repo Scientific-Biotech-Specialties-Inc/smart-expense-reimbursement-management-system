@@ -54,7 +54,7 @@ class AdminEmployeeController extends Controller
 
         $validated = $this->validatePeriodParams($request, [
             'search' => 'nullable|string|max:100',
-            'standing' => 'nullable|in:all,clear,warning,penalized,pending_appeal',
+            'standing' => 'nullable|in:all,clear,penalized',
             'department' => 'nullable|string|max:100',
             'page' => 'nullable|integer|min:1',
             'per_page' => 'nullable|integer|min:1|max:100',

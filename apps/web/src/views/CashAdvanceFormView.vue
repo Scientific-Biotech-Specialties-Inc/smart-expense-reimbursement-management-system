@@ -3,6 +3,7 @@ import { ref, reactive, computed, onMounted, nextTick } from "vue";
 import { useRouter } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
 import { useCashAdvanceStore } from "@/stores/cashAdvance";
+import { usePenaltyHoldGuard } from "@/composables/usePenaltyHoldGuard";
 import { useToast } from "@/composables/useToast";
 import ConfirmModal from "@/components/base/ConfirmModal.vue";
 import CmsContractSelect from "@/components/base/CmsContractSelect.vue";
@@ -36,6 +37,7 @@ const props = defineProps({
 const router = useRouter();
 const auth = useAuthStore();
 const store = useCashAdvanceStore();
+const { isPenalized: isPenaltyHoldActive, refreshPenaltyHold } = usePenaltyHoldGuard();
 const { addToast } = useToast();
 
 const submitting = ref(false);
@@ -212,6 +214,17 @@ function addDays(date, days) {
 }
 
 onMounted(async () => {
+  if (!isEditMode.value) {
+    await refreshPenaltyHold();
+    if (isPenaltyHoldActive.value) {
+      addToast({
+        message: "Submissions are paused due to active unsigned payout strikes. Sign overdue payouts in Penalties first.",
+        type: "error",
+      });
+      router.replace("/cash-advances");
+      return;
+    }
+  }
   if (isEditMode.value) {
     loadingRequest.value = true;
     let hydrated = false;

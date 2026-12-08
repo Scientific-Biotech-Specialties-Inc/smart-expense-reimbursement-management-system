@@ -4,6 +4,7 @@ import * as vueRouter from "vue-router";
 import { useReimbursementStore } from "@/stores/reimbursement";
 import { useCashAdvanceStore } from "@/stores/cashAdvance";
 import { useAuthStore } from "@/stores/auth";
+import { usePenaltyHoldGuard } from "@/composables/usePenaltyHoldGuard";
 import { useToast } from "@/composables/useToast";
 import BaseKpiGrid from "@/components/base/BaseKpiGrid.vue";
 import BaseUtilityToolbar from "@/components/base/BaseUtilityToolbar.vue";
@@ -22,6 +23,7 @@ import {
 const store = useReimbursementStore();
 const cashAdvanceStore = useCashAdvanceStore();
 const auth = useAuthStore();
+const { refreshPenaltyHold } = usePenaltyHoldGuard();
 const { addToast } = useToast();
 
 const isLoading = computed(() => store.isLoading || cashAdvanceStore.isLoading);
@@ -235,6 +237,7 @@ async function handleAcknowledge(signature) {
       await store.fetchAll();
     }
     addToast({ message: "Payout acknowledged successfully!", type: "success" });
+    refreshPenaltyHold();
     const updated = tableRows.value.find(
       (r) => String(r.id) === String(target.id) && r.type === target.type,
     );

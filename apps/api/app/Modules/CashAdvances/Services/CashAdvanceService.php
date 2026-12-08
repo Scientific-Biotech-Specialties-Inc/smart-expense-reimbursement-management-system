@@ -384,6 +384,14 @@ class CashAdvanceService
                 afterState: ['status' => 'signed']
             );
 
+            app(PenaltyStrikeService::class)->autoResolveStrikeForSource(
+                userId: (int) $advance->user_id,
+                sourceModule: 'cash_advance',
+                sourceId: (int) $advance->id,
+                actorId: auth()->id() ?? (int) $advance->user_id,
+                sourceReference: $advance->reference_no
+            );
+
             $this->dispatchPrsStatusUpdate($advance);
 
             return $advance;
