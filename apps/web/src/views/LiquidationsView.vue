@@ -4,6 +4,7 @@ import { useRouter } from "vue-router";
 import { useCashAdvanceStore } from "@/stores/cashAdvance";
 import { useLiquidationStore } from "@/stores/liquidation";
 import { useReceiptStore } from "@/stores/receipts";
+import { usePenaltyStore } from "@/stores/penalty";
 import { useAuthStore } from "@/stores/auth";
 import { useToast } from "@/composables/useToast";
 import StatusBadge from "@/components/base/StatusBadge.vue";
@@ -58,7 +59,6 @@ import { firstFilePathField } from "@/utils/receiptUtils";
 import { createDefaultTemplateData } from "@/utils/sbsiReportTemplateUtils";
 import { apiFetch } from "@/utils/apiFetch";
 import {
-  Activity,
   AlertTriangle,
   ArrowLeft,
   CheckCircle,
@@ -76,6 +76,7 @@ import {
 const store = useCashAdvanceStore();
 const liqStore = useLiquidationStore();
 const receiptStore = useReceiptStore();
+const penaltyStore = usePenaltyStore();
 const auth = useAuthStore();
 const router = useRouter();
 const { addToast } = useToast();
@@ -83,12 +84,20 @@ const { fetchRates, sumReceiptsPhpAmount } = useCurrencyRates();
 
 /** Refresh both stores in parallel — balance is now authoritative in the DB */
 async function refreshAll() {
-  await Promise.all([
+  const requests = [
     liqStore.fetchSettlements(),
     store.fetchAll(),
     receiptStore.fetchCategories(),
     fetchRates(),
-  ]);
+  ];
+  if (!auth.isAdmin) {
+    requests.push(
+      penaltyStore.fetchMyPenalties().catch((err) => {
+        console.error("Failed to fetch overdue penalties", err);
+      }),
+    );
+  }
+  await Promise.all(requests);
 }
 
 const selectedAdvance = ref(null);
@@ -857,21 +866,12 @@ const employeeLiquidationKpis = computed(() => {
     0,
   );
 
-  const terminalStatuses = new Set(["Liquidated", "Settled", "Rejected"]);
-  const activeAdvances = employeeVisibleAdvances.value.filter(
-    (item) => !terminalStatuses.has(employeeAdvanceStatus(item)),
-  ).length;
+  const currentPenalties = numberOrZero(
+    penaltyStore.overdueMonetaryPenalties?.unpaid_total ??
+      penaltyStore.overdueMonetaryPenalties?.total_amount,
+  );
 
   return [
-    {
-      label: "Active Advances",
-      value: activeAdvances,
-      sub: "To reconcile",
-      icon: Activity,
-      iconBg: "bg-amber-500/10",
-      iconColor: "text-amber-500",
-      accent: "bg-amber-500",
-    },
     {
       label: "Ready to Liquidate",
       value: readyForLiquidation,
@@ -898,6 +898,15 @@ const employeeLiquidationKpis = computed(() => {
       iconBg: "bg-blue-900/10",
       iconColor: "text-blue-900",
       accent: "bg-blue-900",
+    },
+    {
+      label: "Current Penalties",
+      value: formatPeso(currentPenalties),
+      sub: "Remaining overdue penalties",
+      icon: AlertTriangle,
+      iconBg: currentPenalties > 0 ? "bg-red-500/10" : "bg-emerald-500/10",
+      iconColor: currentPenalties > 0 ? "text-red-500" : "text-emerald-500",
+      accent: currentPenalties > 0 ? "bg-red-500" : "bg-emerald-500",
     },
   ];
 });
@@ -1988,7 +1997,7 @@ onMounted(async () => {
       v-if="!auth.isAdmin"
       :kpis="employeeLiquidationKpis"
       gridClasses="grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
-      :isLoading="store.isLoading"
+      :isLoading="store.isLoading || (penaltyStore.isLoading && !penaltyStore.hasLoaded)"
       :skeletonCount="4"
     />
 
