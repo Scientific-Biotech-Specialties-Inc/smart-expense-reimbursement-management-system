@@ -17,7 +17,6 @@ import {
   UploadCloud,
   AlertTriangle,
   Loader2,
-  ShieldCheck,
   CheckCircle2,
   XCircle,
 } from "lucide-vue-next";
@@ -73,7 +72,8 @@ const emit = defineEmits(["close", "confirm", "proof-verified"]);
 
 const currentStep = ref(1);
 const showPassword = ref(false);
-const grantedBy = ref(props.defaultGrantedBy || auth?.user?.name || "Finance / Admin");
+// Read-only: authenticated granter only (prop is the no-Pinia test fallback); server also derives it from the session.
+const grantedBy = computed(() => auth?.user?.name || props.defaultGrantedBy || "Finance / Admin");
 const payoutMethod = ref("Bank Transfer");
 const payoutMethodOther = ref("");
 const referenceNumber = ref("");
@@ -283,7 +283,6 @@ watch(
     if (open) {
       currentStep.value = 1;
       showPassword.value = false;
-      grantedBy.value = props.defaultGrantedBy || auth?.user?.name || "Finance / Admin";
       const initialMethod = resolveInitialPayoutMethod(props.record, fullOffset);
       payoutMethod.value = initialMethod;
       payoutMethodOther.value =
@@ -356,7 +355,7 @@ watch(
   { immediate: true },
 );
 
-const isStep1Valid = computed(() => Boolean(grantedBy.value?.trim()) && Boolean(payoutMethod.value));
+const isStep1Valid = computed(() => Boolean(payoutMethod.value));
 
 const isStep2Valid = computed(() => {
   if (!hasMiddleStep.value) return true;
@@ -747,10 +746,16 @@ function handleConfirm() {
                     {{ formatAmount(estimatedNetPayout, record?.currency || 'PHP') }}
                   </p>
                 </div>
-                <div class="col-span-2 pt-2 border-t border-slate-200/60">
+                <div class="pt-2 border-t border-slate-200/60">
                   <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Approved by</p>
                   <p class="text-xs font-medium text-slate-700 mt-0.5">
                     {{ record?.approved_by || record?.approvedBy || record?.payout?.approved_by || 'Approver' }}
+                  </p>
+                </div>
+                <div class="pt-2 border-t border-slate-200/60" data-testid="grant-granted-by-value">
+                  <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Granted by</p>
+                  <p class="text-xs font-medium text-slate-700 mt-0.5">
+                    {{ grantedBy }}
                   </p>
                 </div>
                 <div
@@ -791,20 +796,6 @@ function handleConfirm() {
                 :is-locked="false"
               />
 
-              <div class="input-wrapper">
-                <label for="grant-granted-by-input" class="input-label mb-1 block">
-                  Granted by <span class="text-danger">*</span>
-                </label>
-                <input
-                  id="grant-granted-by-input"
-                  data-testid="grant-granted-by-input"
-                  v-model="grantedBy"
-                  type="text"
-                  class="input w-full min-h-[44px]"
-                  placeholder="Name of staff granting the payout"
-                />
-              </div>
-
               <p
                 v-if="isFullPenaltyOffset"
                 data-testid="penalty-offset-notice"
@@ -812,15 +803,6 @@ function handleConfirm() {
               >
                 Payout method is set to <span class="font-semibold">Penalty Offset</span> because net payout is PHP 0.00.
               </p>
-              <p
-                v-else-if="requiresProofForSelectedMethod"
-                data-testid="proof-required-notice"
-                class="text-xs text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-2 flex items-center gap-1.5"
-              >
-                <ShieldCheck class="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Next step requires uploading and auto-verifying {{ payoutMethod }} proof before you can sign and grant.</span>
-              </p>
-
               <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
                 <BaseButton variant="secondary" :disabled="isSubmitting" @click="handleClose">
                   Cancel

@@ -38,6 +38,8 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
   - Added reusable `PayoutMethodSelector.vue` across `ReimbursementFormView.vue` and `CashAdvanceFormView.vue`, pre-filled Finance's `GrantPayoutModal.vue` from requestor preference, required explicit `Reference Number` input for Cash Advances and `Card`/`Visa`/`Other` Reimbursements (keeping proof upload extraction for `Bank Transfer`/`E-wallet` Reimbursements), and surfaced requested payout methods and references in detail modals.
 
 ### Removed
+- **Editable `Granted by` Input in `GrantPayoutModal.vue` (`apps/web`, `apps/api`):**
+  - Removed the editable Granted by input from GrantPayoutModal Step 1; the granter is now read-only text beside Approved by from the authenticated user, and `ReimbursementService` / `CashAdvanceService` derive `granted_by` from the session user (client-sent `granted_by` ignored, `GrantReimbursementRequest` now nullable) so the name cannot be spoofed via the API.
 - **Redundant Payout Method Selector in `GrantPayoutModal.vue` (`apps/web`):**
   - Removed the interactive `Payout Method` dropdown and editable `Other` input from `GrantPayoutModal.vue` Step 1 so Finance disburses strictly via the requestor's chosen destination and decrypted `Send To Account #` (auto-setting `Penalty Offset` for `PHP 0.00` net payouts).
 - **Cash Payout Method (`docs/SERMS.md`, `apps/api`, `apps/web`):**

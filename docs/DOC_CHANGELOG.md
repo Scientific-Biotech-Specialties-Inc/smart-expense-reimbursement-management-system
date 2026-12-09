@@ -25,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased] - Dec 9, 2026
 
 ### Changed
+- **Read-Only `Granted by` in `GrantPayoutModal.vue` (`docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
+  - Removed the editable Granted by input; granter now displays read-only beside Approved by from the authenticated user, and the grant/disburse services derive `granted_by` server-side from the session.
 - **Liquidation Excludes Overdue Penalty from Receipt Computation (`docs/SERMS.md`, `docs/PRD.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
   - Updated `docs/SERMS.md` (§4.2 Advance Liquidation & Variance, §5 currency/total-expense guard) and `docs/PRD.md` (Cash Advance & Liquidation Lifecycle, Liquidation & Settlement) to replace the penalty-inclusive `total_expense_amount >= outstanding_balance` invariant with principal-only enforcement (`>= outstanding_balance − unpaid penalty`): overdue penalties are excluded from liquidation math, displayed as a separate informational line in the Settlement Summary / Review modal, remain outstanding after liquidation approval, and stay payable via direct penalty settlement / reimbursement offset. This reverses the earlier penalty-inclusive enforcement recorded below (Dec 2026 grace-period reconciliation).
 - **Admin "Revert to Disbursed" Fallback Sync (`docs/SERMS.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**

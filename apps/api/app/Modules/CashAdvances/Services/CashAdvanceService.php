@@ -296,7 +296,7 @@ class CashAdvanceService
                     'reference' => ['Reference number is required for disbursement.'],
                 ]);
             }
-            $grantedBy = !empty($data['granted_by']) ? $data['granted_by'] : $user->name;
+            $grantedBy = $user->name;
             $granterSignature = $data['granter_signature'] ?? null;
 
             $advance->update([
