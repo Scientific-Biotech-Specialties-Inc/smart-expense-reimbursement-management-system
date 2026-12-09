@@ -57,6 +57,10 @@ class AuditLogService
         'OVERDUE_PENALTY' => ['label' => 'Daily Penalty Applied', 'tone' => 'danger', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
         'OVERDUE_PENALTY_REVERTED' => ['label' => 'Overdue Penalty Reverted', 'tone' => 'warning', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
         'PENALTY_SETTLED_VIA_REIMBURSEMENT' => ['label' => 'Penalty Settled via Reimbursement', 'tone' => 'success', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
+        'PENALTY_SETTLEMENT_SUBMITTED' => ['label' => 'Penalty Settlement Submitted', 'tone' => 'info', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
+        'PENALTY_SETTLEMENT_VERIFIED' => ['label' => 'Penalty Payment Verified', 'tone' => 'success', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
+        'PENALTY_SETTLEMENT_REJECTED' => ['label' => 'Penalty Settlement Rejected', 'tone' => 'danger', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
+        'COMPANY_PAYMENT_ACCOUNT_UPDATED' => ['label' => 'Company Payment Account Updated', 'tone' => 'info', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
 
         'PENALTY_STRIKE_ISSUED' => ['label' => 'Compliance Strike Issued', 'tone' => 'danger', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
         'PENALTY_STRIKE_AUTO_CLEARED' => ['label' => 'Compliance Strike Auto-Cleared', 'tone' => 'success', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
@@ -743,9 +747,14 @@ class AuditLogService
     ): array {
         $strikeIds = $strikes->pluck('id')->map(fn ($id) => (int) $id)->filter()->values()->all();
         $advanceIds = array_values(array_unique(array_filter(array_map('intval', $userAdvanceIds))));
+        $settlementIds = \Illuminate\Support\Facades\DB::table('penalty_settlements')
+            ->where('user_id', (int) $user->id)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
 
         $logs = AuditLog::with('actor')
-            ->where(function ($q) use ($user, $strikeIds, $advanceIds) {
+            ->where(function ($q) use ($user, $strikeIds, $advanceIds, $settlementIds) {
                 $q->where(function ($uq) use ($user) {
                     $uq->where('entity_type', 'user')
                         ->where('entity_id', (int) $user->id)
@@ -763,7 +772,14 @@ class AuditLogService
                     $q->orWhere(function ($cq) use ($advanceIds) {
                         $cq->where('entity_type', 'cash_advance')
                             ->whereIn('entity_id', $advanceIds)
-                            ->whereIn('action_type', ['OVERDUE_PENALTY', 'OVERDUE_PENALTY_REVERTED']);
+                            ->whereIn('action_type', ['OVERDUE_PENALTY', 'OVERDUE_PENALTY_REVERTED', 'PENALTY_SETTLED_VIA_REIMBURSEMENT']);
+                    });
+                }
+
+                if (!empty($settlementIds)) {
+                    $q->orWhere(function ($psq) use ($settlementIds) {
+                        $psq->where('entity_type', 'penalty_settlement')
+                            ->whereIn('entity_id', $settlementIds);
                     });
                 }
             })

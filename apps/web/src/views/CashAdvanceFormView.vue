@@ -39,7 +39,7 @@ const props = defineProps({
 const router = useRouter();
 const auth = useAuthStore();
 const store = useCashAdvanceStore();
-const { isPenalized: isPenaltyHoldActive, refreshPenaltyHold } = usePenaltyHoldGuard();
+const { isPenalized, hasMonetaryHold, isCashAdvanceBlocked: isPenaltyHoldActive, refreshPenaltyHold } = usePenaltyHoldGuard();
 const { addToast } = useToast();
 
 const submitting = ref(false);
@@ -238,7 +238,11 @@ onMounted(async () => {
     await refreshPenaltyHold();
     if (isPenaltyHoldActive.value) {
       addToast({
-        message: "Submissions are paused due to active unsigned payout strikes. Sign overdue payouts in Penalties first.",
+        message: isPenalized.value
+          ? "Submissions are paused due to active unsigned payout strikes. Sign overdue payouts in Penalties first."
+          : hasMonetaryHold.value
+            ? "Cash Advance requests are paused due to unsettled overdue liquidation charges. Settle your overdue balance in Penalties first."
+            : "Submissions are currently paused due to an active penalty hold.",
         type: "error",
       });
       router.replace("/cash-advances");
