@@ -11,7 +11,7 @@ class Liquidation extends Model
 {
     use ResolvesReportUrl;
 
-    protected $appends = ['report_url'];
+    protected $appends = ['report_url', 'reference_no'];
 
     protected $fillable = [
         'report_template_data',
@@ -33,6 +33,17 @@ class Liquidation extends Model
         'outstanding_balance' => 'decimal:2',
         'report_template_data' => 'array',
     ];
+
+    public function getReferenceNoAttribute(): string
+    {
+        if (!$this->id) {
+            return '';
+        }
+
+        $year = $this->created_at ? $this->created_at->format('Y') : date('Y');
+
+        return 'LIQ-' . $year . '-' . str_pad((string) $this->id, 5, '0', STR_PAD_LEFT);
+    }
 
     public function user()
     {

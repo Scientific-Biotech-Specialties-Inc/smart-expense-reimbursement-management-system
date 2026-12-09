@@ -56,6 +56,33 @@ describe("LiquidationReviewModal Header Chipsets", () => {
     expect(daysLeftBadge.element.nextElementSibling).toBe(statusBadge.element);
   });
 
+  it("renders the formatted Liquidation reference number in the header eyebrow", () => {
+    const wrapper = mount(LiquidationReviewModal, {
+      props: {
+        isOpen: true,
+        reviewingCase: {
+          id: "LIQ-042",
+          reference_no: "LIQ-2026-00042",
+          cashAdvanceAmount: 500,
+          requestorName: "Juan Dela Cruz",
+        },
+        reviewStatus: "pending",
+        reviewOutstandingBalance: 500,
+        getFileUrl: () => "",
+      },
+      global: {
+        stubs: {
+          UnifiedRoadmapStepper: true,
+          BaseReceiptImage: true,
+        },
+      },
+    });
+
+    expect(wrapper.find('[data-testid="liquidation-ref-number"]').text()).toBe(
+      "Liquidation Ref #LIQ-2026-00042",
+    );
+  });
+
   it("hides DaysLeftBadge when liquidated or under-review case has no penalties, and shows PENALTY when penalties exist", () => {
     const liquidatedWrapper = mount(LiquidationReviewModal, {
       props: {
