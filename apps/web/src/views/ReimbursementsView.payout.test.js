@@ -50,7 +50,7 @@ describe("ReimbursementsView — In-place PayoutDetailsModal signing flow", () =
     vi.clearAllMocks();
   });
 
-  it("closes ReimbursementDetailsModal, opens PayoutDetailsModal, and keeps PayoutDetailsModal open in acknowledged state after signing", async () => {
+  it("keeps ReimbursementDetailsModal open under PayoutDetailsModal, and keeps PayoutDetailsModal open in acknowledged state after signing", async () => {
     const auth = useAuthStore();
     auth.user = { id: 10, name: "Juan Dela Cruz", role: "employee" };
 
@@ -138,10 +138,10 @@ describe("ReimbursementsView — In-place PayoutDetailsModal signing flow", () =
     expect(wrapper.find('[data-testid="reimb-details-stub"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="payout-modal-stub"]').exists()).toBe(false);
 
-    // 2. Click Acknowledge -> closes ReimbursementDetailsModal, opens PayoutDetailsModal
+    // 2. Click Acknowledge -> PayoutDetailsModal opens over it; details modal stays open underneath
     await wrapper.find('[data-testid="trigger-open-payout"]').trigger("click");
     await nextTick();
-    expect(wrapper.find('[data-testid="reimb-details-stub"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="reimb-details-stub"]').exists()).toBe(true);
 
     const payoutModal = wrapper.findComponent({ name: "PayoutDetailsModal" });
     expect(payoutModal.exists()).toBe(true);
@@ -165,6 +165,10 @@ describe("ReimbursementsView — In-place PayoutDetailsModal signing flow", () =
     const updatedPayoutModal = wrapper.find('[data-testid="payout-modal-stub"]');
     expect(updatedPayoutModal.exists()).toBe(true);
     expect(updatedPayoutModal.attributes("data-acknowledged")).toBe("true");
+
+    // Details modal underneath reflects the acknowledged payout when the user returns to it.
+    const detailsModal = wrapper.findComponent({ name: "ReimbursementDetailsModal" });
+    expect(detailsModal.props("viewingRecord")?.payout?.acknowledged_at).toBe("2026-11-22T10:00:00Z");
   });
 
   it("opens DisputePayoutModal when Funds Not Received is emitted from PayoutDetailsModal in ReimbursementsView", async () => {

@@ -253,7 +253,8 @@ function openPayoutModal(record) {
       ? store.items.find((r) => String(r.id) === String(targetId))
       : null;
   const source = fromStore ? { ...fromStore, ...record } : record;
-  closeDetails();
+  // Keep the reimbursement details modal open underneath: closing it here
+  // dumped the user back on the list after signing instead of returning here.
   viewingPayoutRecord.value = source
     ? normalizePayoutRow(source, "reimbursement")
     : null;
@@ -276,6 +277,9 @@ async function handleAcknowledgePayout(signature) {
     const updated = store.items.find((r) => String(r.id) === String(targetId));
     if (updated) {
       viewingPayoutRecord.value = normalizePayoutRow(updated, "reimbursement");
+      if (viewingRecord.value && String(viewingRecord.value.id) === String(targetId)) {
+        viewingRecord.value = updated;
+      }
     } else {
       closePayoutModal();
     }
@@ -302,6 +306,9 @@ async function handleConfirmPayoutReceipt(record) {
     const updated = store.items.find((r) => String(r.id) === String(targetId));
     if (updated) {
       viewingPayoutRecord.value = normalizePayoutRow(updated, "reimbursement");
+      if (viewingRecord.value && String(viewingRecord.value.id) === String(targetId)) {
+        viewingRecord.value = updated;
+      }
     } else {
       closePayoutModal();
     }
@@ -332,6 +339,9 @@ async function handleDisputeChanged() {
     const updated = store.items.find((r) => String(r.id) === String(targetId));
     if (updated) {
       viewingPayoutRecord.value = normalizePayoutRow(updated, "reimbursement");
+      if (viewingRecord.value && String(viewingRecord.value.id) === String(targetId)) {
+        viewingRecord.value = updated;
+      }
     } else {
       closePayoutModal();
     }
@@ -370,6 +380,9 @@ async function handleConfirmRevertPayout() {
     const updated = store.items.find((r) => String(r.id) === String(targetId));
     if (updated) {
       viewingPayoutRecord.value = normalizePayoutRow(updated, "reimbursement");
+      if (viewingRecord.value && String(viewingRecord.value.id) === String(targetId)) {
+        viewingRecord.value = updated;
+      }
     } else {
       closePayoutModal();
     }
