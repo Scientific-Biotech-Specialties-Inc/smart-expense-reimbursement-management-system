@@ -58,6 +58,24 @@ class LiquidationLogicTest extends TestCase
         Storage::fake('supabase');
     }
 
+    public function test_liquidation_exposes_formatted_reference_no(): void
+    {
+        $liquidation = Liquidation::create([
+            'cash_advance_id' => $this->cashAdvance->id,
+            'user_id' => $this->employee->id,
+            'status' => 'pending',
+            'reimbursement_ids' => [],
+            'total_expense_amount' => 0,
+            'outstanding_balance' => 5000.00,
+        ]);
+
+        $year = $liquidation->created_at->format('Y');
+        $expected = 'LIQ-' . $year . '-' . str_pad((string) $liquidation->id, 5, '0', STR_PAD_LEFT);
+
+        $this->assertSame($expected, $liquidation->reference_no);
+        $this->assertSame($expected, $liquidation->toArray()['reference_no']);
+    }
+
     public function test_submit_liquidation_transitions_cash_advance_status(): void
     {
         $receipt = Receipt::create([

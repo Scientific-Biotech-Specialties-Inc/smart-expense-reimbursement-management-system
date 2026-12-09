@@ -593,6 +593,7 @@ const sourceCases = computed(() => {
     return {
       id: `LIQ-${String(item.id).padStart(3, "0")}`,
       databaseId: item.id,
+      reference_no: item.reference_no || null,
       advanceId: `CA-${String(item.cash_advance_id).padStart(3, "0")}`,
       cashAdvanceId: item.cash_advance_id,
       cashAdvanceStatus: item.cash_advance?.status || null,
@@ -2160,6 +2161,17 @@ onMounted(async () => {
               <ArrowLeft class="h-4 w-4" />
             </button>
             <div class="min-w-0">
+              <p
+                v-if="settlementModalStep === 'form' && existingLiquidation"
+                data-testid="liquidation-ref-number"
+                class="text-[11px] text-slate-400 uppercase tracking-wide mb-1"
+              >
+                Liquidation Ref #{{
+                  existingLiquidation.reference_no ||
+                  existingLiquidation.referenceNumber ||
+                  existingLiquidation.id
+                }}
+              </p>
               <h2 class="text-base font-bold font-heading text-slate-800">
                 {{
                   settlementModalStep === "select"
