@@ -35,6 +35,7 @@ import {
   Pencil,
   RotateCcw,
   XCircle,
+  ShieldCheck,
 } from "lucide-vue-next";
 
 const props = defineProps({
@@ -461,8 +462,22 @@ const adminFooterActions = computed(() => [
                   Unverified Vendor
                 </span>
               </div>
+              <p
+                v-if="viewingRecord.secondary_audit_note"
+                class="mt-2 text-xs italic text-emerald-800"
+              >
+                "{{ viewingRecord.secondary_audit_note }}"
+              </p>
             </div>
             <div class="flex flex-wrap items-center justify-end gap-2 shrink-0">
+              <span
+                v-if="viewingRecord.secondary_audit_confirmed_at"
+                data-testid="verified-vendor-chip"
+                class="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700"
+              >
+                <ShieldCheck class="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>Verified Vendor</span>
+              </span>
               <MustSignBadge
                 v-if="canAcknowledgeFromCurrentView"
                 data-testid="reimbursement-must-sign-badge"
@@ -536,28 +551,6 @@ const adminFooterActions = computed(() => [
               </p>
               <p class="text-sm text-red-700">
                 {{ viewingRecord.admin_notes }}
-              </p>
-            </div>
-
-            <div
-              v-if="viewingRecord.secondary_audit_confirmed_at"
-              class="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3"
-            >
-              <p
-                class="text-[11px] font-bold uppercase tracking-wide text-emerald-800 mb-0.5"
-              >
-                Secondary Accounting Audit Completed
-              </p>
-              <p class="text-xs text-emerald-900">
-                Verified by
-                {{ viewingRecord.secondary_audit_by || "Accounting" }} &bull;
-                {{ formatDate(viewingRecord.secondary_audit_confirmed_at) }}
-              </p>
-              <p
-                v-if="viewingRecord.secondary_audit_note"
-                class="mt-1 text-xs text-emerald-800 italic"
-              >
-                "{{ viewingRecord.secondary_audit_note }}"
               </p>
             </div>
 

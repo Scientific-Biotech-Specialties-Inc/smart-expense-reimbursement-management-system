@@ -163,16 +163,16 @@ describe("ReimbursementDetailsModal — Unified Vertical Layout, Tabs & Summary"
 
     const html = wrapper.html();
     const bannerIdx = html.indexOf("Needs Revision");
-    const auditBannerIdx = html.indexOf("Secondary Accounting Audit Completed");
+    const auditChipIdx = html.indexOf('data-testid="verified-vendor-chip"');
     const roadmapIdx = html.indexOf('aria-label="Reimbursement Timeline"');
     const tabsIdx = html.indexOf('data-testid="modal-tab-receipts"');
     const notesIdx = html.indexOf('data-testid="modal-notes-section"');
     const summaryIdx = html.indexOf('data-testid="modal-summary-section"');
 
     expect(bannerIdx).toBeGreaterThan(-1);
-    expect(auditBannerIdx).toBeGreaterThan(-1);
+    expect(auditChipIdx).toBeGreaterThan(-1);
     expect(roadmapIdx).toBeGreaterThan(bannerIdx);
-    expect(roadmapIdx).toBeGreaterThan(auditBannerIdx);
+    expect(roadmapIdx).toBeGreaterThan(auditChipIdx);
     expect(summaryIdx).toBeGreaterThan(roadmapIdx);
     expect(notesIdx).toBeGreaterThan(summaryIdx);
     expect(tabsIdx).toBeGreaterThan(notesIdx);
@@ -699,7 +699,7 @@ describe("ReimbursementDetailsModal — Edit & Resubmit button for revised reimb
       expect(wrapper.text()).toContain("Accredited Vendor");
     });
 
-    it("displays Unverified Vendor chip before audit confirmation and Completed card after", () => {
+    it("displays Unverified Vendor chip before audit confirmation and Verified Vendor chip in header after", () => {
       const pendingAudit = mount(ReimbursementDetailsModal, {
         props: {
           viewingRecord: {
@@ -745,8 +745,14 @@ describe("ReimbursementDetailsModal — Edit & Resubmit button for revised reimb
       });
 
       expect(confirmedAudit.text()).not.toContain("Unverified Vendor");
-      expect(confirmedAudit.text()).toContain("Secondary Accounting Audit Completed");
-      expect(confirmedAudit.text()).toContain("Maria Santos");
+      expect(
+        confirmedAudit.find('[data-testid="verified-vendor-chip"]').exists(),
+      ).toBe(true);
+      expect(confirmedAudit.find('[data-testid="verified-vendor-chip"]').text()).toContain(
+        "Verified Vendor",
+      );
+      expect(confirmedAudit.text()).not.toContain("Maria Santos");
+      expect(confirmedAudit.text()).not.toContain("Verified by");
       expect(confirmedAudit.text()).toContain("Verified physical BIR receipt.");
     });
   });
