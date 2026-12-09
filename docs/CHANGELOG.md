@@ -9,6 +9,8 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
 ## [Unreleased] - Dec 9, 2026
 
 ### Added
+- **Reimbursement Details Stay Open Under Payout Modal (`apps/web`):**
+  - Removed the `closeDetails()` call from `ReimbursementsView.openPayoutModal()`: clicking Acknowledge in the reimbursement details modal now opens `PayoutDetailsModal` stacked above it (same pattern as the Grant modal) instead of closing the details modal and dumping the user back on the list. Payout actions (acknowledge, confirm receipt, dispute changes, revert-to-disbursed) now also sync `viewingRecord` from the refreshed store item so the details modal shows the acknowledged/updated state on return.
 - **Silent Proof-Verification Polling (`apps/web`):**
   - `GrantPayoutModal`’s 2.5s verification poll now calls `reimbursementStore.fetchOne(id, { silent: true })`, and the modal-only proof actions (`uploadPreGrantProof`, `uploadPayoutProof`, `overridePayoutProof`) no longer toggle the global `isLoading` flag. Previously every poll/upload swapped the Reimbursements table and KPI cards to skeletons behind the modal (visible page refresh/flicker while a proof was processing); the modal’s local spinners are unchanged. Foreground `fetchOne` loads (e.g. edit form) still toggle loading as before. Covered by `src/stores/reimbursement.test.js`.
 - **`payout_proof` Mode in AI OCR Service (`ocr-pipeline`, sister repo):**
