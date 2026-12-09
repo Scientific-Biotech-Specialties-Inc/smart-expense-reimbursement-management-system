@@ -50,6 +50,8 @@ class CashAdvanceController extends Controller
         'statusHistory.user',
         'disbursement.disbursedBy',
         'latestPreGrantProof',
+        'activeDispute.initialProof',
+        'activeDispute.officialPdfProof',
         'penalties',
         'liquidations',
         'document',

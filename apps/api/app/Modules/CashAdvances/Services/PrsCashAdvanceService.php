@@ -18,7 +18,7 @@ use Illuminate\Validation\ValidationException;
 
 class PrsCashAdvanceService
 {
-    private const LOCKED_STATUSES = ['disbursed', 'signed', 'liquidated'];
+    private const LOCKED_STATUSES = ['disbursed', 'disputed', 'signed', 'liquidated'];
 
     /**
      * Compute PRS gating booleans for a given cash advance status.

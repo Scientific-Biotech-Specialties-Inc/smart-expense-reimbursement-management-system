@@ -5,6 +5,7 @@ import { nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import DisputePayoutModal from "./DisputePayoutModal.vue";
 import { useReimbursementStore } from "@/stores/reimbursement";
+import { useCashAdvanceStore } from "@/stores/cashAdvance";
 import { useToast } from "@/composables/useToast";
 
 describe("DisputePayoutModal — Structured Reason Dropdown, Conditional Context & Proof Preview", () => {
@@ -220,5 +221,49 @@ describe("DisputePayoutModal — Structured Reason Dropdown, Conditional Context
     expect(toasts.value.some((t) => t.type === "error" && t.message === backendErrorMsg)).toBe(
       true,
     );
+  });
+
+  it("submits via the cash advance store when isCashAdvance context is set", async () => {
+    const caStore = useCashAdvanceStore();
+    const openSpy = vi
+      .spyOn(caStore, "openCashAdvanceDispute")
+      .mockResolvedValue({ id: 9, status: "open", reason_category: "not_credited" });
+
+    const wrapper = mount(DisputePayoutModal, {
+      props: {
+        isOpen: true,
+        isCashAdvance: true,
+        record: {
+          id: 61,
+          amount: 7500,
+          currency: "PHP",
+          payoutMethod: "Bank Transfer",
+          payout_account_last4: "3304",
+          payout: { id: 61, status: "disbursed", amount: "7500.00" },
+        },
+      },
+      global: { stubs: { BaseModal: baseModalStub } },
+    });
+
+    await wrapper
+      .find('[data-testid="dispute-reason-category-select"]')
+      .setValue("not_credited");
+
+    const fileInput = wrapper.find('[data-testid="dispute-proof-file-input"]');
+    const pdfFile = new File(["%PDF-1.4"], "ca-history.pdf", { type: "application/pdf" });
+    Object.defineProperty(fileInput.element, "files", { value: [pdfFile] });
+    await fileInput.trigger("change");
+    await nextTick();
+
+    await wrapper.find('[data-testid="submit-dispute-btn"]').trigger("click");
+    await nextTick();
+
+    expect(openSpy).toHaveBeenCalledWith(61, {
+      file: pdfFile,
+      reasonCategory: "not_credited",
+      actualAmountReceived: null,
+      reason: "",
+    });
+    expect(wrapper.emitted("submitted")).toBeTruthy();
   });
 });

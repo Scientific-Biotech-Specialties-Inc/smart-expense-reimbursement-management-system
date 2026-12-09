@@ -1,7 +1,7 @@
 import { defineStore } from "pinia";
 import { ref, computed } from "vue";
 import { apiFetch } from "../utils/apiFetch";
-import { withEncryptedPassword } from "../utils/crypto";
+import { encryptPayload, withEncryptedPassword } from "../utils/crypto";
 export const useCashAdvanceStore = defineStore("cashAdvance", () => {
   const items = ref([]);
   const isLoading = ref(false);
@@ -47,6 +47,7 @@ export const useCashAdvanceStore = defineStore("cashAdvance", () => {
     const isApprovedOrBeyond = [
       "approved",
       "disbursed",
+      "disputed",
       "signed",
       "unliquidated",
       "under-review",
@@ -274,6 +275,119 @@ export const useCashAdvanceStore = defineStore("cashAdvance", () => {
     }
   }
 
+  async function disputeError(response, fallback) {
+    const data = await response.json().catch(() => ({}));
+    return new Error(
+      data.errors?.proof?.[0] ||
+        data.errors?.password?.[0] ||
+        data.errors?.outcome?.[0] ||
+        data.errors?.official_pdf_proof_id?.[0] ||
+        data.errors?.difference_amount?.[0] ||
+        data.errors?.reason_category?.[0] ||
+        data.errors?.actual_amount_received?.[0] ||
+        data.message ||
+        fallback,
+    );
+  }
+
+  async function openCashAdvanceDispute(
+    id,
+    { file, reasonCategory, actualAmountReceived = null, reason = "" },
+  ) {
+    try {
+      const formData = new FormData();
+      formData.append("proof", file);
+      formData.append("reason_category", reasonCategory);
+      if (
+        reasonCategory === "wrong_amount" &&
+        actualAmountReceived !== null &&
+        actualAmountReceived !== undefined &&
+        String(actualAmountReceived).trim() !== ""
+      ) {
+        formData.append("actual_amount_received", String(actualAmountReceived));
+      }
+      if (reason && String(reason).trim() !== "") {
+        formData.append("reason", String(reason).trim());
+      }
+      const response = await apiFetch(`/api/serms/cash-advances/${id}/payout/dispute`, {
+        method: "POST",
+        body: formData,
+      });
+      if (!response.ok) {
+        throw await disputeError(response, "Failed to submit cash advance dispute");
+      }
+      const payload = await response.json();
+      return payload?.data ?? payload;
+    } catch (err) {
+      console.error("Failed to open cash advance dispute", err);
+      throw err;
+    }
+  }
+
+  async function fetchCashAdvanceDisputeDetails(disputeId) {
+    const response = await apiFetch(`/api/serms/cash-advances/disputes/${disputeId}`);
+    if (!response.ok) {
+      throw await disputeError(response, "Failed to load dispute details");
+    }
+    const payload = await response.json();
+    return payload?.data ?? payload;
+  }
+
+  async function requestCashAdvanceOfficialDisputePdf(disputeId, note = "") {
+    const response = await apiFetch(`/api/serms/cash-advances/disputes/${disputeId}/request-official-pdf`, {
+      method: "POST",
+      body: JSON.stringify(note ? { note } : {}),
+    });
+    if (!response.ok) {
+      throw await disputeError(response, "Failed to request official PDF");
+    }
+    const payload = await response.json();
+    return payload?.data ?? payload;
+  }
+
+  async function uploadCashAdvanceOfficialDisputePdf(disputeId, file) {
+    const formData = new FormData();
+    formData.append("proof", file);
+    const response = await apiFetch(`/api/serms/cash-advances/disputes/${disputeId}/official-statement`, {
+      method: "POST",
+      body: formData,
+    });
+    if (!response.ok) {
+      throw await disputeError(response, "Failed to upload official statement PDF");
+    }
+    const payload = await response.json();
+    return payload?.data ?? payload;
+  }
+
+  async function resolveCashAdvanceDispute(
+    disputeId,
+    { outcome, resolution_notes, difference_amount = null, file = null, password },
+  ) {
+    const encrypted = await encryptPayload(password);
+    const formData = new FormData();
+    formData.append("outcome", outcome);
+    formData.append("resolution_notes", resolution_notes);
+    if (difference_amount !== null && difference_amount !== undefined && difference_amount !== "") {
+      formData.append("difference_amount", String(difference_amount));
+    }
+    if (file) {
+      formData.append("proof", file);
+    }
+    formData.append("encryptedKey", encrypted.encryptedKey);
+    formData.append("iv", encrypted.iv);
+    formData.append("ciphertext", encrypted.ciphertext);
+
+    const response = await apiFetch(`/api/serms/cash-advances/disputes/${disputeId}/resolve`, {
+      method: "POST",
+      body: formData,
+    });
+    if (!response.ok) {
+      throw await disputeError(response, "Failed to resolve cash advance dispute");
+    }
+    const payload = await response.json();
+    return payload?.data ?? payload;
+  }
+
   async function disburseRequest(id, payload, password) {
     // Support both legacy { channel, reference } and GrantPayoutModal payloads:
     // - disburseRequest(id, { channel, reference }, password)
@@ -471,6 +585,11 @@ export const useCashAdvanceStore = defineStore("cashAdvance", () => {
     approveRequest,
     rejectRequest,
     uploadPreGrantProof,
+    openCashAdvanceDispute,
+    fetchCashAdvanceDisputeDetails,
+    requestCashAdvanceOfficialDisputePdf,
+    uploadCashAdvanceOfficialDisputePdf,
+    resolveCashAdvanceDispute,
     disburseRequest,
     revertRequest,
     acknowledgeRequest,
