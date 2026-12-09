@@ -13,6 +13,9 @@ use Illuminate\Database\Eloquent\Model;
 class PenaltyPayment extends Model
 {
     public const METHOD_REIMBURSEMENT_DEDUCTION = 'reimbursement_deduction';
+    public const METHOD_MAYA = 'maya';
+    public const METHOD_GCASH = 'gcash';
+    public const METHOD_BANK_TRANSFER = 'bank_transfer';
 
     protected $table = 'penalty_payments';
 
@@ -20,8 +23,11 @@ class PenaltyPayment extends Model
         'cash_advance_id',
         'user_id',
         'reimbursement_id',
+        'penalty_settlement_id',
         'amount',
         'payment_method',
+        'reference_number',
+        'payment_date',
         'recorded_by',
         'notes',
     ];
@@ -30,8 +36,10 @@ class PenaltyPayment extends Model
         'cash_advance_id' => 'integer',
         'user_id' => 'integer',
         'reimbursement_id' => 'integer',
+        'penalty_settlement_id' => 'integer',
         'recorded_by' => 'integer',
         'amount' => 'decimal:2',
+        'payment_date' => 'date',
     ];
 
     /**
@@ -66,5 +74,10 @@ class PenaltyPayment extends Model
     public function recorder()
     {
         return $this->belongsTo(User::class, 'recorded_by');
+    }
+
+    public function settlement()
+    {
+        return $this->belongsTo(PenaltySettlement::class, 'penalty_settlement_id');
     }
 }

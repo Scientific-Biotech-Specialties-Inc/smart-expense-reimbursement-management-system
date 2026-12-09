@@ -26,7 +26,7 @@ class CashAdvanceService
 {
     public function createAdvance(User $user, array $data, array $files = [])
     {
-        app(PenaltyStrikeService::class)->assertUserNotPenalized((int) $user->id);
+        app(PenaltyStrikeService::class)->assertUserCanRequestCashAdvance((int) $user->id);
 
         return DB::transaction(function () use ($user, $data, $files) {
             $payoutSnapshot = PayoutPreferenceResolver::resolve($user, $data);

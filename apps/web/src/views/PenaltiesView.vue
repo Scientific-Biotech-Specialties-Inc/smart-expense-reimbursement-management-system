@@ -1,8 +1,10 @@
 <script setup>
-import { computed, onMounted } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { usePenaltyStore } from "@/stores/penalty";
 import PenaltyStatusBanner from "@/components/penalties/PenaltyStatusBanner.vue";
+import PenaltySettlementModal from "@/components/penalties/PenaltySettlementModal.vue";
+import BaseKpiGrid from "@/components/base/BaseKpiGrid.vue";
 import BaseButton from "@/components/base/BaseButton.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
 import SkeletonLoader from "@/components/base/SkeletonLoader.vue";
@@ -12,10 +14,13 @@ import {
   formatSourceModule,
   formatTriggerType,
 } from "@/utils/penaltyFormatters";
-import { ArrowRight, CheckCircle2 } from "lucide-vue-next";
+import { ArrowRight, CheckCircle2, CreditCard, RotateCcw } from "lucide-vue-next";
 
 const router = useRouter();
 const penaltyStore = usePenaltyStore();
+
+const settlingItem = ref(null);
+const settlementModalOpen = ref(false);
 
 onMounted(() => {
   penaltyStore.fetchMyPenalties().catch(() => {});
@@ -34,6 +39,12 @@ const monetaryAccruedTotal = computed(
 const monetaryPaidTotal = computed(
   () => penaltyStore.overdueMonetaryPenalties?.paid_total ?? 0,
 );
+const overdueRequests = computed(
+  () => penaltyStore.overdueMonetaryPenalties?.overdue_requests ?? [],
+);
+const overdueRequestsCount = computed(
+  () => penaltyStore.overdueMonetaryPenalties?.overdue_requests_count ?? overdueRequests.value.length,
+);
 const monetaryRecords = computed(
   () => penaltyStore.overdueMonetaryPenalties?.records ?? [],
 );
@@ -41,9 +52,54 @@ const monetaryPayments = computed(
   () => penaltyStore.overdueMonetaryPenalties?.payments ?? [],
 );
 
+const summaryKpis = computed(() => [
+  {
+    label: "Total Overdue Amount",
+    value: formatPhpAmount(monetaryAccruedTotal.value),
+    sub: "Accrued PHP 50.00/day charges",
+  },
+  {
+    label: "Paid Amount",
+    value: formatPhpAmount(monetaryPaidTotal.value),
+    sub: "Verified & offset settlements",
+  },
+  {
+    label: "Total Overdue Request",
+    value: overdueRequestsCount.value,
+    sub: "Cash advances with overdue charges",
+  },
+  {
+    label: "Total Unsettled Amount",
+    value: formatPhpAmount(monetaryTotal.value),
+    sub: monetaryTotal.value > 0 ? "Cash Advance hold active" : "Balance cleared",
+  },
+]);
+
 function goToRecord(path) {
   if (!path) return;
   router.push(path);
+}
+
+async function openSettleModal(item) {
+  settlingItem.value = item;
+  if (!penaltyStore.paymentChannels?.length) {
+    await penaltyStore.fetchPaymentChannels().catch(() => {});
+  }
+  settlementModalOpen.value = true;
+}
+
+function closeSettleModal() {
+  settlementModalOpen.value = false;
+  settlingItem.value = null;
+}
+
+function formatPaymentMethod(payment) {
+  if (payment.payment_method === "reimbursement_deduction") return "Reimbursement Offset";
+  if (payment.payment_provider) return payment.payment_provider;
+  if (payment.payment_method === "maya") return "Maya";
+  if (payment.payment_method === "gcash") return "GCash";
+  if (payment.payment_method === "bank_transfer") return "Bank Transfer";
+  return payment.payment_method || "Digital Payment";
 }
 </script>
 
@@ -60,7 +116,7 @@ function goToRecord(path) {
             <StatusBadge :status="standing" tier="medium" />
           </div>
           <p class="mt-1 text-sm text-slate-500 max-w-[65ch]">
-            Unsigned payouts older than 3 days issue an active strike. Sign each overdue payout to clear its strike automatically.
+            Penalties (Active Strikes) apply to unsigned requests past 3 days. Overdue charges (PHP 50.00/day) apply to liquidations not settled on time.
           </p>
         </div>
 
@@ -84,8 +140,194 @@ function goToRecord(path) {
     </div>
 
     <template v-else>
-      <!-- Hold Banner when 1+ active strikes -->
+      <!-- Hold Banner when 1+ active strikes or unpaid monetary balance -->
       <PenaltyStatusBanner />
+
+      <!-- 4-Metric Overdue Liquidation Summary Card -->
+      <BaseKpiGrid
+        data-testid="overdue-summary-kpis"
+        :kpis="summaryKpis"
+        grid-classes="grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
+        :is-loading="false"
+      />
+
+      <!-- Overdue Liquidation Charges (Settleable Requests + Daily Breakdown) -->
+      <section class="card p-6" aria-labelledby="monetary-penalties-heading">
+        <div class="flex flex-col gap-2 border-b border-slate-200 pb-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 id="monetary-penalties-heading" class="text-lg font-bold text-slate-800">
+              Overdue Liquidation Charges
+            </h2>
+            <p class="text-xs text-slate-500">
+              Settle overdue cash advance penalty balances via Maya, GCash, or Bank Transfer (BDO / BPI).
+            </p>
+          </div>
+          <div class="text-right">
+            <span class="block text-xs font-medium text-slate-500">Unpaid Monetary Balance</span>
+            <span
+              data-testid="monetary-total"
+              class="text-lg font-bold text-slate-800 tabular-nums"
+            >
+              {{ formatPhpAmount(monetaryTotal) }}
+            </span>
+            <span
+              v-if="monetaryPaidTotal > 0"
+              data-testid="monetary-paid-breakdown"
+              class="block text-xs text-emerald-700 tabular-nums mt-0.5"
+            >
+              {{ formatPhpAmount(monetaryPaidTotal) }} settled (of {{ formatPhpAmount(monetaryAccruedTotal) }} accrued)
+            </span>
+          </div>
+        </div>
+
+        <!-- Per-Cash-Advance Overdue Requests Table -->
+        <div v-if="overdueRequests.length > 0" class="mt-4 overflow-x-auto">
+          <table data-testid="overdue-requests-table" class="table-base">
+            <thead>
+              <tr>
+                <th>Cash Advance Ref</th>
+                <th class="text-right">Days Overdue</th>
+                <th class="text-right">Accrued</th>
+                <th class="text-right">Paid</th>
+                <th class="text-right">Unsettled</th>
+                <th class="text-center">Status</th>
+                <th class="text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in overdueRequests" :key="`ca-req-${item.cash_advance_id}`">
+                <td>
+                  <button
+                    type="button"
+                    class="font-semibold text-slate-800 hover:text-primary hover:underline tabular-nums"
+                    @click="goToRecord(item.redirect_path)"
+                  >
+                    {{ item.reference_no }}
+                  </button>
+                  <p v-if="item.purpose" class="text-xs text-slate-500 truncate max-w-[220px]">
+                    {{ item.purpose }}
+                  </p>
+                </td>
+                <td class="text-right tabular-nums">{{ item.days_overdue }}</td>
+                <td class="text-right tabular-nums">{{ formatPhpAmount(item.accrued_penalty) }}</td>
+                <td class="text-right tabular-nums text-emerald-700">{{ formatPhpAmount(item.paid_penalty) }}</td>
+                <td class="text-right font-bold tabular-nums text-slate-900">
+                  {{ formatPhpAmount(item.unpaid_penalty) }}
+                </td>
+                <td class="text-center">
+                  <StatusBadge :status="item.settlement_status || 'unsettled'" tier="medium" />
+                </td>
+                <td class="text-right">
+                  <BaseButton
+                    v-if="item.unpaid_penalty > 0 && item.settlement_status !== 'pending_verification'"
+                    :data-testid="`settle-btn-${item.cash_advance_id}`"
+                    variant="primary"
+                    size="sm"
+                    class="min-h-[40px]"
+                    @click="openSettleModal(item)"
+                  >
+                    <RotateCcw v-if="item.settlement_status === 'rejected'" class="h-3.5 w-3.5" aria-hidden="true" />
+                    <CreditCard v-else class="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{{ item.settlement_status === "rejected" ? "Re-upload Proof" : "Settle" }}</span>
+                  </BaseButton>
+                  <span
+                    v-else-if="item.settlement_status === 'pending_verification'"
+                    class="text-xs font-medium text-amber-700"
+                  >
+                    Awaiting Finance Review
+                  </span>
+                  <span v-else class="text-xs font-medium text-emerald-700">Cleared</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Fallback/Daily Ledger Records when present -->
+        <p v-else-if="monetaryRecords.length === 0" class="py-5 text-sm text-slate-600">
+          No overdue monetary penalty charges recorded.
+        </p>
+
+        <div v-else class="mt-4 overflow-x-auto">
+          <table class="table-base">
+            <thead>
+              <tr>
+                <th>Cash Advance Ref</th>
+                <th class="text-right">Days Overdue</th>
+                <th class="text-right">Penalty Amount</th>
+                <th>Recorded Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="record in monetaryRecords" :key="record.id">
+                <td class="font-semibold text-slate-800 tabular-nums">
+                  {{ record.reference_no || `CA-${record.cash_advance_id}` }}
+                </td>
+                <td class="text-right tabular-nums">{{ record.days_overdue }}</td>
+                <td class="text-right font-semibold text-slate-800 tabular-nums">
+                  {{ formatPhpAmount(record.penalty_amount) }}
+                </td>
+                <td>{{ formatMediumDate(record.created_at) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Append-only Penalty Settlements History -->
+        <div
+          v-if="monetaryPayments.length > 0"
+          data-testid="penalty-payments-section"
+          class="mt-6 pt-5 border-t border-slate-200"
+        >
+          <h3 class="text-sm font-bold text-slate-800">
+            Verified Overdue Settlements
+          </h3>
+          <p class="text-xs text-slate-500 mt-0.5">
+            Append-only ledger of verified overdue payments and automatic reimbursement offsets.
+          </p>
+          <div class="mt-3 overflow-x-auto">
+            <table class="table-base">
+              <thead>
+                <tr>
+                  <th>Cash Advance Ref</th>
+                  <th>Channel / Source</th>
+                  <th>Reference</th>
+                  <th class="text-right">Amount Settled</th>
+                  <th>Settled Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="payment in monetaryPayments" :key="`pay-${payment.id}`">
+                  <td class="font-semibold text-slate-800 tabular-nums">
+                    {{ payment.cash_advance_reference_no || `CA-${payment.cash_advance_id}` }}
+                  </td>
+                  <td class="text-xs font-medium text-slate-700">
+                    {{ formatPaymentMethod(payment) }}
+                  </td>
+                  <td>
+                    <button
+                      v-if="payment.reimbursement_redirect_path"
+                      type="button"
+                      class="font-semibold text-primary hover:underline tabular-nums"
+                      @click="goToRecord(payment.reimbursement_redirect_path)"
+                    >
+                      {{ payment.reimbursement_reference_no || `RMB-${payment.reimbursement_id}` }}
+                    </button>
+                    <span v-else-if="payment.reference_number" class="font-medium text-slate-700 tabular-nums">
+                      {{ payment.reference_number }}
+                    </span>
+                    <span v-else class="text-slate-500">—</span>
+                  </td>
+                  <td class="text-right font-semibold text-emerald-700 tabular-nums">
+                    {{ formatPhpAmount(payment.amount) }}
+                  </td>
+                  <td>{{ formatMediumDate(payment.payment_date || payment.created_at) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
 
       <!-- Active Strikes Section -->
       <section class="card p-6" aria-labelledby="active-strikes-heading">
@@ -147,111 +389,6 @@ function goToRecord(path) {
         </ul>
       </section>
 
-      <!-- Overdue Monetary Penalties (Read-Only) -->
-      <section class="card p-6" aria-labelledby="monetary-penalties-heading">
-        <div class="flex flex-col gap-2 border-b border-slate-200 pb-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 id="monetary-penalties-heading" class="text-lg font-bold text-slate-800">
-              Overdue Monetary Charges
-            </h2>
-            <p class="text-xs text-slate-500">
-              Read-only daily penalty ledger computed from overdue liquidations.
-            </p>
-          </div>
-          <div class="text-right">
-            <span class="block text-xs font-medium text-slate-500">Unpaid Monetary Balance</span>
-            <span
-              data-testid="monetary-total"
-              class="text-lg font-bold text-slate-800 tabular-nums"
-            >
-              {{ formatPhpAmount(monetaryTotal) }}
-            </span>
-            <span
-              v-if="monetaryPaidTotal > 0"
-              data-testid="monetary-paid-breakdown"
-              class="block text-xs text-emerald-700 tabular-nums mt-0.5"
-            >
-              {{ formatPhpAmount(monetaryPaidTotal) }} settled via reimbursement (of {{ formatPhpAmount(monetaryAccruedTotal) }} accrued)
-            </span>
-          </div>
-        </div>
-
-        <p v-if="monetaryRecords.length === 0" class="py-5 text-sm text-slate-600">
-          No overdue monetary penalty charges recorded.
-        </p>
-
-        <div v-else class="mt-4 overflow-x-auto">
-          <table class="table-base">
-            <thead>
-              <tr>
-                <th>Cash Advance Ref</th>
-                <th class="text-right">Days Overdue</th>
-                <th class="text-right">Penalty Amount</th>
-                <th>Recorded Date</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="record in monetaryRecords" :key="record.id">
-                <td class="font-semibold text-slate-800 tabular-nums">
-                  {{ record.reference_no || `CA-${record.cash_advance_id}` }}
-                </td>
-                <td class="text-right tabular-nums">{{ record.days_overdue }}</td>
-                <td class="text-right font-semibold text-slate-800 tabular-nums">
-                  {{ formatPhpAmount(record.penalty_amount) }}
-                </td>
-                <td>{{ formatMediumDate(record.created_at) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div
-          v-if="monetaryPayments.length > 0"
-          data-testid="penalty-payments-section"
-          class="mt-6 pt-5 border-t border-slate-200"
-        >
-          <h3 class="text-sm font-bold text-slate-800">
-            Penalty Settlements via Reimbursement
-          </h3>
-          <p class="text-xs text-slate-500 mt-0.5">
-            Append-only log of overdue liquidation penalties automatically deducted from granted reimbursements.
-          </p>
-          <div class="mt-3 overflow-x-auto">
-            <table class="table-base">
-              <thead>
-                <tr>
-                  <th>Cash Advance Ref</th>
-                  <th>Reimbursement Ref</th>
-                  <th class="text-right">Amount Deducted</th>
-                  <th>Settled Date</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="payment in monetaryPayments" :key="`pay-${payment.id}`">
-                  <td class="font-semibold text-slate-800 tabular-nums">
-                    {{ payment.cash_advance_reference_no || `CA-${payment.cash_advance_id}` }}
-                  </td>
-                  <td>
-                    <button
-                      v-if="payment.reimbursement_redirect_path"
-                      type="button"
-                      class="font-semibold text-primary hover:underline tabular-nums"
-                      @click="goToRecord(payment.reimbursement_redirect_path)"
-                    >
-                      {{ payment.reimbursement_reference_no || `RMB-${payment.reimbursement_id}` }}
-                    </button>
-                    <span v-else class="text-slate-500">—</span>
-                  </td>
-                  <td class="text-right font-semibold text-emerald-700 tabular-nums">
-                    {{ formatPhpAmount(payment.amount) }}
-                  </td>
-                  <td>{{ formatMediumDate(payment.created_at) }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
       <!-- Cleared & Historical Strikes -->
       <section class="card p-6" aria-labelledby="resolved-history-heading">
         <div class="border-b border-slate-200 pb-3">
@@ -295,5 +432,13 @@ function goToRecord(path) {
         </div>
       </section>
     </template>
+
+    <!-- Penalty Settlement Modal (Reusing BasePaymentProofWizardModal) -->
+    <PenaltySettlementModal
+      :is-open="settlementModalOpen"
+      :overdue-item="settlingItem"
+      :channels="penaltyStore.paymentChannels"
+      @close="closeSettleModal"
+    />
   </div>
 </template>

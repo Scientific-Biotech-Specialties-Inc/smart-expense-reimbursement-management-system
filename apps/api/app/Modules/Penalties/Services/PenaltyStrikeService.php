@@ -5,7 +5,9 @@ namespace App\Modules\Penalties\Services;
 use App\Modules\AuditLogs\Services\AuditLogService;
 use App\Modules\CashAdvances\Models\CashAdvance;
 use App\Modules\Liquidations\Models\PenaltyRecord;
+use App\Modules\Penalties\Models\CompanyPaymentAccount;
 use App\Modules\Penalties\Models\PenaltyPayment;
+use App\Modules\Penalties\Models\PenaltySettlement;
 use App\Modules\Shared\Services\PenaltyPaymentService;
 use App\Modules\Notifications\Services\NotificationService;
 use App\Modules\Penalties\Exceptions\PenaltyHoldException;
@@ -457,6 +459,44 @@ class PenaltyStrikeService
     }
 
     /**
+     * Assert that a user may submit a new Cash Advance (blocks on active strikes OR unpaid monetary penalties).
+     */
+    public function assertUserCanRequestCashAdvance(int $userId): void
+    {
+        $this->assertUserNotPenalized($userId);
+
+        $unpaidSummary = app(PenaltyPaymentService::class)->getUnpaidPenaltiesForUser($userId, false);
+        $unpaidTotal = round((float) ($unpaidSummary['total_unpaid'] ?? 0.0), 2);
+
+        if ($unpaidTotal > 0.0) {
+            throw new PenaltyHoldException(
+                message: 'Your account has an unsettled overdue liquidation balance of PHP '
+                    . number_format($unpaidTotal, 2)
+                    . '. Settle your overdue charges in Compliance & Overdue Charges to lift this Cash Advance hold.',
+                activeStrikesCount: 0,
+                errorCode: 'MONETARY_PENALTY_HOLD_ACTIVE',
+                unpaidPenaltyTotal: $unpaidTotal,
+            );
+        }
+    }
+
+    /**
+     * Assert that an employee identified by email may submit a new Cash Advance.
+     */
+    public function assertEmailCanRequestCashAdvance(?string $email): void
+    {
+        $normalized = strtolower(trim((string) $email));
+        if ($normalized === '') {
+            return;
+        }
+
+        $userId = User::whereRaw('LOWER(email) = ?', [$normalized])->value('id');
+        if ($userId !== null) {
+            $this->assertUserCanRequestCashAdvance((int) $userId);
+        }
+    }
+
+    /**
      * Build the authenticated user's full penalty & strike summary.
      */
     public function getEmployeeSummary(User $user): array
@@ -476,22 +516,27 @@ class PenaltyStrikeService
             ->orderByDesc('id')
             ->get();
 
-        $monetaryRecords = PenaltyRecord::with('cashAdvance:id,user_id,created_at')
+        $monetaryRecords = PenaltyRecord::with('cashAdvance:id,user_id,purpose,expected_liquidation_date,status,created_at')
             ->whereHas('cashAdvance', fn ($q) => $q->where('user_id', $user->id))
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get();
 
         $activeCount = $activeStrikes->count();
+        $formattedMonetary = $this->formatMonetaryRecords($monetaryRecords, (int) $user->id);
+        $hasMonetaryHold = round((float) ($formattedMonetary['unpaid_total'] ?? 0), 2) > 0.0;
 
         return [
             'active_strikes_count' => $activeCount,
             'standing' => self::resolveStanding($activeCount),
             'is_penalized' => $activeCount >= self::HOLD_THRESHOLD,
+            'has_monetary_hold' => $hasMonetaryHold,
+            'is_cash_advance_blocked' => $activeCount >= self::HOLD_THRESHOLD || $hasMonetaryHold,
             'current_cycle' => $this->getCurrentCycle((int) $user->id),
             'active_strikes' => $activeStrikes->values(),
             'history_strikes' => $historyStrikes->values(),
-            'overdue_monetary_penalties' => $this->formatMonetaryRecords($monetaryRecords, (int) $user->id),
+            'overdue_monetary_penalties' => $formattedMonetary,
+            'payment_channels' => CompanyPaymentAccount::active()->get()->values(),
         ];
     }
 
@@ -513,8 +558,15 @@ class PenaltyStrikeService
     private function formatMonetaryRecords(Collection $monetaryRecords, int $userId): array
     {
         $accruedTotal = round((float) $monetaryRecords->sum('penalty_amount'), 2);
-        $paymentRows = PenaltyPayment::with(['cashAdvance:id,purpose,created_at', 'reimbursement:id,created_at'])
+        $paymentRows = PenaltyPayment::with(['cashAdvance:id,purpose,created_at', 'reimbursement:id,created_at', 'settlement:id,settlement_reference,payment_provider'])
             ->where('user_id', $userId)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $settlementRows = PenaltySettlement::with(['cashAdvance:id,purpose,created_at', 'reviewer:id,name'])
+            ->where('user_id', $userId)
+            ->where('status', '!=', PenaltySettlement::STATUS_DRAFT)
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get();
@@ -523,12 +575,79 @@ class PenaltyStrikeService
         $unpaidSummary = app(PenaltyPaymentService::class)->getUnpaidPenaltiesForUser($userId, false);
         $unpaidTotal = $unpaidSummary['total_unpaid'];
 
+        $paidByCa = $paymentRows
+            ->groupBy('cash_advance_id')
+            ->map(fn (Collection $rows) => round((float) $rows->sum('amount'), 2));
+
+        $latestSettlementByCa = $settlementRows->groupBy('cash_advance_id')->map(fn (Collection $rows) => $rows->first());
+
+        $overdueRequests = $monetaryRecords
+            ->groupBy('cash_advance_id')
+            ->map(function (Collection $records, $cashAdvanceId) use ($paidByCa, $latestSettlementByCa) {
+                $first = $records->first();
+                $advance = $first?->cashAdvance;
+                $caId = (int) $cashAdvanceId;
+                $accrued = round((float) $records->sum('penalty_amount'), 2);
+                $paid = round((float) ($paidByCa->get($caId) ?? 0.0), 2);
+                $unpaid = round(max(0.0, $accrued - $paid), 2);
+                $maxDays = (int) ($records->max('days_overdue') ?? $records->count());
+                /** @var PenaltySettlement|null $latestSettlement */
+                $latestSettlement = $latestSettlementByCa->get($caId);
+
+                if ($unpaid <= 0.0) {
+                    $settlementStatus = 'settled';
+                } elseif ($latestSettlement && $latestSettlement->status === PenaltySettlement::STATUS_PENDING_VERIFICATION) {
+                    $settlementStatus = PenaltySettlement::STATUS_PENDING_VERIFICATION;
+                } elseif ($latestSettlement && $latestSettlement->status === PenaltySettlement::STATUS_REJECTED) {
+                    $settlementStatus = PenaltySettlement::STATUS_REJECTED;
+                } else {
+                    $settlementStatus = 'unsettled';
+                }
+
+                return [
+                    'cash_advance_id' => $caId,
+                    'reference_no' => $advance?->reference_no ?? ('CA-' . $caId),
+                    'transfer_note_code' => $advance ? PenaltySettlement::deriveTransferNote($advance) : ('PEN-' . date('Y') . '-' . str_pad((string) $caId, 5, '0', STR_PAD_LEFT)),
+                    'purpose' => (string) ($advance?->purpose ?? ''),
+                    'expected_liquidation_date' => $advance?->expected_liquidation_date?->toDateString(),
+                    'cash_advance_status' => (string) ($advance?->status ?? ''),
+                    'redirect_path' => "/cash-advances?view={$caId}",
+                    'days_overdue' => $maxDays,
+                    'accrued_penalty' => $accrued,
+                    'paid_penalty' => $paid,
+                    'unpaid_penalty' => $unpaid,
+                    'settlement_status' => $settlementStatus,
+                    'latest_settlement' => $latestSettlement ? [
+                        'id' => (int) $latestSettlement->id,
+                        'settlement_reference' => $latestSettlement->settlement_reference,
+                        'status' => $latestSettlement->status,
+                        'payment_method' => $latestSettlement->payment_method,
+                        'payment_provider' => $latestSettlement->payment_provider,
+                        'amount_paid' => round((float) $latestSettlement->amount_paid, 2),
+                        'payment_date' => $latestSettlement->payment_date?->toDateString(),
+                        'reference_number' => $latestSettlement->reference_number,
+                        'content_match_status' => $latestSettlement->content_match_status,
+                        'rejection_reason' => $latestSettlement->rejection_reason,
+                        'created_at' => $latestSettlement->created_at?->toIso8601String(),
+                    ] : null,
+                ];
+            })
+            ->sortByDesc('unpaid_penalty')
+            ->values()
+            ->all();
+
+        $overdueRequestsCount = count($overdueRequests);
+        $unsettledRequestsCount = count(array_filter($overdueRequests, fn (array $r) => $r['unpaid_penalty'] > 0.0));
+
         return [
             'total_amount' => $unpaidTotal,
             'accrued_total' => $accruedTotal,
             'paid_total' => $paidTotal,
             'unpaid_total' => $unpaidTotal,
+            'overdue_requests_count' => $overdueRequestsCount,
+            'unsettled_requests_count' => $unsettledRequestsCount,
             'count' => $monetaryRecords->count(),
+            'overdue_requests' => $overdueRequests,
             'records' => $monetaryRecords->map(fn (PenaltyRecord $rec) => [
                 'id' => (int) $rec->id,
                 'cash_advance_id' => (int) $rec->cash_advance_id,
@@ -546,10 +665,34 @@ class PenaltyStrikeService
                 'reimbursement_id' => $payment->reimbursement_id ? (int) $payment->reimbursement_id : null,
                 'reimbursement_reference_no' => $payment->reimbursement?->reference_no,
                 'reimbursement_redirect_path' => $payment->reimbursement_id ? "/reimbursements?view={$payment->reimbursement_id}" : null,
+                'penalty_settlement_id' => $payment->penalty_settlement_id ? (int) $payment->penalty_settlement_id : null,
+                'settlement_reference' => $payment->settlement?->settlement_reference,
+                'payment_provider' => $payment->settlement?->payment_provider,
+                'reference_number' => $payment->reference_number,
+                'payment_date' => $payment->payment_date?->toDateString(),
                 'amount' => round((float) $payment->amount, 2),
                 'payment_method' => (string) $payment->payment_method,
                 'notes' => $payment->notes,
                 'created_at' => $payment->created_at?->toIso8601String(),
+            ])->values()->all(),
+            'settlements' => $settlementRows->map(fn (PenaltySettlement $s) => [
+                'id' => (int) $s->id,
+                'settlement_reference' => $s->settlement_reference,
+                'transfer_note_code' => $s->transfer_note_code,
+                'cash_advance_id' => (int) $s->cash_advance_id,
+                'cash_advance_reference_no' => $s->cashAdvance?->reference_no ?? ('CA-' . $s->cash_advance_id),
+                'payment_method' => $s->payment_method,
+                'payment_provider' => $s->payment_provider,
+                'amount_paid' => round((float) $s->amount_paid, 2),
+                'payment_date' => $s->payment_date?->toDateString(),
+                'reference_number' => $s->reference_number,
+                'metadata_status' => $s->metadata_status,
+                'content_match_status' => $s->content_match_status,
+                'status' => $s->status,
+                'rejection_reason' => $s->rejection_reason,
+                'reviewed_by_name' => $s->reviewer?->name,
+                'reviewed_at' => $s->reviewed_at?->toIso8601String(),
+                'created_at' => $s->created_at?->toIso8601String(),
             ])->values()->all(),
             'unpaid_advances' => array_map(fn (array $row) => [
                 'cash_advance_id' => $row['cash_advance_id'],
@@ -685,6 +828,7 @@ class PenaltyStrikeService
                 'active_strikes_total' => $activeStrikesTotal,
                 'auto_cleared_count' => $autoClearedCount,
                 'overdue_monetary_total' => $overdueMonetaryTotalAll,
+                'pending_settlements_count' => PenaltySettlement::where('status', PenaltySettlement::STATUS_PENDING_VERIFICATION)->count(),
             ],
             'standings' => $standings,
         ];
