@@ -20,7 +20,7 @@ export function resolvePayoutMethod(item) {
     item?.payout_method ||
     disbursement.payout_method ||
     disbursement.channel ||
-    "Cash";
+    null;
   const methodOther =
     payout.payout_method_other ||
     item?.payout_method_other ||

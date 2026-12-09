@@ -147,6 +147,7 @@ describe("ReimbursementDetailsModal — Unified Vertical Layout, Tabs & Summary"
           admin_notes: "Please attach itemized OR.",
           vendor_audit_required: true,
           unverified_vendors: ["Corner Store"],
+          secondary_audit_confirmed_at: "2026-11-14T10:00:00Z",
           receipts: [],
           audit_trail: [],
         },
@@ -162,7 +163,7 @@ describe("ReimbursementDetailsModal — Unified Vertical Layout, Tabs & Summary"
 
     const html = wrapper.html();
     const bannerIdx = html.indexOf("Needs Revision");
-    const auditBannerIdx = html.indexOf("[Unverified Vendor — Secondary Accounting Audit Required]");
+    const auditBannerIdx = html.indexOf("Secondary Accounting Audit Completed");
     const roadmapIdx = html.indexOf('aria-label="Reimbursement Timeline"');
     const tabsIdx = html.indexOf('data-testid="modal-tab-receipts"');
     const notesIdx = html.indexOf('data-testid="modal-notes-section"');
@@ -698,7 +699,7 @@ describe("ReimbursementDetailsModal — Edit & Resubmit button for revised reimb
       expect(wrapper.text()).toContain("Accredited Vendor");
     });
 
-    it("displays Secondary Accounting Audit Required warning before audit confirmation and Completed card after", () => {
+    it("displays Unverified Vendor chip before audit confirmation and Completed card after", () => {
       const pendingAudit = mount(ReimbursementDetailsModal, {
         props: {
           viewingRecord: {
@@ -719,8 +720,8 @@ describe("ReimbursementDetailsModal — Edit & Resubmit button for revised reimb
         },
       });
 
-      expect(pendingAudit.text()).toContain("[Unverified Vendor — Secondary Accounting Audit Required]");
-      expect(pendingAudit.text()).toContain("New Corner Hardware (TIN: 999-888-777-000)");
+      expect(pendingAudit.text()).toContain("Unverified Vendor");
+      expect(pendingAudit.text()).not.toContain("[Unverified Vendor — Secondary Accounting Audit Required]");
 
       const confirmedAudit = mount(ReimbursementDetailsModal, {
         props: {
@@ -743,6 +744,7 @@ describe("ReimbursementDetailsModal — Edit & Resubmit button for revised reimb
         },
       });
 
+      expect(confirmedAudit.text()).not.toContain("Unverified Vendor");
       expect(confirmedAudit.text()).toContain("Secondary Accounting Audit Completed");
       expect(confirmedAudit.text()).toContain("Maria Santos");
       expect(confirmedAudit.text()).toContain("Verified physical BIR receipt.");

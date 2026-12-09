@@ -6,6 +6,47 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
 
 ---
 
+## [Unreleased] - Dec 9, 2026
+
+### Added
+- **Overdue Liquidation Penalty Settlement Workflow (`docs/SERMS.md`, `apps/api`, `apps/web`):**
+  - Added `company_payment_accounts` (Admin-managed Maya, GCash, and Bank Transfer — BDO/BPI receiving accounts), `penalty_settlements` (tracking `pending_verification`, `verified`, `rejected` digital settlements and proof metadata/OCR match results), and settlement fields (`penalty_settlement_id`, `reference_number`, `payment_date`) on append-only `penalty_payments`.
+  - Promoted shared `ProofMetadataScanner` and `PdfTextExtractor` into `App\Modules\Shared\Services`, added `PenaltyProofContentMatcher`, `DispatchPenaltyProofToAiService`, `PenaltySettlementService`, `PenaltySettlementController`, `PenaltySettlementProofCallbackController`, and `CompanyPaymentAccountController`, and enforced immediate Cash Advance monetary penalty hold (`MONETARY_PENALTY_HOLD_ACTIVE`, keeping Reimbursements open for auto-offset) in `PenaltyStrikeService` / `CashAdvanceService` / `PrsCashAdvanceService`.
+  - Extracted reusable `BasePaymentProofWizardModal.vue` from `GrantPayoutModal.vue`, added employee `PenaltySettlementModal.vue`, 4-metric KPI summary & overdue settlement table in `PenaltiesView.vue`, and Finance verification queue (`PenaltySettlementReviewModal.vue`) + SBSI channel settings (`CompanyPaymentChannelsPanel.vue`) in `AdminPenaltiesView.vue`.
+- **Admin "Revert to Disbursed" Fallback on Dispute-Closed Payouts (`docs/SERMS.md`, `apps/api`, `apps/web`):**
+  - Added `POST /api/reimbursements/{id}/payout/revert-to-disbursed` (`throttle:serms-password`, `RevertPayoutToDisbursedRequest` reusing `ValidatesRevertRequest`), `Payout::latestResolvedDispute()`, `PayoutDisputeService::revertToDisbursed()`, `NotificationService::notifyPayoutRevertedToDisbursed()`, and `AuditLogService` `PAYOUT_REVERTED_TO_DISBURSED` so non-owner Finance/Admin can reopen dispute-closed `confirmed` payouts (`resolved_confirmed`, `resolved_fee_only`, `resolved_tampered`) back to `disbursed` with a `10–255` char reason, password re-verification, and a fresh 3-business-day confirmation clock (unlocking a new **Funds Not Received** dispute if needed).
+  - Wired **Revert to Disbursed** in `PayoutDetailsModal.vue`, `stores/reimbursement.js` (`revertPayoutToDisbursed`), `PayoutView.vue`, and `ReimbursementsView.vue` reusing `DecisionConfirmationModal.vue` (`mode="revert"`, `z-[60]`).
+- **Structured "Funds Not Received" Dispute Modal, Shortfall Tracking & Trigger Fix (`docs/SERMS.md`, `apps/api`, `apps/web`):**
+  - Added migration `2026_12_09_000006_add_reason_category_and_actual_amount_to_payout_disputes_table.php` (`reason_category` enum `not_credited`/`wrong_account`/`wrong_amount`, `actual_amount_received` nullable `decimal(12,2)`), updated `PayoutDispute`, `OpenPayoutDisputeRequest`, `PayoutDisputeService`, `NotificationService::notifyPayoutDisputed()`, and `ReimbursementService` eager loading (`payout.activeDispute`, `payout.latestDisbursementProof`).
+  - Updated `DisputePayoutModal.vue` with required Reason dropdown (`Not Credited`, `Wrong Account`, `Wrong Amount`), conditional `Actual Amount Received (PHP)` + shortfall calculation (`wrong_amount`) and disbursed destination summary (`wrong_account`), required JPEG/PNG/PDF proof upload with local preview, optional Details textarea, and `z-[60]` stacking.
+  - Wired `@confirm-receipt`, `@open-dispute`, `@review-dispute`, `@official-pdf-uploaded`, `DisputePayoutModal`, and `PayoutDisputeReviewModal` into `ReimbursementsView.vue`, hid **Funds Not Received** on `PHP 0.00` Penalty Offset payouts in `PayoutDetailsModal.vue`, and surfaced the reason category badge + shortfall breakdown (pre-filling `difference_amount`) in `PayoutDisputeReviewModal.vue`.
+- **3-Step Pre-Grant Proof Verification Gate (`docs/SERMS.md`, `apps/api`, `apps/web`):**
+  - Added migration `2026_12_09_000005_add_reimbursement_id_to_payout_proofs_table.php` (making `payout_proofs.payout_id` write-once nullable and adding `reimbursement_id`), `POST /api/reimbursements/{id}/payout/pre-grant-proof`, `PayoutProofService::submitPreGrantProof()` (strict auto-verify: blocks soft flags / `needs_override` before grant), and `payout_proof_id` atomic linking + net-amount re-check in `ReimbursementService::grantReimbursement()`.
+  - Updated `ProofContentMatcher::checkRecipientName()` to fall back to `submitted_by_name` / `user->name` on manual bank/e-wallet submissions that carry `payout_account_last4` without `payout_account_name`.
+  - Updated `GrantPayoutModal.vue` and `stores/reimbursement.js` (`uploadPreGrantProof`) to a 3-step wizard: Step 1 Summary + `Granted by`, Step 2 Proof Upload & Verification (or `Reference Number` for `Card`/`Visa`/`Other`/Cash Advance; skipped for `PHP 0.00 Penalty Offset`), and Step 3 `Granter's Signature` + Password.
+- **Manual Payout Destination Account Number & Finance-Only Decryption (`docs/SERMS.md`, `apps/api`, `apps/web`):**
+  - Added migration `2026_12_09_000004_add_payout_account_number_encrypted_columns.php` and `$hidden` Laravel `encrypted` cast column `payout_account_number_encrypted` on `reimbursements` and `cash_advances`.
+  - Updated `PayoutMethodSelector.vue`, `useReimbursementSubmit.js`, `ReimbursementFormView.vue`, `CashAdvanceFormView.vue`, `PayoutPreferenceResolver`, and Store/Update FormRequests to require `payout_account_number` (plus optional `payout_provider`) on manual payout selections while hiding manual inputs when `Use Profile Default` or a saved `UserPayoutAccount` is chosen, using Web Crypto RSA-OAEP + AES-256-GCM envelope encryption in transit.
+  - Updated `ReimbursementService`, `CashAdvanceController`, `CashAdvanceEnrichmentService`, and `GrantPayoutModal.vue` to surface full decrypted `payout_account_number` (`Send To Account #` with 1-click Copy) strictly to authorized Finance (`serms.*.manage`), while keeping employee responses and `audit_logs` masked (`****last4`).
+- **Non-Cash Requestor Payout Method Selection, Profile Default & Required Grant Reference (`docs/SERMS.md`, `apps/api`, `apps/web`):**
+  - Added `PayoutPreferenceResolver` (`Shared`) and migrations `2026_12_09_000001_add_payout_preference_columns_to_cash_advances_table.php` and `2026_12_09_000003_add_requested_payout_method_and_payout_reference_columns.php` to store requestor payout preferences (`Use Profile Default`, `Bank Transfer`, `E-wallet`, `Card`, `Visa`, `Other`), profile account snapshots, and `payouts.reference_number`.
+  - Added reusable `PayoutMethodSelector.vue` across `ReimbursementFormView.vue` and `CashAdvanceFormView.vue`, pre-filled Finance's `GrantPayoutModal.vue` from requestor preference, required explicit `Reference Number` input for Cash Advances and `Card`/`Visa`/`Other` Reimbursements (keeping proof upload extraction for `Bank Transfer`/`E-wallet` Reimbursements), and surfaced requested payout methods and references in detail modals.
+
+### Removed
+- **Redundant Payout Method Selector in `GrantPayoutModal.vue` (`apps/web`):**
+  - Removed the interactive `Payout Method` dropdown and editable `Other` input from `GrantPayoutModal.vue` Step 1 so Finance disburses strictly via the requestor's chosen destination and decrypted `Send To Account #` (auto-setting `Penalty Offset` for `PHP 0.00` net payouts).
+- **Cash Payout Method (`docs/SERMS.md`, `apps/api`, `apps/web`):**
+  - Removed `Cash` from requestor payout dropdowns, `GrantPayoutModal.vue`, `StoreReimbursementRequest`, `UpdateReimbursementRequest`, `GrantReimbursementRequest`, `StoreCashAdvanceRequest`, `UpdateCashAdvanceRequest`, and `DisburseCashAdvanceRequest` (`422` validation error), and removed the silent `CA-{id}-{timestamp}` reference fallback in `CashAdvanceService::disburseAdvance()`.
+
+### Added
+- **Reimbursement Payout Verification & Automation Design Spec ([`2026-12-09-reimbursement-payout-automation-design.md`](superpowers/specs/2026-12-09-reimbursement-payout-automation-design.md)):**
+  - Documented the hybrid Laravel + `ocr-pipeline` automation design for bank/e-wallet reimbursement payouts: encrypted `user_payout_accounts`, append-only `payout_proofs`, `payout_disputes`, synchronous metadata/tamper scanning, native PDF + async `ocr-pipeline` content matching, masked copy generation, 3-business-day reminder & `PenaltyStrikeService` hold automation, and segregated side-by-side dispute resolution.
+- **Canonical Spec & Status Dictionary Sync ([`SERMS.md`](SERMS.md), [`DSD.md`](DSD.md), [`CHANGELOG.md`](CHANGELOG.md), [`DOC_CHANGELOG.md`](DOC_CHANGELOG.md)):**
+  - Updated [`SERMS.md`](SERMS.md) (§4.2, §6.1, §6.11, §7.3) with the Reimbursement Payout Verification, Business-Day Confirmation & Dispute workflow, canonical payout status enum (`pending_proof`, `verifying`, `disbursed`, `confirmed`, `overdue`, `disputed`), and schema contracts for `user_payout_accounts`, extended `reimbursements`/`payouts`, append-only `payout_proofs`, and `payout_disputes`.
+  - Synced [`DSD.md`](DSD.md) Status Color Map with `StatusBadge.vue` semantic tokens for `pending_proof`, `verifying`, `confirmed`, `disputed`, and `awaiting_official_pdf`.
+
+---
+
 ## [Unreleased] - Dec 8, 2026
 
 ### Added

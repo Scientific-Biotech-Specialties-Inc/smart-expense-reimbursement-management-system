@@ -12,6 +12,7 @@ use App\Modules\Notifications\Services\NotificationService;
 use App\Modules\Penalties\Services\PenaltyStrikeService;
 use App\Modules\Users\Models\User;
 use App\Modules\Shared\Services\PasswordVerificationService;
+use App\Modules\Shared\Services\PayoutPreferenceResolver;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,10 +26,12 @@ class CashAdvanceService
 {
     public function createAdvance(User $user, array $data, array $files = [])
     {
-        app(PenaltyStrikeService::class)->assertUserNotPenalized((int) $user->id);
+        app(PenaltyStrikeService::class)->assertUserCanRequestCashAdvance((int) $user->id);
 
         return DB::transaction(function () use ($user, $data, $files) {
-            $advance = CashAdvance::create([
+            $payoutSnapshot = PayoutPreferenceResolver::resolve($user, $data);
+
+            $advance = CashAdvance::create(array_merge([
                 'user_id' => $user->id,
                 'purpose' => $data['purpose'],
                 'contract_id' => $data['contract_id'] ?? null,
@@ -38,7 +41,7 @@ class CashAdvanceService
                 'expected_liquidation_date' => $data['expected_liquidation_date'],
                 'status' => 'pending',
                 'report_template_data' => $data['report_template_data'] ?? null,
-            ]);
+            ], $payoutSnapshot));
 
             CashAdvanceStatusHistory::create([
                 'cash_advance_id' => $advance->id,
@@ -274,10 +277,25 @@ class CashAdvanceService
             }
             $advance = $lockedAdvance;
 
-            $payoutMethod = $data['payout_method'] ?? $data['channel'] ?? 'Cash';
+            $payoutMethod = $data['payout_method'] ?? $data['channel'] ?? null;
+            if (empty($payoutMethod) || strtolower(trim((string) $payoutMethod)) === 'cash') {
+                throw ValidationException::withMessages([
+                    'payout_method' => ['Cash payout method is not supported because a reference is required.'],
+                ]);
+            }
             $payoutMethodOther = $data['payout_method_other'] ?? null;
             $channel = $data['channel'] ?? ($payoutMethod === 'Other' && $payoutMethodOther ? $payoutMethodOther : $payoutMethod);
-            $reference = !empty($data['reference']) ? $data['reference'] : ('CA-' . $advance->id . '-' . now()->format('YmdHis'));
+            if (strtolower(trim((string) $channel)) === 'cash') {
+                throw ValidationException::withMessages([
+                    'channel' => ['Cash payout method is not supported because a reference is required.'],
+                ]);
+            }
+            $reference = trim((string) ($data['reference'] ?? $data['reference_number'] ?? ''));
+            if ($reference === '') {
+                throw ValidationException::withMessages([
+                    'reference' => ['Reference number is required for disbursement.'],
+                ]);
+            }
             $grantedBy = !empty($data['granted_by']) ? $data['granted_by'] : $user->name;
             $granterSignature = $data['granter_signature'] ?? null;
 
@@ -427,6 +445,11 @@ class CashAdvanceService
                 $updatePayload['report_template_data'] = $data['report_template_data'];
             }
 
+            $payoutSnapshot = PayoutPreferenceResolver::resolve($user, $data, $advance);
+            if ($payoutSnapshot !== []) {
+                $updatePayload = array_merge($updatePayload, $payoutSnapshot);
+            }
+
             if ($advance->status === 'rejected') {
                 throw new \Illuminate\Auth\Access\AuthorizationException('Rejected cash advances (exceeded revision limit) cannot be edited.');
             }
@@ -536,6 +559,14 @@ class CashAdvanceService
                 'from_status' => $fromStatus,
                 'to_status' => 'pending',
                 'changed_by' => $user->id,
+            ]);
+
+            // Persist the revert reason as the latest reviewer note (frontend reads the last action comment).
+            CashAdvanceApprovalAction::create([
+                'cash_advance_id' => $locked->id,
+                'approver_id' => $user->id,
+                'action' => 'revised',
+                'comment' => $reason,
             ]);
 
             $afterState = array_merge($locked->fresh()->toArray(), ['comment' => $reason]);

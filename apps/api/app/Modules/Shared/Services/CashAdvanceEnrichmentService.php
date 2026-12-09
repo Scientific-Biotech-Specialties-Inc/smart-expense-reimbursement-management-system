@@ -26,7 +26,11 @@ class CashAdvanceEnrichmentService
      * Enrich a CashAdvance model with penalties totals, aging, linked liquidation aliases,
      * normalized status history, payout details, and balance fields.
      */
-    public function enrich(CashAdvance $advance, bool $includeExtraRoadmapFields = false): CashAdvance
+    public function enrich(
+        CashAdvance $advance,
+        bool $includeExtraRoadmapFields = false,
+        bool $includeSensitivePayoutAccount = false
+    ): CashAdvance
     {
         $penaltiesTotal = $advance->getAttribute('penalties_total');
         if ($penaltiesTotal === null) {
@@ -166,8 +170,8 @@ class CashAdvanceEnrichmentService
                 'granted_at' => $grantedAtRaw ? Carbon::parse($grantedAtRaw)->toIso8601String() : null,
                 'approved_by' => $approvedBy,
                 'granted_by' => $grantedBy,
-                'payout_method' => $disbursement?->payout_method ?: $disbursement?->channel ?: 'Cash',
-                'payout_method_other' => $disbursement?->payout_method_other,
+                'payout_method' => $disbursement?->payout_method ?: $disbursement?->channel ?: $advance->payout_method ?: null,
+                'payout_method_other' => $disbursement?->payout_method_other ?: $advance->payout_method_other ?: null,
                 'reference_number' => $disbursement?->reference_number,
                 'amount' => $advance->amount,
                 'granter_signature' => $disbursement?->granter_signature,
@@ -179,6 +183,13 @@ class CashAdvanceEnrichmentService
         $advance->setAttribute('balance', $advance->outstanding_balance !== null ? (float) $advance->outstanding_balance : (float) ($advance->amount ?? 0));
         $advance->setAttribute('outstanding_balance', $advance->outstanding_balance);
         $advance->setAttribute('expected_liquidation_date', $advance->expected_liquidation_date);
+
+        if ($includeSensitivePayoutAccount) {
+            $advance->setAttribute(
+                'payout_account_number',
+                PayoutPreferenceResolver::resolveFinanceAccountNumber($advance)
+            );
+        }
 
         return $advance;
     }

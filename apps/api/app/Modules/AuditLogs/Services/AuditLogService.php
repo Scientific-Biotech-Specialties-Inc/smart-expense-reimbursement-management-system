@@ -22,6 +22,18 @@ class AuditLogService
         'CLAIM_GRANTED' => ['label' => 'Claim Granted', 'tone' => 'success', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
         'CLAIM_REVERTED' => ['label' => 'Reverted to Pending', 'tone' => 'warning', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
         'PAYOUT_ACKNOWLEDGED' => ['label' => 'Payout Acknowledged', 'tone' => 'success', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
+        'PAYOUT_PROOF_UPLOADED' => ['label' => 'Disbursement Proof Uploaded', 'tone' => 'info', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
+        'PAYOUT_PROOF_REJECTED' => ['label' => 'Disbursement Proof Rejected', 'tone' => 'danger', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
+        'PAYOUT_PROOF_VERIFIED' => ['label' => 'Disbursement Proof Verified', 'tone' => 'success', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
+        'PAYOUT_PROOF_OVERRIDDEN' => ['label' => 'Disbursement Proof Overridden', 'tone' => 'warning', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
+        'PAYOUT_DISBURSED' => ['label' => 'Payout Disbursed', 'tone' => 'success', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
+        'PAYOUT_CONFIRMED' => ['label' => 'Payout Receipt Confirmed', 'tone' => 'success', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
+        'PAYOUT_OVERDUE_HOLD' => ['label' => 'Payout Overdue Hold', 'tone' => 'danger', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
+        'PAYOUT_DISPUTE_OPENED' => ['label' => 'Payout Dispute Opened', 'tone' => 'danger', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
+        'PAYOUT_DISPUTE_PDF_REQUESTED' => ['label' => 'Official Statement PDF Requested', 'tone' => 'warning', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
+        'PAYOUT_DISPUTE_PDF_UPLOADED' => ['label' => 'Official Statement PDF Uploaded', 'tone' => 'info', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
+        'PAYOUT_DISPUTE_RESOLVED' => ['label' => 'Payout Dispute Resolved', 'tone' => 'success', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
+        'PAYOUT_REVERTED_TO_DISBURSED' => ['label' => 'Payout Reverted to Disbursed', 'tone' => 'warning', 'domain' => 'reimbursement', 'domain_label' => 'Reimbursement'],
 
         'CASH_ADVANCE_SUBMITTED' => ['label' => 'Submitted', 'tone' => 'info', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
         'CASH_ADVANCE_RESUBMITTED' => ['label' => 'Resubmitted', 'tone' => 'info', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
@@ -45,6 +57,10 @@ class AuditLogService
         'OVERDUE_PENALTY' => ['label' => 'Daily Penalty Applied', 'tone' => 'danger', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
         'OVERDUE_PENALTY_REVERTED' => ['label' => 'Overdue Penalty Reverted', 'tone' => 'warning', 'domain' => 'cash_advance', 'domain_label' => 'Cash Advance'],
         'PENALTY_SETTLED_VIA_REIMBURSEMENT' => ['label' => 'Penalty Settled via Reimbursement', 'tone' => 'success', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
+        'PENALTY_SETTLEMENT_SUBMITTED' => ['label' => 'Penalty Settlement Submitted', 'tone' => 'info', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
+        'PENALTY_SETTLEMENT_VERIFIED' => ['label' => 'Penalty Payment Verified', 'tone' => 'success', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
+        'PENALTY_SETTLEMENT_REJECTED' => ['label' => 'Penalty Settlement Rejected', 'tone' => 'danger', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
+        'COMPANY_PAYMENT_ACCOUNT_UPDATED' => ['label' => 'Company Payment Account Updated', 'tone' => 'info', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
 
         'PENALTY_STRIKE_ISSUED' => ['label' => 'Compliance Strike Issued', 'tone' => 'danger', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
         'PENALTY_STRIKE_AUTO_CLEARED' => ['label' => 'Compliance Strike Auto-Cleared', 'tone' => 'success', 'domain' => 'penalty', 'domain_label' => 'Penalties & Strikes'],
@@ -86,6 +102,10 @@ class AuditLogService
         'payout_method_other' => 'Specified Payout Method',
         'granted_by' => 'Granted By',
         'reference' => 'Reference Number',
+        'reference_number' => 'Payout Reference #',
+        'override_reason' => 'Override Justification',
+        'resolution_notes' => 'Resolution Notes',
+        'difference_amount' => 'Re-disbursed Amount',
         'status' => 'Status',
         'revision_count' => 'Revision Count',
         'name' => 'Full Name',
@@ -178,7 +198,7 @@ class AuditLogService
             return '—';
         }
 
-        if (in_array($key, ['amount', 'total_expense_amount', 'outstanding_balance', 'penalty_deduction_amount', 'net_payout_amount', 'gross_amount'], true) && is_numeric($value)) {
+        if (in_array($key, ['amount', 'total_expense_amount', 'outstanding_balance', 'penalty_deduction_amount', 'net_payout_amount', 'gross_amount', 'difference_amount'], true) && is_numeric($value)) {
             return '₱' . number_format((float) $value, 2);
         }
 
@@ -238,8 +258,9 @@ class AuditLogService
             if (!empty($after['payout_method_other'])) {
                 $msg .= ' (' . $after['payout_method_other'] . ')';
             }
-            if (!empty($after['reference'])) {
-                $msg .= ' (Ref: ' . $after['reference'] . ')';
+            $ref = $after['reference'] ?? $after['reference_number'] ?? null;
+            if (!empty($ref)) {
+                $msg .= ' (Ref: ' . $ref . ')';
             }
             return $msg;
         }
@@ -415,7 +436,7 @@ class AuditLogService
                 ];
             }
 
-            if (!in_array('PAYOUT_ACKNOWLEDGED', $loggedActionTypes, true) && $payout->acknowledged_at) {
+            if (!in_array('PAYOUT_ACKNOWLEDGED', $loggedActionTypes, true) && !in_array('PAYOUT_CONFIRMED', $loggedActionTypes, true) && $payout->acknowledged_at) {
                 $entries[] = [
                     'id' => 'synth-ack-' . $payout->id,
                     'domain' => 'reimbursement',
@@ -726,9 +747,14 @@ class AuditLogService
     ): array {
         $strikeIds = $strikes->pluck('id')->map(fn ($id) => (int) $id)->filter()->values()->all();
         $advanceIds = array_values(array_unique(array_filter(array_map('intval', $userAdvanceIds))));
+        $settlementIds = \Illuminate\Support\Facades\DB::table('penalty_settlements')
+            ->where('user_id', (int) $user->id)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
 
         $logs = AuditLog::with('actor')
-            ->where(function ($q) use ($user, $strikeIds, $advanceIds) {
+            ->where(function ($q) use ($user, $strikeIds, $advanceIds, $settlementIds) {
                 $q->where(function ($uq) use ($user) {
                     $uq->where('entity_type', 'user')
                         ->where('entity_id', (int) $user->id)
@@ -746,7 +772,14 @@ class AuditLogService
                     $q->orWhere(function ($cq) use ($advanceIds) {
                         $cq->where('entity_type', 'cash_advance')
                             ->whereIn('entity_id', $advanceIds)
-                            ->whereIn('action_type', ['OVERDUE_PENALTY', 'OVERDUE_PENALTY_REVERTED']);
+                            ->whereIn('action_type', ['OVERDUE_PENALTY', 'OVERDUE_PENALTY_REVERTED', 'PENALTY_SETTLED_VIA_REIMBURSEMENT']);
+                    });
+                }
+
+                if (!empty($settlementIds)) {
+                    $q->orWhere(function ($psq) use ($settlementIds) {
+                        $psq->where('entity_type', 'penalty_settlement')
+                            ->whereIn('entity_id', $settlementIds);
                     });
                 }
             })

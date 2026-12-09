@@ -14,6 +14,10 @@ export function usePenaltyHoldGuard() {
   }
 
   const isPenalized = computed(() => Boolean(store?.isPenalized));
+  const hasMonetaryHold = computed(() => Boolean(store?.hasMonetaryHold));
+  const isCashAdvanceBlocked = computed(
+    () => Boolean(store?.isCashAdvanceBlocked ?? (isPenalized.value || hasMonetaryHold.value)),
+  );
   const activeStrikesCount = computed(() => Number(store?.activeStrikesCount ?? 0));
 
   function refreshPenaltyHold() {
@@ -26,6 +30,8 @@ export function usePenaltyHoldGuard() {
   return {
     penaltyStore: store,
     isPenalized,
+    hasMonetaryHold,
+    isCashAdvanceBlocked,
     activeStrikesCount,
     refreshPenaltyHold,
   };

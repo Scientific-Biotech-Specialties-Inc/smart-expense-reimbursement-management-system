@@ -5,14 +5,18 @@ namespace App\Modules\Penalties\Services;
 use App\Modules\AuditLogs\Services\AuditLogService;
 use App\Modules\CashAdvances\Models\CashAdvance;
 use App\Modules\Liquidations\Models\PenaltyRecord;
+use App\Modules\Penalties\Models\CompanyPaymentAccount;
 use App\Modules\Penalties\Models\PenaltyPayment;
+use App\Modules\Penalties\Models\PenaltySettlement;
 use App\Modules\Shared\Services\PenaltyPaymentService;
 use App\Modules\Notifications\Services\NotificationService;
 use App\Modules\Penalties\Exceptions\PenaltyHoldException;
 use App\Modules\Penalties\Models\PenaltyStrike;
+use App\Modules\Reimbursements\Models\Payout;
 use App\Modules\Reimbursements\Models\Reimbursement;
 use App\Modules\Users\Models\User;
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -51,7 +55,9 @@ class PenaltyStrikeService
      */
     public function syncUserStrikes(int $userId, ?Carbon $today = null): array
     {
-        $referenceDay = ($today ?? Carbon::now())->copy()->startOfDay();
+        $appTimezone = (string) (config('app.timezone') ?: 'UTC');
+        $referenceNow = ($today ?? Carbon::now($appTimezone))->copy();
+        $referenceDay = $this->toNormalizedDay($referenceNow, $appTimezone);
         $cycle = $this->getCurrentCycle($userId);
 
         $cleared = $this->reconcileSignedActiveStrikes($userId);
@@ -81,7 +87,7 @@ class PenaltyStrikeService
                 continue;
             }
 
-            $disbursedDay = Carbon::parse($rawDate)->startOfDay();
+            $disbursedDay = $this->toNormalizedDay($rawDate, $appTimezone);
             if (!$disbursedDay->lt($signingCutoff)) {
                 continue;
             }
@@ -92,7 +98,7 @@ class PenaltyStrikeService
             }
 
             $daysUnsigned = (int) $disbursedDay->diffInDays($referenceDay, false);
-            $this->recordAutomaticStrike(
+            $strike = $this->recordAutomaticStrike(
                 userId: $userId,
                 cycle: $cycle,
                 sourceModule: 'cash_advance',
@@ -102,27 +108,64 @@ class PenaltyStrikeService
                 reason: "Cash Advance {$advance->reference_no} remained unsigned {$daysUnsigned} days after disbursement (limit: 3 days)."
             );
             $existingAutoKeys[$key] = true;
-            $created++;
+            if ($strike !== null) {
+                $created++;
+            }
         }
 
-        // 2. Unsigned granted Reimbursements strictly > 3 days after payout granted_at
+        // 2. Unsigned/unconfirmed disbursed or overdue Reimbursements past response_due_at (or legacy > 3 days)
         $unsignedReimbursements = Reimbursement::with('payout')
             ->where('user_id', $userId)
             ->where('status', 'granted')
-            ->whereHas('payout', fn ($q) => $q->whereNull('acknowledged_at'))
+            ->whereHas('payout', fn ($q) => $this->applyEligibleUnsignedPayoutFilter($q))
             ->get();
 
         $rmbSigningCutoff = $referenceDay->copy()->subDays(self::RMB_SIGNING_GRACE_DAYS);
+        $timezone = (string) (config('serms_holidays.timezone') ?: 'Asia/Manila');
 
         foreach ($unsignedReimbursements as $reimbursement) {
-            $rawDate = $reimbursement->payout?->granted_at ?? $reimbursement->payout?->created_at;
-            if (!$rawDate) {
+            $payout = $reimbursement->payout;
+            if (!$payout) {
                 continue;
             }
 
-            $grantedDay = Carbon::parse($rawDate)->startOfDay();
-            if (!$grantedDay->lt($rmbSigningCutoff)) {
+            $payoutStatus = (string) ($payout->status ?? '');
+            if (in_array($payoutStatus, [
+                Payout::STATUS_PENDING_PROOF,
+                Payout::STATUS_VERIFYING,
+                Payout::STATUS_DISPUTED,
+                Payout::STATUS_CONFIRMED,
+            ], true)) {
                 continue;
+            }
+
+            if (!empty($payout->acknowledged_at) || !empty($payout->confirmed_at)) {
+                continue;
+            }
+
+            if ($payout->response_due_at !== null) {
+                $dueAt = $payout->response_due_at instanceof CarbonInterface
+                    ? Carbon::instance($payout->response_due_at)->copy()
+                    : Carbon::parse((string) $payout->response_due_at, $appTimezone);
+                if (!$referenceNow->gt($dueAt)) {
+                    continue;
+                }
+
+                $dueFormatted = $dueAt->copy()->setTimezone($timezone)->format('M j, Y');
+                $reason = "Reimbursement {$reimbursement->reference_no} payout remained unconfirmed past its due date ({$dueFormatted}).";
+            } else {
+                $rawDate = $payout->disbursed_at ?? $payout->granted_at ?? $payout->created_at;
+                if (!$rawDate) {
+                    continue;
+                }
+
+                $grantedDay = $this->toNormalizedDay($rawDate, $appTimezone);
+                if (!$grantedDay->lt($rmbSigningCutoff)) {
+                    continue;
+                }
+
+                $daysUnsigned = (int) $grantedDay->diffInDays($referenceDay, false);
+                $reason = "Reimbursement {$reimbursement->reference_no} payout remained unsigned {$daysUnsigned} days after being granted (limit: 3 days).";
             }
 
             $key = "reimbursement:{$reimbursement->id}:rmb_unsigned_overdue";
@@ -130,18 +173,19 @@ class PenaltyStrikeService
                 continue;
             }
 
-            $daysUnsigned = (int) $grantedDay->diffInDays($referenceDay, false);
-            $this->recordAutomaticStrike(
+            $strike = $this->recordAutomaticStrike(
                 userId: $userId,
                 cycle: $cycle,
                 sourceModule: 'reimbursement',
                 sourceId: (int) $reimbursement->id,
                 sourceReference: $reimbursement->reference_no,
                 triggerType: 'rmb_unsigned_overdue',
-                reason: "Reimbursement {$reimbursement->reference_no} payout remained unsigned {$daysUnsigned} days after being granted (limit: 3 days)."
+                reason: $reason
             );
             $existingAutoKeys[$key] = true;
-            $created++;
+            if ($strike !== null) {
+                $created++;
+            }
         }
 
         return [
@@ -227,11 +271,15 @@ class PenaltyStrikeService
             }
         }
 
-        // Reconcile signed Reimbursement payouts
+        // Reconcile signed/confirmed Reimbursement payouts
         $rmbStrikes = $activeStrikes->where('source_module', 'reimbursement');
         if ($rmbStrikes->isNotEmpty()) {
             $signedReimbursements = Reimbursement::whereIn('id', $rmbStrikes->pluck('source_id')->unique()->all())
-                ->whereHas('payout', fn ($q) => $q->whereNotNull('acknowledged_at'))
+                ->whereHas('payout', fn ($q) => $q->where(function ($pq) {
+                    $pq->whereNotNull('acknowledged_at')
+                        ->orWhereNotNull('confirmed_at')
+                        ->orWhere('status', Payout::STATUS_CONFIRMED);
+                }))
                 ->get(['id', 'user_id', 'created_at'])
                 ->keyBy('id');
 
@@ -339,14 +387,14 @@ class PenaltyStrikeService
      */
     public function syncAllEligibleStrikes(?Carbon $today = null): array
     {
-        $referenceDay = ($today ?? Carbon::now())->copy()->startOfDay();
+        $referenceNow = ($today ?? Carbon::now())->copy();
 
         $unsignedUserIds = CashAdvance::where('status', 'disbursed')
             ->whereNull('acknowledged_at')
             ->pluck('user_id');
 
         $unsignedReimbursementUserIds = Reimbursement::where('status', 'granted')
-            ->whereHas('payout', fn ($q) => $q->whereNull('acknowledged_at'))
+            ->whereHas('payout', fn ($q) => $this->applyEligibleUnsignedPayoutFilter($q))
             ->pluck('user_id');
 
         $activeStrikeUserIds = PenaltyStrike::where('status', 'active')
@@ -362,7 +410,7 @@ class PenaltyStrikeService
         $strikesCreated = 0;
         $strikesCleared = 0;
         foreach ($userIds as $userId) {
-            $result = $this->syncUserStrikes((int) $userId, $referenceDay);
+            $result = $this->syncUserStrikes((int) $userId, $referenceNow);
             $strikesCreated += $result['created'];
             $strikesCleared += $result['cleared'];
         }
@@ -411,6 +459,44 @@ class PenaltyStrikeService
     }
 
     /**
+     * Assert that a user may submit a new Cash Advance (blocks on active strikes OR unpaid monetary penalties).
+     */
+    public function assertUserCanRequestCashAdvance(int $userId): void
+    {
+        $this->assertUserNotPenalized($userId);
+
+        $unpaidSummary = app(PenaltyPaymentService::class)->getUnpaidPenaltiesForUser($userId, false);
+        $unpaidTotal = round((float) ($unpaidSummary['total_unpaid'] ?? 0.0), 2);
+
+        if ($unpaidTotal > 0.0) {
+            throw new PenaltyHoldException(
+                message: 'Your account has an unsettled overdue liquidation balance of PHP '
+                    . number_format($unpaidTotal, 2)
+                    . '. Settle your overdue charges in Compliance & Overdue Charges to lift this Cash Advance hold.',
+                activeStrikesCount: 0,
+                errorCode: 'MONETARY_PENALTY_HOLD_ACTIVE',
+                unpaidPenaltyTotal: $unpaidTotal,
+            );
+        }
+    }
+
+    /**
+     * Assert that an employee identified by email may submit a new Cash Advance.
+     */
+    public function assertEmailCanRequestCashAdvance(?string $email): void
+    {
+        $normalized = strtolower(trim((string) $email));
+        if ($normalized === '') {
+            return;
+        }
+
+        $userId = User::whereRaw('LOWER(email) = ?', [$normalized])->value('id');
+        if ($userId !== null) {
+            $this->assertUserCanRequestCashAdvance((int) $userId);
+        }
+    }
+
+    /**
      * Build the authenticated user's full penalty & strike summary.
      */
     public function getEmployeeSummary(User $user): array
@@ -430,22 +516,27 @@ class PenaltyStrikeService
             ->orderByDesc('id')
             ->get();
 
-        $monetaryRecords = PenaltyRecord::with('cashAdvance:id,user_id,created_at')
+        $monetaryRecords = PenaltyRecord::with('cashAdvance:id,user_id,purpose,expected_liquidation_date,status,created_at')
             ->whereHas('cashAdvance', fn ($q) => $q->where('user_id', $user->id))
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get();
 
         $activeCount = $activeStrikes->count();
+        $formattedMonetary = $this->formatMonetaryRecords($monetaryRecords, (int) $user->id);
+        $hasMonetaryHold = round((float) ($formattedMonetary['unpaid_total'] ?? 0), 2) > 0.0;
 
         return [
             'active_strikes_count' => $activeCount,
             'standing' => self::resolveStanding($activeCount),
             'is_penalized' => $activeCount >= self::HOLD_THRESHOLD,
+            'has_monetary_hold' => $hasMonetaryHold,
+            'is_cash_advance_blocked' => $activeCount >= self::HOLD_THRESHOLD || $hasMonetaryHold,
             'current_cycle' => $this->getCurrentCycle((int) $user->id),
             'active_strikes' => $activeStrikes->values(),
             'history_strikes' => $historyStrikes->values(),
-            'overdue_monetary_penalties' => $this->formatMonetaryRecords($monetaryRecords, (int) $user->id),
+            'overdue_monetary_penalties' => $formattedMonetary,
+            'payment_channels' => CompanyPaymentAccount::active()->get()->values(),
         ];
     }
 
@@ -467,8 +558,15 @@ class PenaltyStrikeService
     private function formatMonetaryRecords(Collection $monetaryRecords, int $userId): array
     {
         $accruedTotal = round((float) $monetaryRecords->sum('penalty_amount'), 2);
-        $paymentRows = PenaltyPayment::with(['cashAdvance:id,purpose,created_at', 'reimbursement:id,created_at'])
+        $paymentRows = PenaltyPayment::with(['cashAdvance:id,purpose,created_at', 'reimbursement:id,created_at', 'settlement:id,settlement_reference,payment_provider'])
             ->where('user_id', $userId)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $settlementRows = PenaltySettlement::with(['cashAdvance:id,purpose,created_at', 'reviewer:id,name'])
+            ->where('user_id', $userId)
+            ->where('status', '!=', PenaltySettlement::STATUS_DRAFT)
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get();
@@ -477,12 +575,79 @@ class PenaltyStrikeService
         $unpaidSummary = app(PenaltyPaymentService::class)->getUnpaidPenaltiesForUser($userId, false);
         $unpaidTotal = $unpaidSummary['total_unpaid'];
 
+        $paidByCa = $paymentRows
+            ->groupBy('cash_advance_id')
+            ->map(fn (Collection $rows) => round((float) $rows->sum('amount'), 2));
+
+        $latestSettlementByCa = $settlementRows->groupBy('cash_advance_id')->map(fn (Collection $rows) => $rows->first());
+
+        $overdueRequests = $monetaryRecords
+            ->groupBy('cash_advance_id')
+            ->map(function (Collection $records, $cashAdvanceId) use ($paidByCa, $latestSettlementByCa) {
+                $first = $records->first();
+                $advance = $first?->cashAdvance;
+                $caId = (int) $cashAdvanceId;
+                $accrued = round((float) $records->sum('penalty_amount'), 2);
+                $paid = round((float) ($paidByCa->get($caId) ?? 0.0), 2);
+                $unpaid = round(max(0.0, $accrued - $paid), 2);
+                $maxDays = (int) ($records->max('days_overdue') ?? $records->count());
+                /** @var PenaltySettlement|null $latestSettlement */
+                $latestSettlement = $latestSettlementByCa->get($caId);
+
+                if ($unpaid <= 0.0) {
+                    $settlementStatus = 'settled';
+                } elseif ($latestSettlement && $latestSettlement->status === PenaltySettlement::STATUS_PENDING_VERIFICATION) {
+                    $settlementStatus = PenaltySettlement::STATUS_PENDING_VERIFICATION;
+                } elseif ($latestSettlement && $latestSettlement->status === PenaltySettlement::STATUS_REJECTED) {
+                    $settlementStatus = PenaltySettlement::STATUS_REJECTED;
+                } else {
+                    $settlementStatus = 'unsettled';
+                }
+
+                return [
+                    'cash_advance_id' => $caId,
+                    'reference_no' => $advance?->reference_no ?? ('CA-' . $caId),
+                    'transfer_note_code' => $advance ? PenaltySettlement::deriveTransferNote($advance) : ('PEN-' . date('Y') . '-' . str_pad((string) $caId, 5, '0', STR_PAD_LEFT)),
+                    'purpose' => (string) ($advance?->purpose ?? ''),
+                    'expected_liquidation_date' => $advance?->expected_liquidation_date?->toDateString(),
+                    'cash_advance_status' => (string) ($advance?->status ?? ''),
+                    'redirect_path' => "/cash-advances?view={$caId}",
+                    'days_overdue' => $maxDays,
+                    'accrued_penalty' => $accrued,
+                    'paid_penalty' => $paid,
+                    'unpaid_penalty' => $unpaid,
+                    'settlement_status' => $settlementStatus,
+                    'latest_settlement' => $latestSettlement ? [
+                        'id' => (int) $latestSettlement->id,
+                        'settlement_reference' => $latestSettlement->settlement_reference,
+                        'status' => $latestSettlement->status,
+                        'payment_method' => $latestSettlement->payment_method,
+                        'payment_provider' => $latestSettlement->payment_provider,
+                        'amount_paid' => round((float) $latestSettlement->amount_paid, 2),
+                        'payment_date' => $latestSettlement->payment_date?->toDateString(),
+                        'reference_number' => $latestSettlement->reference_number,
+                        'content_match_status' => $latestSettlement->content_match_status,
+                        'rejection_reason' => $latestSettlement->rejection_reason,
+                        'created_at' => $latestSettlement->created_at?->toIso8601String(),
+                    ] : null,
+                ];
+            })
+            ->sortByDesc('unpaid_penalty')
+            ->values()
+            ->all();
+
+        $overdueRequestsCount = count($overdueRequests);
+        $unsettledRequestsCount = count(array_filter($overdueRequests, fn (array $r) => $r['unpaid_penalty'] > 0.0));
+
         return [
             'total_amount' => $unpaidTotal,
             'accrued_total' => $accruedTotal,
             'paid_total' => $paidTotal,
             'unpaid_total' => $unpaidTotal,
+            'overdue_requests_count' => $overdueRequestsCount,
+            'unsettled_requests_count' => $unsettledRequestsCount,
             'count' => $monetaryRecords->count(),
+            'overdue_requests' => $overdueRequests,
             'records' => $monetaryRecords->map(fn (PenaltyRecord $rec) => [
                 'id' => (int) $rec->id,
                 'cash_advance_id' => (int) $rec->cash_advance_id,
@@ -500,10 +665,34 @@ class PenaltyStrikeService
                 'reimbursement_id' => $payment->reimbursement_id ? (int) $payment->reimbursement_id : null,
                 'reimbursement_reference_no' => $payment->reimbursement?->reference_no,
                 'reimbursement_redirect_path' => $payment->reimbursement_id ? "/reimbursements?view={$payment->reimbursement_id}" : null,
+                'penalty_settlement_id' => $payment->penalty_settlement_id ? (int) $payment->penalty_settlement_id : null,
+                'settlement_reference' => $payment->settlement?->settlement_reference,
+                'payment_provider' => $payment->settlement?->payment_provider,
+                'reference_number' => $payment->reference_number,
+                'payment_date' => $payment->payment_date?->toDateString(),
                 'amount' => round((float) $payment->amount, 2),
                 'payment_method' => (string) $payment->payment_method,
                 'notes' => $payment->notes,
                 'created_at' => $payment->created_at?->toIso8601String(),
+            ])->values()->all(),
+            'settlements' => $settlementRows->map(fn (PenaltySettlement $s) => [
+                'id' => (int) $s->id,
+                'settlement_reference' => $s->settlement_reference,
+                'transfer_note_code' => $s->transfer_note_code,
+                'cash_advance_id' => (int) $s->cash_advance_id,
+                'cash_advance_reference_no' => $s->cashAdvance?->reference_no ?? ('CA-' . $s->cash_advance_id),
+                'payment_method' => $s->payment_method,
+                'payment_provider' => $s->payment_provider,
+                'amount_paid' => round((float) $s->amount_paid, 2),
+                'payment_date' => $s->payment_date?->toDateString(),
+                'reference_number' => $s->reference_number,
+                'metadata_status' => $s->metadata_status,
+                'content_match_status' => $s->content_match_status,
+                'status' => $s->status,
+                'rejection_reason' => $s->rejection_reason,
+                'reviewed_by_name' => $s->reviewer?->name,
+                'reviewed_at' => $s->reviewed_at?->toIso8601String(),
+                'created_at' => $s->created_at?->toIso8601String(),
             ])->values()->all(),
             'unpaid_advances' => array_map(fn (array $row) => [
                 'cash_advance_id' => $row['cash_advance_id'],
@@ -639,6 +828,7 @@ class PenaltyStrikeService
                 'active_strikes_total' => $activeStrikesTotal,
                 'auto_cleared_count' => $autoClearedCount,
                 'overdue_monetary_total' => $overdueMonetaryTotalAll,
+                'pending_settlements_count' => PenaltySettlement::where('status', PenaltySettlement::STATUS_PENDING_VERIFICATION)->count(),
             ],
             'standings' => $standings,
         ];
@@ -750,6 +940,26 @@ class PenaltyStrikeService
         ];
     }
 
+    private function applyEligibleUnsignedPayoutFilter($query): void
+    {
+        $query->whereNull('acknowledged_at')
+            ->whereNull('confirmed_at')
+            ->where(function ($statusQuery) {
+                $statusQuery->whereIn('status', [Payout::STATUS_DISBURSED, Payout::STATUS_OVERDUE])
+                    ->orWhereNull('status')
+                    ->orWhere('status', '');
+            });
+    }
+
+    private function toNormalizedDay(mixed $date, string $timezone): Carbon
+    {
+        $parsed = $date instanceof CarbonInterface
+            ? Carbon::instance($date)
+            : Carbon::parse((string) $date, $timezone);
+
+        return $parsed->copy()->setTimezone($timezone)->startOfDay();
+    }
+
     private function recordAutomaticStrike(
         int $userId,
         int $cycle,
@@ -758,8 +968,21 @@ class PenaltyStrikeService
         string $sourceReference,
         string $triggerType,
         string $reason
-    ): PenaltyStrike {
+    ): ?PenaltyStrike {
         return DB::transaction(function () use ($userId, $cycle, $sourceModule, $sourceId, $sourceReference, $triggerType, $reason) {
+            User::where('id', $userId)->lockForUpdate()->first();
+
+            $existing = PenaltyStrike::where('user_id', $userId)
+                ->where('source_module', $sourceModule)
+                ->where('source_id', $sourceId)
+                ->where('trigger_type', $triggerType)
+                ->lockForUpdate()
+                ->first();
+
+            if ($existing) {
+                return null;
+            }
+
             $strike = PenaltyStrike::create([
                 'user_id' => $userId,
                 'cycle_number' => $cycle,

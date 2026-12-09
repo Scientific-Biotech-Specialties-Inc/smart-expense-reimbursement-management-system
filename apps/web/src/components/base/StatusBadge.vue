@@ -231,6 +231,66 @@ const statusConfig = {
     medium: 'bg-amber-50 text-amber-800 border border-amber-300',
     low: 'bg-amber-50/70 text-amber-800',
   },
+  pending_proof: {
+    label: 'Pending Proof',
+    high: 'bg-amber-500 text-white',
+    medium: 'bg-amber-50 text-amber-700 border border-amber-300',
+    low: 'bg-amber-50/70 text-amber-700',
+  },
+  verifying: {
+    label: 'Verifying',
+    high: 'bg-blue-600 text-white',
+    medium: 'bg-blue-50 text-blue-700 border border-blue-300',
+    low: 'bg-blue-50/70 text-blue-700',
+  },
+  confirmed: {
+    label: 'Confirmed',
+    high: 'bg-emerald-600 text-white',
+    medium: 'bg-emerald-50 text-emerald-700 border border-emerald-300',
+    low: 'bg-emerald-50/70 text-emerald-700',
+  },
+  disputed: {
+    label: 'Disputed',
+    high: 'bg-red-600 text-white',
+    medium: 'bg-red-50 text-red-700 border border-red-300',
+    low: 'bg-red-50/70 text-red-700',
+  },
+  awaiting_official_pdf: {
+    label: 'Awaiting Official PDF',
+    high: 'bg-amber-600 text-white',
+    medium: 'bg-amber-50 text-amber-800 border border-amber-300',
+    low: 'bg-amber-50/70 text-amber-800',
+  },
+  pending_verification: {
+    label: 'Pending Verification',
+    high: 'bg-amber-500 text-white',
+    medium: 'bg-amber-50 text-amber-800 border border-amber-300',
+    low: 'bg-amber-50/70 text-amber-800',
+  },
+  verified: {
+    label: 'Verified',
+    high: 'bg-emerald-600 text-white',
+    medium: 'bg-emerald-50 text-emerald-700 border border-emerald-300',
+    low: 'bg-emerald-50/70 text-emerald-700',
+  },
+  unsettled: {
+    label: 'Unsettled',
+    high: 'bg-red-600 text-white',
+    medium: 'bg-red-50 text-red-700 border border-red-300',
+    low: 'bg-red-50/70 text-red-700',
+  },
+  matched: {
+    label: 'Matched',
+    high: 'bg-emerald-600 text-white',
+    medium: 'bg-emerald-50 text-emerald-700 border border-emerald-300',
+    low: 'bg-emerald-50/70 text-emerald-700',
+  },
+  flagged: {
+    label: 'Flagged',
+    high: 'bg-amber-600 text-white',
+    medium: 'bg-amber-50 text-amber-800 border border-amber-300',
+    low: 'bg-amber-50/70 text-amber-800',
+  },
 }
 
 function toTitleCase(str) {
@@ -244,8 +304,16 @@ function toTitleCase(str) {
 
 const resolvedConfig = computed(() => {
   if (!props.status) return null
-  const key = props.status.toLowerCase().replace(/\s+/g, '-')
-  return statusConfig[key] || statusConfig[props.status] || null
+  const raw = props.status.toLowerCase().trim()
+  const kebabKey = raw.replace(/[\s_]+/g, '-')
+  const snakeKey = raw.replace(/[\s-]+/g, '_')
+  return (
+    statusConfig[props.status] ||
+    statusConfig[raw] ||
+    statusConfig[kebabKey] ||
+    statusConfig[snakeKey] ||
+    null
+  )
 })
 
 const badgeClass = computed(() => {

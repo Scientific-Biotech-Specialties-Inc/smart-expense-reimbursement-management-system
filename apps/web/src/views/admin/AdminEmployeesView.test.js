@@ -41,11 +41,16 @@ function makeDirectoryPayload() {
         reimbursements_approved_total: 2500.5,
         reimbursements_approved_count: 2,
         reimbursements_pending_count: 1,
+        reimbursements_pending_total: 400,
         cash_advances_disbursed_total: 8000,
         cash_advances_disbursed_count: 2,
+        cash_advances_pending_total: 1500,
+        cash_advances_pending_count: 1,
         live_outstanding_balance: 3000,
         liquidations_approved_total: 5000,
         liquidations_approved_count: 1,
+        liquidations_pending_total: 1000,
+        liquidations_pending_count: 1,
         overdue_monetary_total: 250,
       },
       employees: [
@@ -646,5 +651,54 @@ describe("AdminEmployeesView", () => {
     await flushPromises();
     expect(fromInput.element.value).toBe("");
     expect(toInput.element.value).toBe("");
+  });
+
+  it("toggles summary cards between approved/disbursed and requested/unliquidated metrics via top-right switch icon", async () => {
+    const payload = makeDirectoryPayload();
+    apiFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: {
+          ...payload.data,
+          pagination: { current_page: 1, last_page: 1, per_page: 10, total: 2, from: 1, to: 2 },
+        },
+        meta: { current_page: 1, last_page: 1, per_page: 10, total: 2, from: 1, to: 2 },
+      }),
+    });
+
+    const wrapper = mount(AdminEmployeesView, mountOptions);
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="kpi-switch-total-employees"]').exists()).toBe(false);
+
+    const rmbSwitch = wrapper.find('[data-testid="kpi-switch-reimbursements"]');
+    const caSwitch = wrapper.find('[data-testid="kpi-switch-cash-advances"]');
+    const liqSwitch = wrapper.find('[data-testid="kpi-switch-liquidations"]');
+
+    expect(rmbSwitch.exists()).toBe(true);
+    expect(caSwitch.exists()).toBe(true);
+    expect(liqSwitch.exists()).toBe(true);
+
+    // Toggle Reimbursements independently
+    await rmbSwitch.trigger("click");
+    expect(wrapper.text()).toContain("Total Requested Reimbursements");
+    expect(wrapper.text()).toContain("PHP 400.00");
+    expect(wrapper.text()).toContain("Disbursed Cash Advances");
+    expect(wrapper.text()).toContain("Approved Liquidations");
+
+    // Toggle Cash Advances
+    await caSwitch.trigger("click");
+    expect(wrapper.text()).toContain("Total Requested Cash Advances");
+    expect(wrapper.text()).toContain("PHP 1,500.00");
+
+    // Toggle Liquidations
+    await liqSwitch.trigger("click");
+    expect(wrapper.text()).toContain("Total Unliquidated Liquidation Requests");
+    expect(wrapper.text()).toContain("PHP 1,000.00");
+
+    // Toggle Reimbursements back
+    await rmbSwitch.trigger("click");
+    expect(wrapper.text()).toContain("Approved Reimbursements");
+    expect(wrapper.text()).toContain("PHP 2,500.50");
   });
 });

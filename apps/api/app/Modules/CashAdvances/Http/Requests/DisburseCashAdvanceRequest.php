@@ -22,10 +22,11 @@ class DisburseCashAdvanceRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'channel' => 'required_without:payout_method|nullable|string|max:100',
-            'reference' => 'nullable|string|max:100',
+            'channel' => 'required_without:payout_method|nullable|string|max:100|not_in:Cash,cash',
+            'reference' => 'required_without:reference_number|nullable|string|max:100',
+            'reference_number' => 'nullable|string|max:100',
             'granted_by' => 'nullable|string|max:255',
-            'payout_method' => 'required_without:channel|nullable|string|in:Cash,E-wallet,Card,Visa,Other',
+            'payout_method' => 'required_without:channel|nullable|string|in:Bank Transfer,E-wallet,Card,Visa,Other',
             'payout_method_other' => 'required_if:payout_method,Other|nullable|string|max:255',
             'granter_signature' => 'required_with:payout_method|nullable|string',
             'password' => 'required_without_all:encryptedKey,iv,ciphertext|nullable|string',

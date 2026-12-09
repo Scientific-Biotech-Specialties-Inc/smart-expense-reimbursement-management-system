@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { useAuthStore } from "@/stores/auth";
 import { formatAmount, formatDate } from "@/utils/formatters";
+import { formatRequestedPayoutSummary } from "@/utils/payoutFormatters";
 import BaseButton from "@/components/base/BaseButton.vue";
 import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
 import BaseModalTabs from "@/components/base/BaseModalTabs.vue";
@@ -98,6 +99,17 @@ const resolvedPayoutMethod = computed(() => {
   return method;
 });
 
+const requestedPayoutSummary = computed(() =>
+  formatRequestedPayoutSummary(props.viewingRecord),
+);
+
+const resolvedPayoutReference = computed(
+  () =>
+    payoutMeta.value?.reference_number ||
+    props.viewingRecord?.reference_number ||
+    null,
+);
+
 const resolvedGrantedBy = computed(
   () => payoutMeta.value?.granted_by || props.viewingRecord?.granted_by || null,
 );
@@ -150,7 +162,9 @@ const penaltyDeductionBreakdown = computed(() => {
     );
     if (deducted <= 0) return null;
     const net = Number(
-      rec.payout?.amount ?? rec.net_payout_amount ?? Math.max(0, gross - deducted),
+      rec.payout?.amount ??
+        rec.net_payout_amount ??
+        Math.max(0, gross - deducted),
     );
     return {
       isLocked: true,
@@ -159,7 +173,9 @@ const penaltyDeductionBreakdown = computed(() => {
       net,
       unpaidTotal: 0,
       remainingAfter: 0,
-      allocations: Array.isArray(rec.penalty_settlements) ? rec.penalty_settlements : [],
+      allocations: Array.isArray(rec.penalty_settlements)
+        ? rec.penalty_settlements
+        : [],
     };
   }
 
@@ -171,7 +187,9 @@ const penaltyDeductionBreakdown = computed(() => {
     isLocked: false,
     gross: Number(preview.gross_amount ?? gross),
     deduction: estDeduction,
-    net: Number(preview.estimated_net_payout ?? Math.max(0, gross - estDeduction)),
+    net: Number(
+      preview.estimated_net_payout ?? Math.max(0, gross - estDeduction),
+    ),
     unpaidTotal: Number(preview.unpaid_penalty_total ?? 0),
     remainingAfter: Number(preview.remaining_penalty_after ?? 0),
     allocations: Array.isArray(preview.allocations) ? preview.allocations : [],
@@ -440,7 +458,7 @@ const adminFooterActions = computed(() => [
                   "
                   class="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800"
                 >
-                  Secondary Audit Required
+                  Unverified Vendor
                 </span>
               </div>
             </div>
@@ -540,28 +558,6 @@ const adminFooterActions = computed(() => [
                 class="mt-1 text-xs text-emerald-800 italic"
               >
                 "{{ viewingRecord.secondary_audit_note }}"
-              </p>
-            </div>
-            <div
-              v-else-if="viewingRecord.vendor_audit_required"
-              class="rounded-lg border border-amber-200 bg-amber-50/80 p-3"
-            >
-              <p
-                class="text-[11px] font-bold uppercase tracking-wide text-amber-900 mb-0.5"
-              >
-                [Unverified Vendor — Secondary Accounting Audit Required]
-              </p>
-              <p class="text-xs text-amber-800">
-                Manual vendor/TIN verification must be confirmed before this
-                claim can be approved.
-                <span
-                  v-if="
-                    Array.isArray(viewingRecord.unverified_vendors) &&
-                    viewingRecord.unverified_vendors.length
-                  "
-                >
-                  Flagged: {{ viewingRecord.unverified_vendors.join(", ") }}
-                </span>
               </p>
             </div>
 
@@ -961,6 +957,17 @@ const adminFooterActions = computed(() => [
                   </p>
                 </div>
 
+                <div v-if="requestedPayoutSummary" data-testid="summary-requested-payout">
+                  <p
+                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
+                  >
+                    Requested Payout Method
+                  </p>
+                  <p class="text-sm font-medium text-slate-700 tabular-nums">
+                    {{ requestedPayoutSummary }}
+                  </p>
+                </div>
+
                 <div
                   v-if="
                     ['approved', 'granted'].includes(
@@ -1008,7 +1015,9 @@ const adminFooterActions = computed(() => [
                 :deduction-amount="penaltyDeductionBreakdown.deduction"
                 :net-payout-amount="penaltyDeductionBreakdown.net"
                 :unpaid-penalty-total="penaltyDeductionBreakdown.unpaidTotal"
-                :remaining-penalty-after="penaltyDeductionBreakdown.remainingAfter"
+                :remaining-penalty-after="
+                  penaltyDeductionBreakdown.remainingAfter
+                "
                 :allocations="penaltyDeductionBreakdown.allocations"
                 :currency="viewingRecord.currency || 'PHP'"
                 :is-locked="penaltyDeductionBreakdown.isLocked"
@@ -1186,6 +1195,7 @@ const adminFooterActions = computed(() => [
                   v-if="isOwnSubmission || auth.isAdmin"
                   :is-disbursed="showSignatureSection"
                   :payout-method="resolvedPayoutMethod || ''"
+                  :reference-number="resolvedPayoutReference || ''"
                   :granted-by="resolvedGrantedBy || ''"
                   :granted-at="resolvedGrantedAt || ''"
                   :granter-signature="resolvedGranterSignature || ''"

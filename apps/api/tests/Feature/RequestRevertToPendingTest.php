@@ -128,7 +128,8 @@ class RequestRevertToPendingTest extends TestCase
             ->assertJsonPath('data.status', 'pending')
             ->assertJsonPath('data.revision_count', 1)
             ->assertJsonPath('data.approved_by', null)
-            ->assertJsonPath('data.approved_at', null);
+            ->assertJsonPath('data.approved_at', null)
+            ->assertJsonPath('data.admin_notes', $reason);
 
         $approvedClaim->refresh();
         $approvedReceipt->refresh();
@@ -166,6 +167,7 @@ class RequestRevertToPendingTest extends TestCase
             'date' => Carbon::now()->toDateString(),
             'status' => 'rejected',
             'revision_count' => 3,
+            'admin_notes' => 'Old rejection note',
             'rejection_comment' => 'Wrong receipt attached',
             'submitted_by_name' => $this->employee->name,
             'source_system' => 'ts',
@@ -182,7 +184,8 @@ class RequestRevertToPendingTest extends TestCase
         $res2->assertOk()
             ->assertJsonPath('data.status', 'pending')
             ->assertJsonPath('data.revision_count', 2)
-            ->assertJsonPath('data.rejection_comment', null);
+            ->assertJsonPath('data.rejection_comment', null)
+            ->assertJsonPath('data.admin_notes', 'Re-opening rejected claim after supervisor clarification.');
 
         Queue::assertPushed(UpdateTsReimbursementStatusJob::class, function ($job) use ($rejectedClaim) {
             return $job->reimbursementId === $rejectedClaim->id && $job->status === 'pending';
@@ -246,8 +249,13 @@ class RequestRevertToPendingTest extends TestCase
             ->assertJsonPath('data.revision_count', 0)
             ->assertJsonMissingPath('data.approved_by');
 
-        // Approval actions remain append-only; status history records transition
-        $this->assertEquals(1, CashAdvanceApprovalAction::where('cash_advance_id', $approvedAdvance->id)->count());
+        // Approval actions remain append-only; status history records transition.
+        // Revert reason is persisted as the latest reviewer note.
+        $this->assertEquals(2, CashAdvanceApprovalAction::where('cash_advance_id', $approvedAdvance->id)->count());
+        $this->assertEquals(
+            'Reverting approval due to budget reallocation check.',
+            CashAdvanceApprovalAction::where('cash_advance_id', $approvedAdvance->id)->latest('id')->first()->comment
+        );
         $this->assertTrue(CashAdvanceStatusHistory::where('cash_advance_id', $approvedAdvance->id)
             ->where('from_status', 'approved')
             ->where('to_status', 'pending')

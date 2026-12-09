@@ -67,7 +67,7 @@ class PrsCashAdvanceService
             ];
         }
 
-        app(PenaltyStrikeService::class)->assertEmailNotPenalized($normalized['employee_email'] ?? null);
+        app(PenaltyStrikeService::class)->assertEmailCanRequestCashAdvance($normalized['employee_email'] ?? null);
 
         try {
             $txResult = DB::transaction(function () use ($normalized, $itineraryId, $ipAddress) {

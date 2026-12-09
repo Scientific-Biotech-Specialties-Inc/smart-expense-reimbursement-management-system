@@ -141,6 +141,8 @@ function buildServerReimbursement(overrides = {}) {
     user_comment: "Original comment",
     expense_category_id: 1,
     event_type: "meal",
+    payout_method: "Bank Transfer",
+    payout_account_last4: "4242",
     report_file_path: null,
     report_template_data: defaultTemplate,
     receipts: [

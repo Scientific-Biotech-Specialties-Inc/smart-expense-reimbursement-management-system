@@ -22,6 +22,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 > **Note for AI Subagents & Developers:** Always consult this file when you need chronological historical context, previous architectural pivots, or design rationale before modifying codebase features or documentation guides.
 
+## [Unreleased] - Dec 9, 2026
+
+### Changed
+- **Admin "Revert to Disbursed" Fallback Sync (`docs/SERMS.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
+  - Updated `docs/SERMS.md` (§4.2, §6.11) to document `POST /api/reimbursements/{id}/payout/revert-to-disbursed` (`confirmed -> disbursed` on dispute-closed payouts with `10–255` char reason + password re-verification), fresh 3-business-day clock, and `PAYOUT_REVERTED_TO_DISBURSED` audit logging.
+- **Structured "Funds Not Received" Dispute Modal & Trigger Fix Sync (`docs/SERMS.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
+  - Updated `docs/SERMS.md` (§4.2, §6.11) to document `payout_disputes.reason_category` (`not_credited`, `wrong_account`, `wrong_amount`), `payout_disputes.actual_amount_received`, optional `reason` details, `PHP 0.00` Penalty Offset exclusion, and shortfall pre-fill in Finance's `PayoutDisputeReviewModal.vue`.
+- **3-Step Pre-Grant Proof Verification Sync (`docs/SERMS.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
+  - Updated `docs/SERMS.md` (§4.2, §6.11) to document `payout_proofs.reimbursement_id` + nullable write-once `payout_id`, `POST /api/reimbursements/{id}/payout/pre-grant-proof` strict auto-verification, and the 3-step `GrantPayoutModal.vue` workflow (Summary -> Proof/Reference Gate -> Signature + Password).
+- **Read-Only Requestor Destination in `GrantPayoutModal.vue` (`docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
+  - Documented removal of the editable `Payout Method` dropdown inside `GrantPayoutModal.vue` because the requestor already dictates the destination method and encrypted account number at submission.
+- **Manual Payout Account Number Encryption & Finance Decryption Sync (`docs/SERMS.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
+  - Updated `docs/SERMS.md` (§4.2, §6.11) to document manual destination `payout_account_number` (plus optional `payout_provider`) required when not selecting `Use Profile Default` or a saved profile account, client AES-256-GCM + RSA transit encryption, encrypted at-rest `payout_account_number_encrypted` (`$hidden` from `audit_logs` and employee payloads), and Finance-only decrypted `Send To Account #` display in `GrantPayoutModal.vue`.
+- **Non-Cash Payout Selection & Reference Enforcement (`docs/SERMS.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
+  - Updated `docs/SERMS.md` (§4.2, §6.11) to add requestor payout method selection (`Use Profile Default`, `Bank Transfer`, `E-wallet`, `Card`, `Visa`, `Other`) across Reimbursements and Cash Advances, remove `Cash` across submission and grant flows, and require explicit transaction reference numbers on Cash Advance disbursements and `Card`/`Visa`/`Other` Reimbursement grants.
+
+### Added
+- **Canonical Spec & Status Dictionary Sync for Reimbursement Payout Automation ([`SERMS.md`](SERMS.md), [`DSD.md`](DSD.md), [`CHANGELOG.md`](CHANGELOG.md), [`DOC_CHANGELOG.md`](DOC_CHANGELOG.md)):**
+  - Updated [`SERMS.md`](SERMS.md) (§4.2, §6.1, §6.11, §7.3) with the Reimbursement Payout Verification, Business-Day Confirmation & Dispute workflow, canonical payout statuses (`pending_proof`, `verifying`, `disbursed`, `confirmed`, `overdue`, `disputed`), and table contracts for `user_payout_accounts`, extended `reimbursements`/`payouts`, strictly append-only `payout_proofs`, and `payout_disputes`.
+  - Synced [`DSD.md`](DSD.md) Status Color Map with `StatusBadge.vue` semantic tokens for `pending_proof`, `verifying`, `confirmed`, `disputed`, and `awaiting_official_pdf`.
+
 ## [Unreleased] - Dec 8, 2026
 
 ### Added

@@ -2,8 +2,9 @@
 
 namespace App\Modules\Users\Models;
 
-use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Foundation\Auth\User as Authenticatable;
 
 class User extends Authenticatable
 {
@@ -37,6 +38,11 @@ class User extends Authenticatable
         'email' => 'string',
         'last_login_at' => 'datetime',
     ];
+
+    public function payoutAccounts(): HasMany
+    {
+        return $this->hasMany(UserPayoutAccount::class, 'user_id');
+    }
 
     public function isAccountingDepartment(): bool
     {

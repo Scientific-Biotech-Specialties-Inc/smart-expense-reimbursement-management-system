@@ -4,11 +4,16 @@ namespace App\Modules\Reimbursements\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use App\Modules\Users\Models\User;
+use App\Modules\Users\Models\UserPayoutAccount;
 use App\Modules\Shared\Traits\ResolvesReportUrl;
 
 class Reimbursement extends Model
 {
     use ResolvesReportUrl;
+
+    public const PAYOUT_CHANNEL_BANK = 'bank';
+    public const PAYOUT_CHANNEL_EWALLET = 'ewallet';
+    public const PAYOUT_CHANNEL_PENALTY_OFFSET = 'penalty_offset';
 
     protected $appends = [
         'report_url',
@@ -49,12 +54,28 @@ class Reimbursement extends Model
         'source_submission_id',
         'prs_activity_id',
         'is_request',
+        'payout_account_id',
+        'payout_channel_type',
+        'payout_method',
+        'payout_method_other',
+        'payout_provider',
+        'payout_account_name',
+        'payout_account_last4',
+        'payout_account_number_encrypted',
+        'use_profile_default',
+    ];
+
+    protected $hidden = [
+        'payout_account_number_encrypted',
     ];
 
     protected $casts = [
         'contract_id' => 'integer',
         'ticket_id' => 'integer',
         'prs_activity_id' => 'integer',
+        'payout_account_id' => 'integer',
+        'use_profile_default' => 'boolean',
+        'payout_account_number_encrypted' => 'encrypted',
         'amount' => 'decimal:2',
         'penalty_deduction_amount' => 'decimal:2',
         'net_payout_amount' => 'decimal:2',
@@ -155,6 +176,23 @@ class Reimbursement extends Model
     public function payout()
     {
         return $this->hasOne(Payout::class);
+    }
+
+    public function preGrantProofs()
+    {
+        return $this->hasMany(PayoutProof::class, 'reimbursement_id')->whereNull('payout_id');
+    }
+
+    public function latestPreGrantProof()
+    {
+        return $this->hasOne(PayoutProof::class, 'reimbursement_id')
+            ->whereNull('payout_id')
+            ->latestOfMany('id');
+    }
+
+    public function payoutAccount()
+    {
+        return $this->belongsTo(UserPayoutAccount::class, 'payout_account_id')->withTrashed();
     }
 
     public function penaltyPayments()

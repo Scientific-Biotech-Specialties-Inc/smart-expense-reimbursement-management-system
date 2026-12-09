@@ -40,16 +40,20 @@ class ReimbursementController extends Controller
      */
     public function store(StoreReimbursementRequest $request)
     {
-        $reimbursement = $this->service->storeReimbursement(
-            $request->user(),
-            $request->validated(),
-            $request->file('report_file')
-        );
+        try {
+            $reimbursement = $this->service->storeReimbursement(
+                $request->user(),
+                $request->validated(),
+                $request->file('report_file')
+            );
 
-        return response()->json([
-            'message' => 'Reimbursement request submitted successfully.',
-            'data' => $reimbursement,
-        ], 201);
+            return response()->json([
+                'message' => 'Reimbursement request submitted successfully.',
+                'data' => $reimbursement,
+            ], 201);
+        } catch (AuthorizationException $e) {
+            return response()->json(['message' => $e->getMessage()], 403);
+        }
     }
 
     /**
@@ -89,6 +93,8 @@ class ReimbursementController extends Controller
             ]);
         } catch (AuthorizationException $e) {
             return response()->json(['message' => $e->getMessage()], 403);
+        } catch (ConflictHttpException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
         } catch (ValidationException $e) {
             return response()->json([
                 'message' => 'The given data was invalid.',
@@ -121,6 +127,8 @@ class ReimbursementController extends Controller
             ]);
         } catch (AuthorizationException $e) {
             return response()->json(['message' => $e->getMessage()], 403);
+        } catch (ConflictHttpException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
         } catch (ValidationException $e) {
             return response()->json([
                 'message' => 'The given data was invalid.',
@@ -150,6 +158,8 @@ class ReimbursementController extends Controller
             ]);
         } catch (AuthorizationException $e) {
             return response()->json(['message' => $e->getMessage()], 403);
+        } catch (ConflictHttpException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
         } catch (ValidationException $e) {
             return response()->json([
                 'message' => 'The given data was invalid.',
@@ -208,6 +218,8 @@ class ReimbursementController extends Controller
             ]);
         } catch (AuthorizationException $e) {
             return response()->json(['message' => $e->getMessage()], 403);
+        } catch (ConflictHttpException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
         }
     }
 

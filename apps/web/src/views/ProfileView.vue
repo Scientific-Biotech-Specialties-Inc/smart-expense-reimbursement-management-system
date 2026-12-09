@@ -6,6 +6,7 @@ import { useToast } from "@/composables/useToast";
 import { formatDate, formatDateTime, getInitials } from "@/utils/formatters";
 import BaseButton from "@/components/base/BaseButton.vue";
 import BaseSignaturePad from "@/components/base/BaseSignaturePad.vue";
+import PayoutAccountsCard from "@/components/profile/PayoutAccountsCard.vue";
 import {
   ArrowLeft,
   User,
@@ -951,6 +952,9 @@ onMounted(() => {
             </div>
           </template>
         </div>
+
+        <!-- Saved Payout Accounts Card -->
+        <PayoutAccountsCard />
       </div>
     </div>
 

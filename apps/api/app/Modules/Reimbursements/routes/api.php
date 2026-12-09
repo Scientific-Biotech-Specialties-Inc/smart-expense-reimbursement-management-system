@@ -7,6 +7,9 @@ use App\Modules\Reimbursements\Http\Controllers\ExpenseCategoryController;
 use App\Modules\Reimbursements\Http\Controllers\PrsReimbursementRequestController;
 use App\Modules\Reimbursements\Http\Controllers\PrsWebhookController;
 use App\Modules\Reimbursements\Http\Controllers\OcrCallbackController;
+use App\Modules\Reimbursements\Http\Controllers\PayoutController;
+use App\Modules\Reimbursements\Http\Controllers\PayoutDisputeController;
+use App\Modules\Reimbursements\Http\Controllers\PayoutProofCallbackController;
 
 Route::post('/prs-requests', PrsReimbursementRequestController::class)->middleware('auth.prs-reimbursement-api');
 Route::post('/webhooks/prs', PrsWebhookController::class)->middleware('throttle:serms-api');
@@ -14,6 +17,9 @@ Route::post('/webhooks/prs', PrsWebhookController::class)->middleware('throttle:
 // AI OCR service callback — authenticated by the AI service API key (bearer token).
 // This route is outside auth.external because the caller is the AI service, not a user.
 Route::post('/receipts/{id}/ocr-callback', OcrCallbackController::class)->middleware('auth.ai-service-api');
+Route::post('/payout-proofs/{id}/ocr-callback', PayoutProofCallbackController::class)
+    ->whereNumber('id')
+    ->middleware('auth.ai-service-api');
 
 Route::middleware(['auth.external', 'throttle:serms-api'])->group(function () {
     Route::get('/', [ReimbursementController::class, 'index']);
@@ -38,6 +44,20 @@ Route::middleware(['auth.external', 'throttle:serms-api'])->group(function () {
     Route::post('/{id}/grant', [ReimbursementController::class, 'grant'])->middleware('throttle:serms-password');
     Route::post('/{id}/revert', [ReimbursementController::class, 'revert'])->middleware('throttle:serms-password');
     Route::post('/{id}/acknowledge', [ReimbursementController::class, 'acknowledge']);
+
+    // Payout verification, override, confirmation, dispute & role-scoped proof URL
+    Route::post('/{id}/payout/pre-grant-proof', [PayoutController::class, 'uploadPreGrantProof'])->whereNumber('id');
+    Route::post('/{id}/payout/proof', [PayoutController::class, 'uploadProof'])->whereNumber('id');
+    Route::post('/{id}/payout/override', [PayoutController::class, 'overrideProof'])->whereNumber('id')->middleware('throttle:serms-password');
+    Route::post('/{id}/payout/confirm', [PayoutController::class, 'confirmReceipt'])->whereNumber('id');
+    Route::get('/{id}/payout/proof-url', [PayoutController::class, 'proofUrl'])->whereNumber('id');
+    Route::post('/{id}/payout/dispute', [PayoutDisputeController::class, 'open'])->whereNumber('id');
+    Route::post('/{id}/payout/revert-to-disbursed', [PayoutDisputeController::class, 'revertToDisbursed'])
+        ->whereNumber('id')
+        ->middleware('throttle:serms-password');
+
+    // Payout Disputes (canonical /api/payout-disputes/* also registered in ReimbursementsServiceProvider; must remain BEFORE dynamic /{id} routes)
+    require __DIR__ . '/payout_disputes.php';
 
     // Dynamic routes must be at the bottom
     Route::get('/{id}', [ReimbursementController::class, 'show']);

@@ -334,24 +334,40 @@ const kpis = computed(() => {
   const k = overviewStore.directory?.kpis || {};
   return [
     {
+      key: "total-employees",
       label: "Total Employees",
       value: k.total_employees ?? 0,
       sub: `${k.penalized_count ?? 0} penalized`,
     },
     {
+      key: "reimbursements",
       label: "Approved Reimbursements",
       value: formatPhpAmount(k.reimbursements_approved_total ?? 0),
       sub: `${k.reimbursements_approved_count ?? 0} approved · ${k.reimbursements_pending_count ?? 0} pending`,
+      alternate: {
+        label: "Total Requested Reimbursements",
+        value: formatPhpAmount(k.reimbursements_pending_total ?? 0),
+      },
     },
     {
+      key: "cash-advances",
       label: "Disbursed Cash Advances",
       value: formatPhpAmount(k.cash_advances_disbursed_total ?? 0),
       sub: `${formatPhpAmount(k.live_outstanding_balance ?? 0)} live outstanding`,
+      alternate: {
+        label: "Total Requested Cash Advances",
+        value: formatPhpAmount(k.cash_advances_pending_total ?? 0),
+      },
     },
     {
+      key: "liquidations",
       label: "Approved Liquidations",
       value: formatPhpAmount(k.liquidations_approved_total ?? 0),
       sub: `${k.liquidations_approved_count ?? 0} settled · ${formatPhpAmount(k.overdue_monetary_total ?? 0)} charges`,
+      alternate: {
+        label: "Total Unliquidated Liquidation Requests",
+        value: formatPhpAmount(k.liquidations_pending_total ?? 0),
+      },
     },
   ];
 });

@@ -40,6 +40,11 @@ class NotificationPreferenceService
             'reimbursement_cancelled',
             'reimbursement_granted',
             'payout_acknowledged',
+            'payout_disbursed',
+            'payout_confirmed',
+            'payout_disputed',
+            'payout_dispute_awaiting_pdf',
+            'payout_dispute_resolved',
             'cash_advance_approved',
             'cash_advance_rejected',
             'cash_advance_revised',
@@ -60,10 +65,13 @@ class NotificationPreferenceService
 
             // Employee: 4. Near-deadline reminders (G2-077 Task 1, G2-078 Task 3)
             'liquidation_due_soon',
-            'liquidation_due_today' => 'near_deadline_reminders',
+            'liquidation_due_today',
+            'payout_confirm_reminder_day1',
+            'payout_confirm_reminder_day3' => 'near_deadline_reminders',
 
             // Employee: 5. Overdue alerts (G2-077 Task 2, G2-078 Task 3)
-            'liquidation_overdue' => 'overdue_alerts',
+            'liquidation_overdue',
+            'payout_overdue' => 'overdue_alerts',
 
             // Admin: 1. New requests from employees (G2-076 Task 1, G2-078 Task 3)
             'admin_reimbursement_submitted',
@@ -73,6 +81,9 @@ class NotificationPreferenceService
             // Admin: 2. Employee notes, signatures, uploads & resubmissions (G2-076 Task 2, G2-078 Task 3)
             'admin_employee_note_added',
             'admin_payout_signed',
+            'admin_payout_confirmed',
+            'admin_payout_disputed',
+            'admin_payout_official_pdf_uploaded',
             'admin_cash_advance_signed',
             'admin_reimbursement_resubmitted',
             'admin_cash_advance_resubmitted',
@@ -81,7 +92,8 @@ class NotificationPreferenceService
             'admin_file_uploaded' => 'admin_employee_updates',
 
             // Admin: 3. Overdue liquidations (G2-077 Task 2, G2-078 Task 3)
-            'admin_liquidation_overdue' => 'admin_overdue_liquidations',
+            'admin_liquidation_overdue',
+            'admin_payout_overdue' => 'admin_overdue_liquidations',
 
             default => null,
         };

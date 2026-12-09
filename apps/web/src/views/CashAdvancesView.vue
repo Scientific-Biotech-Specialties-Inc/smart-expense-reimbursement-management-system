@@ -23,7 +23,16 @@ import { useNotificationDeepLink } from "@/composables/useNotificationDeepLink";
 
 const store = useCashAdvanceStore();
 const auth = useAuthStore();
-const { isPenalized, activeStrikesCount, refreshPenaltyHold } = usePenaltyHoldGuard();
+const { isPenalized, hasMonetaryHold, isCashAdvanceBlocked, activeStrikesCount, refreshPenaltyHold } = usePenaltyHoldGuard();
+const cashAdvanceHoldTooltip = computed(() => {
+  if (isPenalized.value) {
+    return "";
+  }
+  if (hasMonetaryHold.value) {
+    return "Cash Advance requests are paused due to unsettled overdue liquidation charges. Settle your overdue balance in Penalties to re-enable.";
+  }
+  return "";
+});
 const router = useRouter();
 const { addToast } = useToast();
 
@@ -346,15 +355,16 @@ async function confirmDelete(password) {
     >
       <template #actions>
         <PenaltyHoldActionWrapper
-          :is-penalized="isPenalized"
+          :is-penalized="isCashAdvanceBlocked"
           :active-strikes-count="activeStrikesCount"
+          :tooltip-text="cashAdvanceHoldTooltip"
         >
           <BaseButton
             id="request-advance-btn"
             variant="primary"
-            :disabled="isPenalized"
+            :disabled="isCashAdvanceBlocked"
             class="min-h-[42px] px-5 w-full sm:w-fit font-bold whitespace-nowrap"
-            @click="if (!isPenalized) router.push('/cash-advances/new');"
+            @click="if (!isCashAdvanceBlocked) router.push('/cash-advances/new');"
           >
             <Plus class="w-4 h-4" />
             New Request
