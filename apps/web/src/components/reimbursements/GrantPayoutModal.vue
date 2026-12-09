@@ -328,7 +328,7 @@ watch(
     if (shouldPollLegacy || shouldPollPreGrant) {
       pollTimer = setInterval(async () => {
         try {
-          const fresh = await reimbursementStore.fetchOne(recordId);
+          const fresh = await reimbursementStore.fetchOne(recordId, { silent: true });
           if (shouldPollLegacy && fresh?.payout) {
             localPayout.value = fresh.payout;
             if (fresh.payout.status !== "verifying") {
