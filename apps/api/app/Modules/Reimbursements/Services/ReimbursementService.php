@@ -822,6 +822,7 @@ class ReimbursementService
                 'secondary_audit_by' => null,
                 'secondary_audit_note' => null,
                 'rejection_comment' => null,
+                'admin_notes' => $reason,
             ]);
 
             $receiptIds = $reimbursement->receipts()->pluck('receipts.id')->all();

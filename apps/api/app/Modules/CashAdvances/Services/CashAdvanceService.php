@@ -561,6 +561,14 @@ class CashAdvanceService
                 'changed_by' => $user->id,
             ]);
 
+            // Persist the revert reason as the latest reviewer note (frontend reads the last action comment).
+            CashAdvanceApprovalAction::create([
+                'cash_advance_id' => $locked->id,
+                'approver_id' => $user->id,
+                'action' => 'revised',
+                'comment' => $reason,
+            ]);
+
             $afterState = array_merge($locked->fresh()->toArray(), ['comment' => $reason]);
 
             AuditLogService::log(

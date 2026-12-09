@@ -108,9 +108,7 @@ export const useCashAdvanceStore = defineStore("cashAdvance", () => {
         : Number(item.balance ?? item.amount ?? 0),
       adminNotes:
         item.adminNotes ??
-        (normalizedStatus !== "pending" &&
-        item.approval_actions &&
-        item.approval_actions.length
+        (item.approval_actions && item.approval_actions.length
           ? item.approval_actions[item.approval_actions.length - 1].comment
           : null),
       acknowledgedAt:
