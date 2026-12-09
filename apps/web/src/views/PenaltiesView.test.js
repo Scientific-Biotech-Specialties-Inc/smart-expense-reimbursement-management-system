@@ -102,6 +102,11 @@ describe("PenaltiesView", () => {
     await flushPromises();
 
     expect(wrapper.find('[data-testid="standing-counter"]').text()).toBe("2");
+    const strikeCard = wrapper
+      .findAll(".kpi-card")
+      .find((card) => card.text().includes("Total Strike Count"));
+    expect(strikeCard.text()).toContain("Total Strike Count");
+    expect(strikeCard.text()).toContain("3");
     expect(wrapper.find('[data-testid="monetary-total"]').text()).toBe("PHP 1,250.00");
     expect(wrapper.text()).toContain("CA-2026-044");
     expect(wrapper.text()).toContain("RMB-2026-088");
@@ -139,6 +144,10 @@ describe("PenaltiesView", () => {
     await flushPromises();
 
     expect(wrapper.find('[data-testid="standing-counter"]').text()).toBe("0");
+    const strikeCard = wrapper
+      .findAll(".kpi-card")
+      .find((card) => card.text().includes("Total Strike Count"));
+    expect(strikeCard.text()).toContain("0");
     expect(wrapper.find('[data-testid="penalty-status-banner"]').exists()).toBe(false);
     expect(wrapper.text()).toContain("No active strikes recorded. Your account is clear for submissions.");
     expect(wrapper.text()).toContain("No cleared strikes on record yet.");
