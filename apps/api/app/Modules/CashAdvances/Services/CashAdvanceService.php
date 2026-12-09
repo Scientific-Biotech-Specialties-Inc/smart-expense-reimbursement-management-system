@@ -9,6 +9,7 @@ use App\Modules\CashAdvances\Models\CashAdvanceApprovalAction;
 use App\Modules\CashAdvances\Models\CashAdvanceDisbursement;
 use App\Modules\CashAdvances\Models\CashAdvanceStatusHistory;
 use App\Modules\Notifications\Services\NotificationService;
+use App\Modules\Reimbursements\Services\PayoutProofService;
 use App\Modules\Penalties\Services\PenaltyStrikeService;
 use App\Modules\Users\Models\User;
 use App\Modules\Shared\Services\PasswordVerificationService;
@@ -290,11 +291,35 @@ class CashAdvanceService
                     'channel' => ['Cash payout method is not supported because a reference is required.'],
                 ]);
             }
-            $reference = trim((string) ($data['reference'] ?? $data['reference_number'] ?? ''));
-            if ($reference === '') {
-                throw ValidationException::withMessages([
-                    'reference' => ['Reference number is required for disbursement.'],
-                ]);
+            // Parity with reimbursement grants: canonical Bank Transfer / E-wallet
+            // disbursements require a verified pre-grant proof instead of a typed
+            // reference; Card/Visa/Other (and legacy channel-only payloads) keep
+            // the reference-number path.
+            $normalizedMethod = strtolower(trim((string) $payoutMethod));
+            $requiresProof = isset($data['payout_method'])
+                && in_array($normalizedMethod, ['bank transfer', 'e-wallet', 'bank', 'ewallet'], true);
+            $verifiedProof = null;
+            if ($requiresProof) {
+                $proofId = (int) ($data['payout_proof_id'] ?? 0);
+                if ($proofId <= 0) {
+                    throw ValidationException::withMessages([
+                        'payout_proof_id' => ['Disbursement proof is required for Bank Transfer and E-wallet cash advances. Upload and verify proof of payment before disbursing.'],
+                    ]);
+                }
+                $verifiedProof = app(PayoutProofService::class)->assertVerifiedCashAdvancePreGrantProof($advance, $proofId);
+                $reference = trim((string) ($verifiedProof->reference_number ?? ''));
+                if ($reference === '') {
+                    throw ValidationException::withMessages([
+                        'payout_proof_id' => ['Verified proof is missing its reference number. Please upload an updated proof.'],
+                    ]);
+                }
+            } else {
+                $reference = trim((string) ($data['reference'] ?? $data['reference_number'] ?? ''));
+                if ($reference === '') {
+                    throw ValidationException::withMessages([
+                        'reference' => ['Reference number is required for disbursement.'],
+                    ]);
+                }
             }
             $grantedBy = $user->name;
             $granterSignature = $data['granter_signature'] ?? null;
@@ -313,6 +338,7 @@ class CashAdvanceService
                 'payout_method' => $payoutMethod,
                 'payout_method_other' => $payoutMethodOther,
                 'reference_number' => $reference,
+                'payout_proof_id' => $verifiedProof?->id,
                 'granter_signature' => $granterSignature,
             ]);
 
@@ -351,6 +377,7 @@ class CashAdvanceService
                     'reference' => $reference,
                     'payout_method' => $payoutMethod,
                     'payout_method_other' => $payoutMethodOther,
+                    'payout_proof_id' => $verifiedProof?->id,
                     'granted_by' => $grantedBy,
                 ]
             );

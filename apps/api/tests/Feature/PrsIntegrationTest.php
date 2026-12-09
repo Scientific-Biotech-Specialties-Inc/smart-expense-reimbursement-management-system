@@ -329,7 +329,7 @@ class PrsIntegrationTest extends TestCase
         $disbursed = app(CashAdvanceService::class)->disburseAdvance(
             $activeAdvance,
             $admin,
-            ['payout_method' => 'Bank Transfer', 'channel' => 'Bank Transfer', 'reference' => 'PRS-CA-REF-001'],
+            ['payout_method' => 'Card', 'channel' => 'Card', 'reference' => 'PRS-CA-REF-001'],
             'password',
             $disburseReq
         );

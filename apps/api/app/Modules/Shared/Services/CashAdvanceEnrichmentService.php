@@ -180,6 +180,10 @@ class CashAdvanceEnrichmentService
             ]);
         }
 
+        if ($advance->relationLoaded('latestPreGrantProof')) {
+            $advance->setAttribute('latest_pre_grant_proof', $advance->getRelation('latestPreGrantProof'));
+        }
+
         $advance->setAttribute('balance', $advance->outstanding_balance !== null ? (float) $advance->outstanding_balance : (float) ($advance->amount ?? 0));
         $advance->setAttribute('outstanding_balance', $advance->outstanding_balance);
         $advance->setAttribute('expected_liquidation_date', $advance->expected_liquidation_date);

@@ -98,6 +98,18 @@ class CashAdvance extends Model
         return $this->hasOne(CashAdvanceDisbursement::class);
     }
 
+    public function preGrantProofs()
+    {
+        return $this->hasMany(\App\Modules\Reimbursements\Models\PayoutProof::class, 'cash_advance_id')->whereNull('payout_id');
+    }
+
+    public function latestPreGrantProof()
+    {
+        return $this->hasOne(\App\Modules\Reimbursements\Models\PayoutProof::class, 'cash_advance_id')
+            ->whereNull('payout_id')
+            ->latestOfMany('id');
+    }
+
     public function statusHistory()
     {
         return $this->hasMany(CashAdvanceStatusHistory::class);
