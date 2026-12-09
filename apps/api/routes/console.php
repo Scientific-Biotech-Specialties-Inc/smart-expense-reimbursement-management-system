@@ -13,4 +13,9 @@ Schedule::command('receipts:prune-orphans')->daily();
 Schedule::command('penalties:calculate')->daily();
 Schedule::command('notifications:check-liquidation-deadlines')->daily();
 Schedule::command('currencies:sync')->daily();
+Schedule::command('payouts:process-reminders')
+    ->weekdays()
+    ->at('08:00')
+    ->timezone('Asia/Manila')
+    ->withoutOverlapping();
 

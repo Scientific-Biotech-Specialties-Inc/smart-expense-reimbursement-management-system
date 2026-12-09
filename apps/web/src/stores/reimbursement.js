@@ -1,7 +1,8 @@
 import { defineStore } from "pinia";
 import { ref, computed } from "vue";
 import { apiFetch } from "../utils/apiFetch";
-import { withEncryptedPassword } from "../utils/crypto";
+import { unwrapPayload, extractErrorMessage } from "../utils/apiResponse";
+import { encryptPayload, withEncryptedPassword } from "../utils/crypto";
 
 export const useReimbursementStore = defineStore("reimbursement", () => {
   const items = ref([]);
@@ -209,6 +210,7 @@ export const useReimbursementStore = defineStore("reimbursement", () => {
           errJson.errors?.password?.[0] ||
           errJson.errors?.granter_signature?.[0] ||
           errJson.errors?.granted_by?.[0] ||
+          errJson.errors?.payout_proof_id?.[0] ||
           errJson.message ||
           "Failed to grant";
         throw new Error(errMsg);
@@ -287,6 +289,297 @@ export const useReimbursementStore = defineStore("reimbursement", () => {
     }
   }
 
+  function syncPayoutOnItem(id, payout) {
+    if (!payout) return;
+    const index = items.value.findIndex((i) => i.id == id);
+    if (index !== -1) {
+      items.value[index] = { ...items.value[index], payout };
+    }
+    if (currentItem.value?.id == id) {
+      currentItem.value = { ...currentItem.value, payout };
+    }
+  }
+
+  async function uploadPreGrantProof(id, file) {
+    isLoading.value = true;
+    try {
+      const formData = new FormData();
+      formData.append("proof", file);
+      const response = await apiFetch(
+        `/api/serms/reimbursements/${id}/payout/pre-grant-proof`,
+        {
+          method: "POST",
+          body: formData,
+        },
+      );
+      if (!response.ok) {
+        throw new Error(
+          await extractErrorMessage(
+            response,
+            "Failed to verify disbursement proof",
+          ),
+        );
+      }
+      const data = unwrapPayload(await response.json());
+      if (data?.proof) {
+        const index = items.value.findIndex((i) => i.id == id);
+        if (index !== -1) {
+          items.value[index] = {
+            ...items.value[index],
+            latest_pre_grant_proof: data.proof,
+          };
+        }
+        if (currentItem.value?.id == id) {
+          currentItem.value = {
+            ...currentItem.value,
+            latest_pre_grant_proof: data.proof,
+          };
+        }
+      }
+      return data;
+    } catch (e) {
+      console.error(e);
+      throw e;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  async function uploadPayoutProof(id, file) {
+    isLoading.value = true;
+    try {
+      const formData = new FormData();
+      formData.append("proof", file);
+      const response = await apiFetch(`/api/serms/reimbursements/${id}/payout/proof`, {
+        method: "POST",
+        body: formData,
+      });
+      if (!response.ok) {
+        throw new Error(await extractErrorMessage(response, "Failed to upload disbursement proof"));
+      }
+      const data = unwrapPayload(await response.json());
+      if (data?.payout) {
+        const mergedPayout = data.proof
+          ? { ...data.payout, latest_disbursement_proof: data.proof }
+          : data.payout;
+        syncPayoutOnItem(id, mergedPayout);
+      }
+      return data;
+    } catch (e) {
+      console.error(e);
+      throw e;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  async function overridePayoutProof(id, { proof_id = null, reason, password }) {
+    isLoading.value = true;
+    try {
+      const payload = { reason };
+      if (proof_id !== null && proof_id !== undefined) {
+        payload.proof_id = proof_id;
+      }
+      const body = await withEncryptedPassword(password, payload);
+      const response = await apiFetch(`/api/serms/reimbursements/${id}/payout/override`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        throw new Error(await extractErrorMessage(response, "Failed to override payout proof"));
+      }
+      const data = unwrapPayload(await response.json());
+      if (data?.payout) {
+        const mergedPayout = data.proof
+          ? { ...data.payout, latest_disbursement_proof: data.proof }
+          : data.payout;
+        syncPayoutOnItem(id, mergedPayout);
+      }
+      return data;
+    } catch (e) {
+      console.error(e);
+      throw e;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  async function confirmPayoutReceipt(id) {
+    isLoading.value = true;
+    try {
+      const response = await apiFetch(`/api/serms/reimbursements/${id}/payout/confirm`, {
+        method: "POST",
+      });
+      if (!response.ok) {
+        throw new Error(await extractErrorMessage(response, "Failed to confirm payout receipt"));
+      }
+      const updated = unwrapPayload(await response.json());
+      const index = items.value.findIndex((i) => i.id == id);
+      if (index !== -1) items.value[index] = updated;
+      if (currentItem.value?.id == id) currentItem.value = updated;
+      return updated;
+    } catch (e) {
+      console.error(e);
+      throw e;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  async function fetchPayoutProofUrl(id, proofId = null) {
+    const query = proofId ? `?proof_id=${encodeURIComponent(proofId)}` : "";
+    const response = await apiFetch(`/api/serms/reimbursements/${id}/payout/proof-url${query}`);
+    if (!response.ok) {
+      throw new Error(await extractErrorMessage(response, "Failed to load payout proof URL"));
+    }
+    return unwrapPayload(await response.json());
+  }
+
+  async function openPayoutDispute(
+    id,
+    { file, reasonCategory, actualAmountReceived = null, reason = "" },
+  ) {
+    isLoading.value = true;
+    try {
+      const formData = new FormData();
+      formData.append("proof", file);
+      formData.append("reason_category", reasonCategory);
+      if (
+        reasonCategory === "wrong_amount" &&
+        actualAmountReceived !== null &&
+        actualAmountReceived !== undefined &&
+        String(actualAmountReceived).trim() !== ""
+      ) {
+        formData.append("actual_amount_received", String(actualAmountReceived));
+      }
+      if (reason && String(reason).trim() !== "") {
+        formData.append("reason", String(reason).trim());
+      }
+      const response = await apiFetch(`/api/serms/reimbursements/${id}/payout/dispute`, {
+        method: "POST",
+        body: formData,
+      });
+      if (!response.ok) {
+        throw new Error(await extractErrorMessage(response, "Failed to submit payout dispute"));
+      }
+      return unwrapPayload(await response.json());
+    } catch (e) {
+      console.error(e);
+      throw e;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  async function fetchDisputeDetails(disputeId) {
+    const response = await apiFetch(`/api/serms/payout-disputes/${disputeId}`);
+    if (!response.ok) {
+      throw new Error(await extractErrorMessage(response, "Failed to load dispute details"));
+    }
+    return unwrapPayload(await response.json());
+  }
+
+  async function requestOfficialDisputePdf(disputeId, note = "") {
+    isLoading.value = true;
+    try {
+      const response = await apiFetch(`/api/serms/payout-disputes/${disputeId}/request-official-pdf`, {
+        method: "POST",
+        body: JSON.stringify(note ? { note } : {}),
+      });
+      if (!response.ok) {
+        throw new Error(await extractErrorMessage(response, "Failed to request official PDF"));
+      }
+      return unwrapPayload(await response.json());
+    } catch (e) {
+      console.error(e);
+      throw e;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  async function uploadOfficialDisputePdf(disputeId, file) {
+    isLoading.value = true;
+    try {
+      const formData = new FormData();
+      formData.append("proof", file);
+      const response = await apiFetch(`/api/serms/payout-disputes/${disputeId}/official-statement`, {
+        method: "POST",
+        body: formData,
+      });
+      if (!response.ok) {
+        throw new Error(await extractErrorMessage(response, "Failed to upload official statement PDF"));
+      }
+      return unwrapPayload(await response.json());
+    } catch (e) {
+      console.error(e);
+      throw e;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  async function resolvePayoutDispute(
+    disputeId,
+    { outcome, resolution_notes, difference_amount = null, file = null, password },
+  ) {
+    isLoading.value = true;
+    try {
+      const encrypted = await encryptPayload(password);
+      const formData = new FormData();
+      formData.append("outcome", outcome);
+      formData.append("resolution_notes", resolution_notes);
+      if (difference_amount !== null && difference_amount !== undefined && difference_amount !== "") {
+        formData.append("difference_amount", String(difference_amount));
+      }
+      if (file) {
+        formData.append("proof", file);
+      }
+      formData.append("encryptedKey", encrypted.encryptedKey);
+      formData.append("iv", encrypted.iv);
+      formData.append("ciphertext", encrypted.ciphertext);
+
+      const response = await apiFetch(`/api/serms/payout-disputes/${disputeId}/resolve`, {
+        method: "POST",
+        body: formData,
+      });
+      if (!response.ok) {
+        throw new Error(await extractErrorMessage(response, "Failed to resolve payout dispute"));
+      }
+      return unwrapPayload(await response.json());
+    } catch (e) {
+      console.error(e);
+      throw e;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  async function revertPayoutToDisbursed(id, { reason, password }) {
+    isLoading.value = true;
+    try {
+      const body = await withEncryptedPassword(password, { reason });
+      const response = await apiFetch(
+        `/api/serms/reimbursements/${id}/payout/revert-to-disbursed`,
+        {
+          method: "POST",
+          body: JSON.stringify(body),
+        },
+      );
+      if (!response.ok) {
+        throw new Error(
+          await extractErrorMessage(response, "Failed to revert payout to disbursed"),
+        );
+      }
+      return unwrapPayload(await response.json());
+    } catch (e) {
+      console.error(e);
+      throw e;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
   return {
     items,
     currentItem,
@@ -300,6 +593,17 @@ export const useReimbursementStore = defineStore("reimbursement", () => {
     grant,
     revert,
     acknowledgePayout,
+    uploadPreGrantProof,
+    uploadPayoutProof,
+    overridePayoutProof,
+    confirmPayoutReceipt,
+    fetchPayoutProofUrl,
+    openPayoutDispute,
+    fetchDisputeDetails,
+    requestOfficialDisputePdf,
+    uploadOfficialDisputePdf,
+    resolvePayoutDispute,
+    revertPayoutToDisbursed,
     updateRequest,
     deleteRequest,
   };

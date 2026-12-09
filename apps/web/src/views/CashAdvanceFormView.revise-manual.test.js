@@ -26,6 +26,8 @@ describe("CashAdvanceFormView & SbsiReportDocumentEditor — manual-mode and rep
       amount: 5000,
       expected_disbursement_date: "2026-10-15",
       expected_liquidation_date: "2026-10-25",
+      payout_method: "Bank Transfer",
+      payout_account_last4: "4242",
       report_template_data: {
         type: "cash-advance",
         date: "2026-10-12",

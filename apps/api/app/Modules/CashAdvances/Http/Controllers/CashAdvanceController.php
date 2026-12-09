@@ -46,18 +46,19 @@ class CashAdvanceController extends Controller
         'penalties',
         'liquidations',
         'document',
+        'payoutAccount',
     ];
 
     /**
      * Enrich a single CashAdvance model with Unified Roadmap computed fields.
      * Keeps SQL aggregate for penalties_total but falls back to collection sum if not eager-summed.
      */
-    private function enrichAdvance(CashAdvance $advance): CashAdvance
+    private function enrichAdvance(CashAdvance $advance, ?bool $canManage = null): CashAdvance
     {
-        $this->enrichmentService->enrich($advance, true);
+        $canManage ??= request()?->user()?->can('serms.cash_advances.manage') ?? false;
+        $this->enrichmentService->enrich($advance, true, $canManage);
 
         if ($advance->getAttribute('audit_trail') === null) {
-            $canManage = request()?->user()?->can('serms.cash_advances.manage') ?? false;
             AuditLogService::enrichCashAdvance($advance, $canManage);
         }
 
@@ -87,7 +88,7 @@ class CashAdvanceController extends Controller
 
         $advances = $query->get();
         AuditLogService::enrichCashAdvances($advances, $canManage);
-        $enriched = $advances->map(fn (CashAdvance $a) => $this->enrichAdvance($a));
+        $enriched = $advances->map(fn (CashAdvance $a) => $this->enrichAdvance($a, $canManage));
 
         return response()->json($enriched);
     }
@@ -99,11 +100,15 @@ class CashAdvanceController extends Controller
     {
         Gate::authorize('create', CashAdvance::class);
 
-        $advance = $this->service->createAdvance(
-            $request->user(),
-            $request->validated(),
-            $request->file('documents', [])
-        );
+        try {
+            $advance = $this->service->createAdvance(
+                $request->user(),
+                $request->validated(),
+                $request->file('documents', [])
+            );
+        } catch (AuthorizationException $e) {
+            return response()->json(['message' => $e->getMessage()], 403);
+        }
 
         $advance->load(self::ADVANCE_WITH);
         $advance->loadSum('penalties as penalties_total', 'penalty_amount');
@@ -369,12 +374,16 @@ class CashAdvanceController extends Controller
             return response()->json(['message' => 'Only pending or revise cash advances can be edited.'], 409);
         }
 
-        $advance = $this->service->updateAdvance(
-            $advance,
-            $request->user(),
-            $request->validated(),
-            $request->file('documents', [])
-        );
+        try {
+            $advance = $this->service->updateAdvance(
+                $advance,
+                $request->user(),
+                $request->validated(),
+                $request->file('documents', [])
+            );
+        } catch (AuthorizationException $e) {
+            return response()->json(['message' => $e->getMessage()], 403);
+        }
 
         $advance->load(self::ADVANCE_WITH);
         $advance->loadSum('penalties as penalties_total', 'penalty_amount');

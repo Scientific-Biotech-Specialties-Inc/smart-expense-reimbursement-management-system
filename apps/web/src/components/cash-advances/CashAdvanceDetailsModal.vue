@@ -18,6 +18,7 @@ import BaseAuditTrail from "@/components/base/BaseAuditTrail.vue";
 import PayoutSignaturesSection from "@/components/payouts/PayoutSignaturesSection.vue";
 import SbsiReportPreviewModal from "@/components/base/SbsiReportPreviewModal.vue";
 import { formatPeso, formatDate } from "@/utils/formatters";
+import { formatRequestedPayoutSummary } from "@/utils/payoutFormatters";
 import { getFileUrl } from "@/utils/fileUtils";
 import { downloadSbsiReportPdf } from "@/utils/sbsiPdfGenerator";
 import {
@@ -337,6 +338,18 @@ const resolvedPayoutMethod = computed(() => {
   }
   return method;
 });
+
+const requestedPayoutSummary = computed(() =>
+  formatRequestedPayoutSummary(props.record),
+);
+
+const resolvedPayoutReference = computed(
+  () =>
+    payoutMeta.value?.reference_number ||
+    disbursementMeta.value?.reference_number ||
+    props.record?.reference_number ||
+    null,
+);
 
 const resolvedGrantedBy = computed(
   () =>
@@ -898,6 +911,14 @@ async function confirmAdminDecision() {
                   {{ record.purpose || "--" }}
                 </p>
               </div>
+              <div v-if="requestedPayoutSummary" data-testid="summary-requested-payout">
+                <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
+                  Requested Payout Method
+                </p>
+                <p class="text-sm font-medium text-slate-700 tabular-nums">
+                  {{ requestedPayoutSummary }}
+                </p>
+              </div>
               <div v-if="record.contract_id">
                 <p class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">
                   Linked CMS Contract
@@ -1034,6 +1055,7 @@ async function confirmAdminDecision() {
                 v-if="isOwnSubmission || auth.isAdmin"
                 :is-disbursed="showSignatureSection"
                 :payout-method="resolvedPayoutMethod || ''"
+                :reference-number="resolvedPayoutReference || ''"
                 :granted-by="resolvedGrantedBy || ''"
                 :granted-at="resolvedGrantedAt || ''"
                 :granter-signature="resolvedGranterSignature || ''"
@@ -1228,6 +1250,7 @@ async function confirmAdminDecision() {
       :record="record"
       :default-granted-by="auth?.user?.name || ''"
       :is-submitting="isAdminDecisionSubmitting"
+      :is-cash-advance="true"
       title="Disburse Cash Advance"
       confirm-title="Confirm Cash Advance Handover"
       submit-label="Submit Disbursement"

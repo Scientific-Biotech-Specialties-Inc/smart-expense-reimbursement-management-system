@@ -292,6 +292,7 @@ class PenaltyModuleTest extends TestCase
             'approved_by' => $this->admin->name,
             'granted_by' => $this->admin->name,
             'payout_method' => 'Cash',
+            'status' => Payout::STATUS_DISBURSED,
             'amount' => 900.00,
             'granter_signature' => 'data:image/png;base64,granterSig',
         ]);
@@ -550,6 +551,7 @@ class PenaltyModuleTest extends TestCase
             'approved_by' => $this->admin->name,
             'granted_by' => $this->admin->name,
             'payout_method' => 'Cash',
+            'status' => Payout::STATUS_DISBURSED,
             'amount' => 1250.00,
             'granter_signature' => 'data:image/png;base64,granterSig',
         ]);
@@ -573,6 +575,7 @@ class PenaltyModuleTest extends TestCase
             'approved_by' => $this->admin->name,
             'granted_by' => $this->admin->name,
             'payout_method' => 'Bank Transfer',
+            'status' => Payout::STATUS_DISBURSED,
             'amount' => 850.00,
             'granter_signature' => 'data:image/png;base64,granterSig',
         ]);
@@ -594,6 +597,7 @@ class PenaltyModuleTest extends TestCase
             'approved_by' => $this->admin->name,
             'granted_by' => $this->admin->name,
             'payout_method' => 'Cash',
+            'status' => Payout::STATUS_DISBURSED,
             'amount' => 500.00,
             'granter_signature' => 'data:image/png;base64,granterSig',
         ]);
@@ -654,6 +658,7 @@ class PenaltyModuleTest extends TestCase
             'approved_by' => $this->admin->name,
             'granted_by' => $this->admin->name,
             'payout_method' => 'Cash',
+            'status' => Payout::STATUS_DISBURSED,
             'amount' => 450.00,
             'granter_signature' => 'data:image/png;base64,granterSig',
         ]);

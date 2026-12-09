@@ -10,6 +10,9 @@ import BaseKpiGrid from "@/components/base/BaseKpiGrid.vue";
 import BaseUtilityToolbar from "@/components/base/BaseUtilityToolbar.vue";
 import PayoutsTable from "@/components/payouts/PayoutsTable.vue";
 import PayoutDetailsModal from "@/components/payouts/PayoutDetailsModal.vue";
+import DisputePayoutModal from "@/components/payouts/DisputePayoutModal.vue";
+import PayoutDisputeReviewModal from "@/components/payouts/PayoutDisputeReviewModal.vue";
+import DecisionConfirmationModal from "@/components/base/DecisionConfirmationModal.vue";
 import { formatPeso } from "@/utils/formatters";
 import { usePayoutFilters } from "@/composables/payouts/usePayoutFilters";
 import { useNotificationDeepLink } from "@/composables/useNotificationDeepLink";
@@ -212,6 +215,12 @@ const payoutKpis = computed(() => {
 
 const viewingRecord = ref(null);
 const isAcknowledgeSubmitting = ref(false);
+const disputingRecord = ref(null);
+const reviewingDisputeId = ref(null);
+const revertingPayoutRecord = ref(null);
+const revertPayoutReason = ref("");
+const revertPayoutPassword = ref("");
+const isRevertPayoutSubmitting = ref(false);
 
 function openDetails(row) {
   viewingRecord.value = row;
@@ -219,6 +228,90 @@ function openDetails(row) {
 
 function closeDetails() {
   viewingRecord.value = null;
+}
+
+async function refreshAndSyncViewingRecord(target) {
+  await store.fetchAll();
+  refreshPenaltyHold();
+  if (!target) return;
+  const updated = tableRows.value.find(
+    (r) => String(r.id) === String(target.id) && r.type === target.type,
+  );
+  if (updated) {
+    viewingRecord.value = updated;
+  } else {
+    closeDetails();
+  }
+}
+
+async function handleConfirmReceipt(record) {
+  const target = record || viewingRecord.value;
+  if (!target) return;
+  isAcknowledgeSubmitting.value = true;
+  try {
+    await store.confirmPayoutReceipt(target.rawId ?? target.id);
+    addToast({ message: "Payout receipt confirmed!", type: "success" });
+    await refreshAndSyncViewingRecord(target);
+  } catch (e) {
+    addToast({
+      message: e.message || "Failed to confirm payout receipt",
+      type: "error",
+    });
+  } finally {
+    isAcknowledgeSubmitting.value = false;
+  }
+}
+
+function handleOpenDispute(record) {
+  disputingRecord.value = record || viewingRecord.value;
+}
+
+function handleReviewDispute(disputeId) {
+  reviewingDisputeId.value = disputeId;
+}
+
+async function handleDisputeChanged() {
+  addToast({ message: "Dispute status updated.", type: "success" });
+  await refreshAndSyncViewingRecord(viewingRecord.value);
+}
+
+function handleOpenRevertPayout(record) {
+  revertingPayoutRecord.value = record || viewingRecord.value;
+  revertPayoutReason.value = "";
+  revertPayoutPassword.value = "";
+}
+
+function closeRevertPayoutModal() {
+  revertingPayoutRecord.value = null;
+  revertPayoutReason.value = "";
+  revertPayoutPassword.value = "";
+}
+
+async function handleConfirmRevertPayout() {
+  if (!revertingPayoutRecord.value || isRevertPayoutSubmitting.value) return;
+  const target = revertingPayoutRecord.value;
+  isRevertPayoutSubmitting.value = true;
+  try {
+    await store.revertPayoutToDisbursed(target.rawId ?? target.id, {
+      reason: revertPayoutReason.value.trim(),
+      password: revertPayoutPassword.value,
+    });
+    addToast({
+      message: "Payout reverted to Disbursed with a fresh 3-business-day timer.",
+      type: "success",
+    });
+    closeRevertPayoutModal();
+    await refreshAndSyncViewingRecord(viewingRecord.value || target);
+  } catch (e) {
+    addToast({
+      title: "Revert Failed",
+      message: e.message || "Failed to revert payout to disbursed.",
+      type: "error",
+      duration: 6000,
+    });
+  } finally {
+    isRevertPayoutSubmitting.value = false;
+  }
 }
 
 async function handleAcknowledge(signature) {
@@ -426,6 +519,42 @@ onMounted(async () => {
       :is-submitting="isAcknowledgeSubmitting"
       @close="closeDetails"
       @acknowledge="handleAcknowledge"
+      @confirm-receipt="handleConfirmReceipt"
+      @open-dispute="handleOpenDispute"
+      @review-dispute="handleReviewDispute"
+      @revert-to-disbursed="handleOpenRevertPayout"
+      @official-pdf-uploaded="handleDisputeChanged"
+    />
+
+    <DisputePayoutModal
+      :is-open="Boolean(disputingRecord)"
+      :record="disputingRecord"
+      @close="disputingRecord = null"
+      @submitted="handleDisputeChanged"
+    />
+
+    <PayoutDisputeReviewModal
+      :is-open="Boolean(reviewingDisputeId)"
+      :dispute-id="reviewingDisputeId"
+      @close="reviewingDisputeId = null"
+      @resolved="handleDisputeChanged"
+      @updated="handleDisputeChanged"
+    />
+
+    <DecisionConfirmationModal
+      :is-open="Boolean(revertingPayoutRecord)"
+      mode="revert"
+      z-index-class="z-[60]"
+      title="Revert Payout to Disbursed"
+      description="Reopen this dispute-closed payout back to Disbursed with a fresh 3-business-day confirmation window."
+      step-one-description="Explain why this payout is being reverted back to Disbursed (10-255 characters)."
+      confirm-label="Revert to Disbursed"
+      comment-placeholder="e.g. Bank trace showed transfer bounced after dispute closure."
+      :is-submitting="isRevertPayoutSubmitting"
+      v-model:comment="revertPayoutReason"
+      v-model:password="revertPayoutPassword"
+      @close="closeRevertPayoutModal"
+      @confirm="handleConfirmRevertPayout"
     />
   </div>
 </template>

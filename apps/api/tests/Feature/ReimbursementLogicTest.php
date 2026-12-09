@@ -722,6 +722,7 @@ class ReimbursementLogicTest extends TestCase
             'granted_by' => 'Cashier Jane',
             'payout_method' => 'Other',
             'payout_method_other' => 'GCash Corporate',
+            'reference_number' => 'GCASH-CORP-9001',
             'granter_signature' => 'data:image/png;base64,granterSig',
         ]);
 
@@ -731,6 +732,7 @@ class ReimbursementLogicTest extends TestCase
         $this->assertEquals('Finance Approver', $response->json('data.payout.approved_by'));
         $this->assertEquals('Other', $response->json('data.payout.payout_method'));
         $this->assertEquals('GCash Corporate', $response->json('data.payout.payout_method_other'));
+        $this->assertEquals('GCASH-CORP-9001', $response->json('data.payout.reference_number'));
         $this->assertEquals('3500.00', $response->json('data.payout.amount'));
 
         // Duplicate grant is blocked (G2-047)
@@ -739,7 +741,8 @@ class ReimbursementLogicTest extends TestCase
             'Accept' => 'application/json',
         ])->postJson('/api/reimbursements/' . $reimbursement->id . '/grant', [
             'granted_by' => 'Cashier Jane',
-            'payout_method' => 'Cash',
+            'payout_method' => 'Card',
+            'reference_number' => 'CARD-DUP-001',
             'granter_signature' => 'data:image/png;base64,granterSig',
         ]);
         $secondGrant->assertStatus(403);

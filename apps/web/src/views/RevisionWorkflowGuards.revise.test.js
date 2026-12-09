@@ -133,6 +133,8 @@ describe("Revision workflow edge cases (manual markers, submit bypass, signature
       amount: "5000.00",
       expected_disbursement_date: "2026-12-10",
       expected_liquidation_date: "2026-12-20",
+      payout_method: "Bank Transfer",
+      payout_account_last4: "4242",
       report_file_path: null,
       report_template_data: {
         type: "cash_advance",
@@ -173,6 +175,8 @@ describe("Revision workflow edge cases (manual markers, submit bypass, signature
       amount: "5000.00",
       expected_disbursement_date: "2026-12-10",
       expected_liquidation_date: "2026-12-20",
+      payout_method: "Bank Transfer",
+      payout_account_last4: "4242",
       report_file_path: "reports/ca-77.pdf",
       report_template_data: { mode: "manual" },
     });
@@ -202,6 +206,8 @@ describe("Revision workflow edge cases (manual markers, submit bypass, signature
       status: "revise",
       admin_notes: "Fix report",
       user_comment: "Initial comment",
+      payout_method: "Bank Transfer",
+      payout_account_last4: "4242",
       report_file_path: "reports/existing.pdf",
       report_template_data: { mode: "manual" },
       receipts: [
@@ -246,6 +252,8 @@ describe("Revision workflow edge cases (manual markers, submit bypass, signature
       status: "revise",
       admin_notes: "Fix receipt",
       user_comment: "Initial comment",
+      payout_method: "Bank Transfer",
+      payout_account_last4: "4242",
       report_file_path: null,
       report_template_data: {
         type: "reimbursement",

@@ -98,6 +98,7 @@ export const useCashAdvanceStore = defineStore("cashAdvance", () => {
         payout?.payout_method ||
         disbursement?.payout_method ||
         disbursement?.channel ||
+        item.payout_method ||
         item.payoutMethod ||
         null,
       // outstanding_balance is DB-authoritative. Fall back to full amount for
@@ -257,6 +258,7 @@ export const useCashAdvanceStore = defineStore("cashAdvance", () => {
       for (const key of [
         "channel",
         "reference",
+        "reference_number",
         "granted_by",
         "payout_method",
         "payout_method_other",

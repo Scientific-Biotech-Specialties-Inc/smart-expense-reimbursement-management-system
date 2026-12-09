@@ -117,7 +117,9 @@ describe("ReimbursementFormView — Submit Confirmation Modal", () => {
   it("opens confirmation modal when submit button is clicked instead of submitting immediately", async () => {
     const wrapper = mountForm();
 
-    // Set report file so canProceed is true
+    // Set report file and payout method so canProceed is true
+    await wrapper.find('[data-testid="payout-method-select"]').setValue("Bank Transfer");
+    await wrapper.find('[data-testid="payout-account-number-input"]').setValue("1234-5678-9012");
     wrapper.vm.reportFile = new File(["dummy"], "report.pdf", { type: "application/pdf" });
     await wrapper.vm.$nextTick();
 
@@ -147,6 +149,8 @@ describe("ReimbursementFormView — Submit Confirmation Modal", () => {
 
   it("closes confirmation modal and does not submit if user cancels", async () => {
     const wrapper = mountForm();
+    await wrapper.find('[data-testid="payout-method-select"]').setValue("Bank Transfer");
+    await wrapper.find('[data-testid="payout-account-number-input"]').setValue("1234-5678-9012");
     wrapper.vm.reportFile = new File(["dummy"], "report.pdf", { type: "application/pdf" });
     await wrapper.vm.$nextTick();
 
@@ -170,6 +174,8 @@ describe("ReimbursementFormView — Submit Confirmation Modal", () => {
 
   it("submits the request when user clicks Done in confirmation modal", async () => {
     const wrapper = mountForm();
+    await wrapper.find('[data-testid="payout-method-select"]').setValue("Bank Transfer");
+    await wrapper.find('[data-testid="payout-account-number-input"]').setValue("1234-5678-9012");
     wrapper.vm.reportFile = new File(["dummy"], "report.pdf", { type: "application/pdf" });
     await wrapper.vm.$nextTick();
 

@@ -281,4 +281,33 @@ describe("useReimbursementSubmit — userComment handling", () => {
     expect(updateForm.get("ticket_id")).toBeNull();
     expect(updateForm.get("ticket_number")).toBeNull();
   });
+
+  it("appends payout_account_id and payout_channel_type on submit and allows clearing on update", async () => {
+    const { submitReimbursement, updateReimbursement } = useReimbursementSubmit(emit, router);
+    const reportFile = new File(["dummy"], "report.pdf", { type: "application/pdf" });
+
+    await submitReimbursement({
+      receipts: [validReceipt],
+      reportFile,
+      totalAmount: 250,
+      payoutAccountId: 12,
+      payoutChannelType: "ewallet",
+    });
+
+    const submitForm = submitMock.mock.calls[0][0];
+    expect(submitForm.get("payout_account_id")).toBe("12");
+    expect(submitForm.get("payout_channel_type")).toBe("ewallet");
+
+    await updateReimbursement(9, {
+      receipts: [validReceipt],
+      reportFile: null,
+      totalAmount: 250,
+      payoutAccountId: null,
+      payoutChannelType: null,
+    });
+
+    const updateForm = updateRequestMock.mock.calls[0][1];
+    expect(updateForm.get("payout_account_id")).toBe("");
+    expect(updateForm.get("payout_channel_type")).toBe("");
+  });
 });

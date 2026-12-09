@@ -128,6 +128,8 @@ describe("ReimbursementFormView — SBSI Report Template Integration", () => {
     const submitBtn = wrapper.find("button.btn-cta");
     expect(submitBtn.attributes("disabled")).toBeDefined();
 
+    await wrapper.find('[data-testid="payout-method-select"]').setValue("Bank Transfer");
+    await wrapper.find('[data-testid="payout-account-number-input"]').setValue("1234-5678-9012");
     await wrapper.find('[data-testid="field-purpose"]').setValue("Client site visit");
     await flushPromises();
 
@@ -140,6 +142,8 @@ describe("ReimbursementFormView — SBSI Report Template Integration", () => {
     const wrapper = mountView();
     await flushPromises();
 
+    await wrapper.find('[data-testid="payout-method-select"]').setValue("Bank Transfer");
+    await wrapper.find('[data-testid="payout-account-number-input"]').setValue("1234-5678-9012");
     await wrapper.find('[data-testid="field-purpose"]').setValue("Client site visit");
     await flushPromises();
     const submitBtn = wrapper.find("button.btn-cta");
@@ -228,6 +232,8 @@ describe("ReimbursementFormView — SBSI Report Template Integration", () => {
     const wrapper = mountView();
     await flushPromises();
 
+    await wrapper.find('[data-testid="payout-method-select"]').setValue("Bank Transfer");
+    await wrapper.find('[data-testid="payout-account-number-input"]').setValue("1234-5678-9012");
     await wrapper.find('[data-testid="field-purpose"]').setValue("Client site visit");
     await wrapper.find('[data-testid="breakdown-add"]').trigger("click");
     await wrapper.find('[data-testid="breakdown-description-1"]').setValue("Parking fee");

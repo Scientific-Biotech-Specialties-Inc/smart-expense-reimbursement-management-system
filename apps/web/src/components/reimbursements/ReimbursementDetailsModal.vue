@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { useAuthStore } from "@/stores/auth";
 import { formatAmount, formatDate } from "@/utils/formatters";
+import { formatRequestedPayoutSummary } from "@/utils/payoutFormatters";
 import BaseButton from "@/components/base/BaseButton.vue";
 import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
 import BaseModalTabs from "@/components/base/BaseModalTabs.vue";
@@ -97,6 +98,17 @@ const resolvedPayoutMethod = computed(() => {
   }
   return method;
 });
+
+const requestedPayoutSummary = computed(() =>
+  formatRequestedPayoutSummary(props.viewingRecord),
+);
+
+const resolvedPayoutReference = computed(
+  () =>
+    payoutMeta.value?.reference_number ||
+    props.viewingRecord?.reference_number ||
+    null,
+);
 
 const resolvedGrantedBy = computed(
   () => payoutMeta.value?.granted_by || props.viewingRecord?.granted_by || null,
@@ -945,6 +957,17 @@ const adminFooterActions = computed(() => [
                   </p>
                 </div>
 
+                <div v-if="requestedPayoutSummary" data-testid="summary-requested-payout">
+                  <p
+                    class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
+                  >
+                    Requested Payout Method
+                  </p>
+                  <p class="text-sm font-medium text-slate-700 tabular-nums">
+                    {{ requestedPayoutSummary }}
+                  </p>
+                </div>
+
                 <div
                   v-if="
                     ['approved', 'granted'].includes(
@@ -1172,6 +1195,7 @@ const adminFooterActions = computed(() => [
                   v-if="isOwnSubmission || auth.isAdmin"
                   :is-disbursed="showSignatureSection"
                   :payout-method="resolvedPayoutMethod || ''"
+                  :reference-number="resolvedPayoutReference || ''"
                   :granted-by="resolvedGrantedBy || ''"
                   :granted-at="resolvedGrantedAt || ''"
                   :granter-signature="resolvedGranterSignature || ''"

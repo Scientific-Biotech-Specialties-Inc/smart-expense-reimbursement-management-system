@@ -2,7 +2,10 @@
 import { computed, ref, watch } from "vue";
 import { getActivePinia } from "pinia";
 import { useAuthStore } from "@/stores/auth";
+import { useReimbursementStore } from "@/stores/reimbursement";
+import { useToast } from "@/composables/useToast";
 import { formatAmount, formatDate } from "@/utils/formatters";
+import { validatePayoutProofFile } from "@/utils/fileUtils";
 import {
   getPayoutTypeLabel,
   getPayoutTypeBadgeClass,
@@ -12,6 +15,8 @@ import StatusBadge from "@/components/base/StatusBadge.vue";
 import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
 import MustSignBadge from "@/components/base/MustSignBadge.vue";
 import BaseButton from "@/components/base/BaseButton.vue";
+import ConfirmModal from "@/components/base/ConfirmModal.vue";
+import ImagePreviewModal from "@/components/base/ImagePreviewModal.vue";
 import BaseModalTabs from "@/components/base/BaseModalTabs.vue";
 import BaseSignaturePad from "@/components/base/BaseSignaturePad.vue";
 import BaseAuditTrail from "@/components/base/BaseAuditTrail.vue";
@@ -20,9 +25,11 @@ import {
   CA_SIGNING_GRACE_DAYS,
   computeSigningDeadline,
 } from "@/utils/liquidationPenalties";
-import { X, PenTool, CheckCircle2 } from "lucide-vue-next";
+import { X, PenTool, CheckCircle2, FileText, AlertTriangle, ShieldAlert, RotateCcw } from "lucide-vue-next";
 
 const auth = getActivePinia() ? useAuthStore() : null;
+const reimbursementStore = getActivePinia() ? useReimbursementStore() : null;
+const { addToast } = useToast();
 
 const props = defineProps({
   record: {
@@ -39,11 +46,27 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["close", "acknowledge"]);
+const emit = defineEmits([
+  "close",
+  "acknowledge",
+  "confirm-receipt",
+  "open-dispute",
+  "review-dispute",
+  "revert-to-disbursed",
+  "official-pdf-uploaded",
+]);
 
 const activeTab = ref("signatures");
 const employeeSignature = ref("");
 const scrollContainerRef = ref(null);
+const isConfirmReceiptOpen = ref(false);
+const isProofLoading = ref(false);
+const proofLoadError = ref("");
+const previewImageUrl = ref("");
+const isPreviewOpen = ref(false);
+const officialPdfFile = ref(null);
+const officialPdfError = ref("");
+const isUploadingOfficialPdf = ref(false);
 
 const { canScrollLeft, canScrollRight, scrollToActive } = useHorizontalScroll(
   scrollContainerRef,
@@ -124,7 +147,78 @@ const canSign = computed(() =>
   Boolean(
     props.record &&
       !props.record.acknowledged &&
+      !["pending_proof", "verifying", "disputed"].includes(
+        String(props.record?.payout?.status || ""),
+      ) &&
+      !(
+        props.record?.payout?.active_dispute ||
+        props.record?.payout?.activeDispute ||
+        props.record?.active_dispute
+      ) &&
       (!props.isAdmin || isOwnSubmission.value),
+  ),
+);
+
+const payoutObj = computed(() => props.record?.payout || null);
+const payoutStatus = computed(() => String(payoutObj.value?.status || ""));
+const activeDispute = computed(
+  () => payoutObj.value?.active_dispute || payoutObj.value?.activeDispute || props.record?.active_dispute || null,
+);
+const responseDueAt = computed(
+  () => payoutObj.value?.response_due_at || props.record?.response_due_at || null,
+);
+const hasDisbursementProof = computed(() =>
+  Boolean(
+    payoutObj.value?.latest_disbursement_proof ||
+      payoutObj.value?.latestDisbursementProof ||
+      ["disbursed", "confirmed", "overdue", "disputed"].includes(payoutStatus.value),
+  ),
+);
+const canConfirmReceipt = computed(() =>
+  Boolean(
+    props.record &&
+      props.record.type !== "cash_advance" &&
+      isOwnSubmission.value &&
+      ["disbursed", "overdue"].includes(payoutStatus.value) &&
+      !props.record.acknowledged,
+  ),
+);
+const isPenaltyOffset = computed(() => {
+  const method = String(
+    payoutObj.value?.payout_method || props.record?.payoutMethod || "",
+  )
+    .trim()
+    .toLowerCase();
+  const netAmount = Number(payoutObj.value?.amount ?? props.record?.amount ?? 0);
+  return method === "penalty offset" || netAmount <= 0;
+});
+const canOpenDispute = computed(
+  () => canConfirmReceipt.value && !activeDispute.value && !isPenaltyOffset.value,
+);
+const isAwaitingOfficialPdf = computed(() =>
+  Boolean(isOwnSubmission.value && activeDispute.value?.status === "awaiting_official_pdf"),
+);
+const canReviewDispute = computed(() =>
+  Boolean(props.isAdmin && activeDispute.value?.id),
+);
+const latestResolvedDispute = computed(
+  () =>
+    payoutObj.value?.latest_resolved_dispute ||
+    payoutObj.value?.latestResolvedDispute ||
+    props.record?.latest_resolved_dispute ||
+    null,
+);
+const canRevertToDisbursed = computed(() =>
+  Boolean(
+    props.isAdmin &&
+      !isOwnSubmission.value &&
+      props.record &&
+      props.record.type !== "cash_advance" &&
+      payoutStatus.value === "confirmed" &&
+      !activeDispute.value &&
+      ["resolved_confirmed", "resolved_fee_only", "resolved_tampered"].includes(
+        String(latestResolvedDispute.value?.status || ""),
+      ),
   ),
 );
 
@@ -203,6 +297,66 @@ function handleAcknowledge() {
   if (!employeeSignature.value || props.isSubmitting) return;
   emit("acknowledge", employeeSignature.value);
 }
+
+function handleConfirmReceipt() {
+  isConfirmReceiptOpen.value = false;
+  emit("confirm-receipt", props.record);
+}
+
+async function handleViewProof() {
+  const recordId = props.record?.rawId ?? props.record?.id;
+  if (!recordId || !reimbursementStore?.fetchPayoutProofUrl || isProofLoading.value) return;
+  isProofLoading.value = true;
+  proofLoadError.value = "";
+  try {
+    const payload = await reimbursementStore.fetchPayoutProofUrl(recordId);
+    const url = payload?.url;
+    const mime = String(payload?.mime_type || "").toLowerCase();
+    if (!url) throw new Error("Proof URL unavailable.");
+    if (mime.startsWith("image/")) {
+      previewImageUrl.value = url;
+      isPreviewOpen.value = true;
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  } catch (e) {
+    proofLoadError.value = e.message || "Unable to load disbursement proof.";
+  } finally {
+    isProofLoading.value = false;
+  }
+}
+
+function handleOfficialPdfChange(event) {
+  const file = event?.target?.files?.[0] || null;
+  officialPdfFile.value = file;
+  officialPdfError.value = file ? validatePayoutProofFile(file, { pdfOnly: true }) || "" : "";
+}
+
+async function handleUploadOfficialPdf() {
+  if (!officialPdfFile.value || officialPdfError.value || !activeDispute.value?.id) return;
+  if (!reimbursementStore?.uploadOfficialDisputePdf || isUploadingOfficialPdf.value) return;
+  isUploadingOfficialPdf.value = true;
+  officialPdfError.value = "";
+  try {
+    const updated = await reimbursementStore.uploadOfficialDisputePdf(
+      activeDispute.value.id,
+      officialPdfFile.value,
+    );
+    officialPdfFile.value = null;
+    emit("official-pdf-uploaded", updated);
+  } catch (e) {
+    const message = e?.message || "Failed to upload official PDF.";
+    officialPdfError.value = message;
+    addToast({
+      title: "Official PDF Rejected",
+      message,
+      type: "error",
+      duration: 6000,
+    });
+  } finally {
+    isUploadingOfficialPdf.value = false;
+  }
+}
 </script>
 
 <template>
@@ -259,6 +413,10 @@ function handleAcknowledge() {
                 :due-date="signingDeadline"
                 :start-date="record.grantedDate"
                 :total-days="CA_SIGNING_GRACE_DAYS"
+              />
+              <StatusBadge
+                v-if="payoutStatus"
+                :status="payoutStatus"
               />
               <StatusBadge
                 :status="
@@ -433,7 +591,18 @@ function handleAcknowledge() {
                   Payout Method
                 </p>
                 <p class="text-sm font-semibold text-slate-800">
-                  {{ record.payoutMethod || "Cash" }}
+                  {{ record.payoutMethod || "Not specified" }}
+                </p>
+              </div>
+
+              <div v-if="payoutObj?.reference_number || record.disbursement?.reference_number">
+                <p
+                  class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5"
+                >
+                  Transaction Reference #
+                </p>
+                <p class="text-sm font-semibold text-slate-800 tabular-nums">
+                  {{ payoutObj?.reference_number || record.disbursement?.reference_number }}
                 </p>
               </div>
 
@@ -470,6 +639,68 @@ function handleAcknowledge() {
               </p>
               <p class="text-base font-bold text-primary tabular-nums">
                 {{ formatAmount(record.amount || 0, record.currency || "PHP") }}
+              </p>
+            </div>
+
+            <div
+              v-if="responseDueAt && !record.acknowledged"
+              data-testid="payout-response-deadline"
+              class="pt-2 border-t border-slate-200/80 flex items-center justify-between gap-3 text-xs"
+            >
+              <span class="text-slate-500 font-medium">Confirmation Deadline</span>
+              <span class="font-semibold text-slate-800">{{ formatDate(responseDueAt) }}</span>
+            </div>
+
+            <div
+              v-if="hasDisbursementProof"
+              class="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2"
+            >
+              <span class="text-xs text-slate-500 font-medium">
+                Disbursement Proof ({{ isAdmin ? "Raw" : "Masked Copy" }})
+              </span>
+              <BaseButton
+                data-testid="view-payout-proof-btn"
+                variant="secondary"
+                size="sm"
+                :loading="isProofLoading"
+                @click="handleViewProof"
+              >
+                <FileText class="w-3.5 h-3.5 mr-1.5" />
+                View Proof
+              </BaseButton>
+              <p v-if="proofLoadError" class="w-full text-xs text-red-600" role="alert">
+                {{ proofLoadError }}
+              </p>
+            </div>
+
+            <div
+              v-if="isAwaitingOfficialPdf"
+              class="pt-3 border-t border-amber-200 bg-amber-50/60 rounded-xl p-3.5 space-y-2.5"
+            >
+              <p class="text-xs font-semibold text-amber-900">
+                Finance requested an unedited Official Bank / E-Wallet Statement PDF
+              </p>
+              <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+                <input
+                  data-testid="official-pdf-file-input"
+                  type="file"
+                  accept=".pdf,application/pdf"
+                  class="block w-full text-xs text-slate-600"
+                  @change="handleOfficialPdfChange"
+                />
+                <BaseButton
+                  data-testid="upload-official-pdf-btn"
+                  variant="primary"
+                  size="sm"
+                  :loading="isUploadingOfficialPdf"
+                  :disabled="!officialPdfFile || Boolean(officialPdfError) || isUploadingOfficialPdf"
+                  @click="handleUploadOfficialPdf"
+                >
+                  Upload PDF
+                </BaseButton>
+              </div>
+              <p v-if="officialPdfError" class="text-xs text-red-600" role="alert">
+                {{ officialPdfError }}
               </p>
             </div>
 
@@ -622,7 +853,7 @@ function handleAcknowledge() {
 
         <!-- Sticky Footer -->
         <div
-          class="px-6 py-4 bg-slate-50/80 border-t border-slate-100 flex items-center justify-end gap-2 shrink-0"
+          class="px-6 py-4 bg-slate-50/80 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2 shrink-0"
         >
           <BaseButton
             variant="secondary"
@@ -632,7 +863,47 @@ function handleAcknowledge() {
             Close
           </BaseButton>
           <BaseButton
-            v-if="canSign"
+            v-if="canOpenDispute"
+            data-testid="funds-not-received-btn"
+            variant="secondary"
+            :disabled="isSubmitting"
+            @click="emit('open-dispute', record)"
+          >
+            <AlertTriangle class="w-3.5 h-3.5 mr-1.5 text-amber-600" />
+            Funds Not Received
+          </BaseButton>
+          <BaseButton
+            v-if="canConfirmReceipt"
+            data-testid="confirm-receipt-btn"
+            variant="primary"
+            :disabled="isSubmitting"
+            :loading="isSubmitting"
+            @click="isConfirmReceiptOpen = true"
+          >
+            Confirm Receipt
+          </BaseButton>
+          <BaseButton
+            v-if="canReviewDispute"
+            data-testid="review-dispute-btn"
+            variant="primary"
+            :disabled="isSubmitting"
+            @click="emit('review-dispute', activeDispute.id)"
+          >
+            <ShieldAlert class="w-3.5 h-3.5 mr-1.5" />
+            Review Dispute
+          </BaseButton>
+          <BaseButton
+            v-if="canRevertToDisbursed"
+            data-testid="revert-to-disbursed-btn"
+            variant="secondary"
+            :disabled="isSubmitting"
+            @click="emit('revert-to-disbursed', record)"
+          >
+            <RotateCcw class="w-3.5 h-3.5 mr-1.5" />
+            Revert to Disbursed
+          </BaseButton>
+          <BaseButton
+            v-if="canSign && !canConfirmReceipt"
             data-testid="acknowledge-payout-btn"
             variant="primary"
             :disabled="!employeeSignature || isSubmitting"
@@ -645,4 +916,20 @@ function handleAcknowledge() {
       </div>
     </div>
   </Transition>
+
+  <ConfirmModal
+    :is-open="isConfirmReceiptOpen"
+    title="Confirm Payout Receipt"
+    :message="`Confirm that you have received ${formatAmount(record?.amount || 0, record?.currency || 'PHP')} in your account?`"
+    confirm-text="Confirm Receipt"
+    :loading="isSubmitting"
+    @close="isConfirmReceiptOpen = false"
+    @confirm="handleConfirmReceipt"
+  />
+
+  <ImagePreviewModal
+    v-model="isPreviewOpen"
+    :src="previewImageUrl"
+    title="Disbursement Proof"
+  />
 </template>

@@ -2,6 +2,7 @@
 
 namespace App\Modules\Reimbursements\Providers;
 
+use App\Modules\Reimbursements\Console\Commands\ProcessPayoutRemindersCommand;
 use App\Modules\Reimbursements\Http\Middleware\AuthenticatePrsReimbursementApi;
 use App\Modules\Reimbursements\Http\Middleware\AuthenticateAiServiceApi;
 use Illuminate\Support\ServiceProvider;
@@ -31,12 +32,24 @@ class ReimbursementsServiceProvider extends ServiceProvider
             $this->loadMigrationsFrom($migrationPath);
         }
 
+        // Register Console Commands
+        $this->commands([
+            ProcessPayoutRemindersCommand::class,
+        ]);
+
         // Load Routes
         $routeFile = __DIR__ . '/../routes/api.php';
         if (file_exists($routeFile)) {
             Route::middleware('api')
                 ->prefix('api/reimbursements')
                 ->group($routeFile);
+        }
+
+        $disputeRouteFile = __DIR__ . '/../routes/payout_disputes.php';
+        if (file_exists($disputeRouteFile)) {
+            Route::middleware(['api', 'auth.external', 'throttle:serms-api'])
+                ->prefix('api')
+                ->group($disputeRouteFile);
         }
     }
 }

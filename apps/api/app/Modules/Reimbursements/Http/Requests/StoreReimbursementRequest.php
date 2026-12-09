@@ -2,6 +2,7 @@
 
 namespace App\Modules\Reimbursements\Http\Requests;
 
+use App\Modules\Shared\Services\PayoutPreferenceResolver;
 use App\Modules\Shared\Traits\HandlesReportTemplateData;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -15,6 +16,7 @@ class StoreReimbursementRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $this->decodeReportTemplateData($this);
+        PayoutPreferenceResolver::decryptAccountNumberEnvelope($this);
     }
 
     public function authorize(): bool
@@ -39,6 +41,7 @@ class StoreReimbursementRequest extends FormRequest
             'event_type' => 'required|string|max:100',
             'amount' => 'required|numeric|min:0.01',
             'date' => 'required|date',
+            ...PayoutPreferenceResolver::submissionRules(),
             'report_file' => 'required|file|mimes:pdf,doc,docx|max:2048',
             'receipt_ids' => 'required|array|min:1',
             'receipt_ids.*' => 'exists:receipts,id',

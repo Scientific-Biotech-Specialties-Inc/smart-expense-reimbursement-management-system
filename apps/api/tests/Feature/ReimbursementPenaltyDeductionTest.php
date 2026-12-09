@@ -111,7 +111,8 @@ class ReimbursementPenaltyDeductionTest extends TestCase
         // Grant payout
         $grantRes = $this->withHeaders($this->authHeaders($admin))->postJson("/api/reimbursements/{$reimbursement->id}/grant", [
             'granted_by' => $admin->name,
-            'payout_method' => 'Cash',
+            'payout_method' => 'Card',
+            'reference_number' => 'CARD-PEN-001',
             'granter_signature' => 'data:image/png;base64,iVBORw0KGgo=',
         ]);
 
@@ -123,7 +124,7 @@ class ReimbursementPenaltyDeductionTest extends TestCase
             ->assertJsonPath('data.payout.amount', '800.00')
             ->assertJsonPath('data.payout.gross_amount', '1000.00')
             ->assertJsonPath('data.payout.penalty_deduction_amount', '200.00')
-            ->assertJsonPath('data.payout.payout_method', 'Cash');
+            ->assertJsonPath('data.payout.payout_method', 'Card');
 
         // Cash advance outstanding balance reduced by penalty only (5200 -> 5000)
         $advance->refresh();
@@ -174,7 +175,7 @@ class ReimbursementPenaltyDeductionTest extends TestCase
         // First claim (300 < 500) -> full Penalty Offset, 0.00 net, 200 carried forward
         $res1 = $this->withHeaders($this->authHeaders($admin))->postJson("/api/reimbursements/{$firstClaim->id}/grant", [
             'granted_by' => $admin->name,
-            'payout_method' => 'Cash',
+            'payout_method' => 'Bank Transfer',
             'granter_signature' => 'data:image/png;base64,iVBORw0KGgo=',
         ]);
 
@@ -278,14 +279,16 @@ class ReimbursementPenaltyDeductionTest extends TestCase
         // Grant A -> settles 150
         $this->withHeaders($this->authHeaders($admin))->postJson("/api/reimbursements/{$claimA->id}/grant", [
             'granted_by' => $admin->name,
-            'payout_method' => 'Cash',
+            'payout_method' => 'Card',
+            'reference_number' => 'CARD-CONC-A',
             'granter_signature' => 'data:image/png;base64,iVBORw0KGgo=',
         ])->assertOk()->assertJsonPath('data.penalty_deduction_amount', '150.00');
 
         // Grant B -> deducts 0
         $this->withHeaders($this->authHeaders($admin))->postJson("/api/reimbursements/{$claimB->id}/grant", [
             'granted_by' => $admin->name,
-            'payout_method' => 'Cash',
+            'payout_method' => 'Card',
+            'reference_number' => 'CARD-CONC-B',
             'granter_signature' => 'data:image/png;base64,iVBORw0KGgo=',
         ])->assertOk()
             ->assertJsonPath('data.penalty_deduction_amount', '0.00')
@@ -318,7 +321,8 @@ class ReimbursementPenaltyDeductionTest extends TestCase
         $claim = $this->createApprovedReimbursement($employee, 500.00);
         $this->withHeaders($this->authHeaders($admin))->postJson("/api/reimbursements/{$claim->id}/grant", [
             'granted_by' => $admin->name,
-            'payout_method' => 'Cash',
+            'payout_method' => 'Card',
+            'reference_number' => 'CARD-REV-001',
             'granter_signature' => 'data:image/png;base64,iVBORw0KGgo=',
         ])->assertOk();
 

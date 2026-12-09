@@ -125,7 +125,8 @@ class NotificationTriggersTest extends TestCase
 
         $service->grantReimbursement($this->admin, $reimbursement->id, null, '127.0.0.1', $req, [
             'granted_by' => $this->admin->name,
-            'payout_method' => 'Cash',
+            'payout_method' => 'Card',
+            'reference_number' => 'CARD-NOTIF-001',
         ]);
         $this->assertDatabaseHas('notifications', [
             'user_id' => $this->employee->id,

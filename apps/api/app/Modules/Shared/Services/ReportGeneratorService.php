@@ -382,7 +382,7 @@ class ReportGeneratorService
     /**
      * Escape PDF string literal characters and normalize non-ASCII characters.
      */
-    private function escapePdfText(string $text): string
+    public function escapePdfText(string $text): string
     {
         // Replace unicode Philippine Peso sign or mojibake if any slip through
         $text = str_replace(["\xE2\x82\xB1", '₱'], 'PHP ', $text);
@@ -818,7 +818,7 @@ class ReportGeneratorService
     /**
      * Compile page streams into a valid %PDF-1.4 file with Helvetica fonts.
      */
-    private function compilePdfDocument(array $pages, float $pageWidth, float $pageHeight): string
+    public function compilePdfDocument(array $pages, float $pageWidth = 612.0, float $pageHeight = 792.0): string
     {
         $pageCount = count($pages);
         $objects = [];

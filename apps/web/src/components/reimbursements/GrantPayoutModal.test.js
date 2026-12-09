@@ -4,7 +4,7 @@ import { mount } from "@vue/test-utils";
 import { nextTick } from "vue";
 import GrantPayoutModal from "./GrantPayoutModal.vue";
 
-describe("GrantPayoutModal (G2-043 to G2-046)", () => {
+describe("GrantPayoutModal — 3-Step Payout Flow (G2-043 to G2-046)", () => {
   const sampleApprovedRecord = {
     id: 42,
     amount: "4500.00",
@@ -16,7 +16,7 @@ describe("GrantPayoutModal (G2-043 to G2-046)", () => {
     status: "approved",
   };
 
-  it("auto-fills read-only request date, approval date, grant date, amount, and approver (G2-044, G2-045)", () => {
+  it("renders Step 1 summary (dates, amount, approver, destination) and Granted by without a method selector", () => {
     const wrapper = mount(GrantPayoutModal, {
       props: {
         isOpen: true,
@@ -30,97 +30,71 @@ describe("GrantPayoutModal (G2-043 to G2-046)", () => {
     expect(text).toContain("Approver Jane");
     expect(text).toContain("Oct 1, 2026");
     expect(text).toContain("Oct 5, 2026");
+    expect(wrapper.find('[data-testid="grant-payout-stepper"]').exists()).toBe(true);
+    expect(wrapper.find("select#payout-method-select").exists()).toBe(false);
+    expect(wrapper.find("input#payout-method-other-input").exists()).toBe(false);
+    expect(wrapper.find('[data-testid="grant-step1-next-btn"]').attributes("disabled")).toBeUndefined();
   });
 
-  it("requires Granted by, Payout Method, conditional Other specification, and signature before proceeding (G2-045, G2-046)", async () => {
+  it("walks 3 steps (Summary -> Reference -> Sign & Grant) for Card/Other methods and requires signature + password in Step 3", async () => {
     const wrapper = mount(GrantPayoutModal, {
       props: {
         isOpen: true,
-        record: sampleApprovedRecord,
+        record: {
+          ...sampleApprovedRecord,
+          payout_method: "Other",
+          payout_method_other: "Direct Bank Wire",
+          payout_provider: "UnionBank",
+          payout_account_last4: "4455",
+        },
         defaultGrantedBy: "Admin John",
       },
     });
 
-    const submitBtn = wrapper.find('[data-testid="submit-payout-btn"]');
-    expect(submitBtn.attributes("disabled")).toBeDefined();
+    expect(wrapper.find('[data-testid="requested-payout-summary"]').text()).toContain("Other (Direct Bank Wire)");
 
-    // Select Payout Method = Other
-    const methodSelect = wrapper.find("select#payout-method-select");
-    await methodSelect.setValue("Other");
+    // Step 1 -> Step 2
+    await wrapper.find('[data-testid="grant-step1-next-btn"]').trigger("click");
+    await nextTick();
 
-    // Other specification input appears
-    const otherInput = wrapper.find("input#payout-method-other-input");
-    expect(otherInput.exists()).toBe(true);
-    await otherInput.setValue("Direct Bank Wire");
+    const refInput = wrapper.find('[data-testid="payout-reference-input"]');
+    expect(refInput.exists()).toBe(true);
+    const step2Next = wrapper.find('[data-testid="grant-step2-next-btn"]');
+    expect(step2Next.attributes("disabled")).toBeDefined();
 
-    // Provide signature
+    await refInput.setValue("WIRE-REF-001");
+    await nextTick();
+    expect(step2Next.attributes("disabled")).toBeUndefined();
+
+    // Step 2 -> Step 3 (Signature + Password combined)
+    await step2Next.trigger("click");
+    await nextTick();
+
+    const finalBtn = wrapper.find('[data-testid="final-grant-proceed-btn"]');
+    expect(finalBtn.attributes("disabled")).toBeDefined();
+
     const sigPad = wrapper.findComponent({ name: "BaseSignaturePad" });
     expect(sigPad.props("required")).toBe(true);
     await sigPad.vm.$emit("update:modelValue", "data:image/png;base64,granterSig");
-
-    expect(submitBtn.attributes("disabled")).toBeUndefined();
-  });
-
-  it("shows handover confirmation question and password prompt on submit (G2-046 Task 3)", async () => {
-    const wrapper = mount(GrantPayoutModal, {
-      props: {
-        isOpen: true,
-        record: sampleApprovedRecord,
-        defaultGrantedBy: "Admin John",
-      },
-    });
-
-    // Fill form
-    await wrapper.find("select#payout-method-select").setValue("Cash");
-    await wrapper.findComponent({ name: "BaseSignaturePad" }).vm.$emit("update:modelValue", "data:image/png;base64,granterSig");
+    await wrapper.find('[data-testid="grant-confirm-password-input"]').setValue("secret123");
     await nextTick();
 
-    const submitBtn = wrapper.find('[data-testid="submit-payout-btn"]');
-    expect(submitBtn.attributes("disabled")).toBeUndefined();
-    await submitBtn.trigger("click");
-    await nextTick();
-
-    expect(wrapper.text()).toContain("Has the money been handed to the employee?");
-
-    const passwordInput = wrapper.find('input[type="password"]');
-    expect(passwordInput.exists()).toBe(true);
-    await passwordInput.setValue("secret123");
-
-    const proceedBtn = wrapper.find('[data-testid="final-grant-proceed-btn"]');
-    await proceedBtn.trigger("click");
+    expect(finalBtn.attributes("disabled")).toBeUndefined();
+    await finalBtn.trigger("click");
 
     const emitted = wrapper.emitted("confirm");
     expect(emitted).toBeTruthy();
     expect(emitted[0][0]).toMatchObject({
       granted_by: "Admin John",
-      payout_method: "Cash",
+      payout_method: "Other",
+      payout_method_other: "Direct Bank Wire",
+      reference_number: "WIRE-REF-001",
       granter_signature: "data:image/png;base64,granterSig",
       password: "secret123",
     });
   });
 
-  it("renders default Reimbursement labels when optional label props are omitted", async () => {
-    const wrapper = mount(GrantPayoutModal, {
-      props: {
-        isOpen: true,
-        record: sampleApprovedRecord,
-        defaultGrantedBy: "Admin John",
-      },
-    });
-
-    expect(wrapper.text()).toContain("Grant Reimbursement Payout");
-    expect(wrapper.find('[data-testid="submit-payout-btn"]').text()).toBe("Submit Payout");
-
-    await wrapper.findComponent({ name: "BaseSignaturePad" }).vm.$emit("update:modelValue", "data:image/png;base64,sig");
-    await nextTick();
-    await wrapper.find('[data-testid="submit-payout-btn"]').trigger("click");
-    await nextTick();
-
-    expect(wrapper.text()).toContain("Confirm Payout Handover");
-    expect(wrapper.find('[data-testid="final-grant-proceed-btn"]').text()).toBe("Confirm & Grant");
-  });
-
-  it("supports custom Cash Advance title/button props and Cash Advance record date/approver shapes", async () => {
+  it("supports custom Cash Advance 3-step labels and hides Step 1 financial summary in Step 3", async () => {
     const cashAdvanceRecord = {
       id: 77,
       amount: "12500.00",
@@ -128,6 +102,9 @@ describe("GrantPayoutModal (G2-043 to G2-046)", () => {
       requested: "2026-10-10",
       approvedAt: "2026-10-12T14:30:00Z",
       approvedBy: "Manager Maria",
+      payout_method: "Card",
+      payout_provider: "BPI Card",
+      payout_account_last4: "4242",
       status: "approved",
     };
 
@@ -149,42 +126,80 @@ describe("GrantPayoutModal (G2-043 to G2-046)", () => {
     expect(text).toContain("Oct 10, 2026");
     expect(text).toContain("Oct 12, 2026");
     expect(text).toContain("Manager Maria");
-    expect(wrapper.find('[data-testid="submit-payout-btn"]').text()).toBe("Submit Disbursement");
 
-    await wrapper.findComponent({ name: "BaseSignaturePad" }).vm.$emit("update:modelValue", "data:image/png;base64,caSig");
+    await wrapper.find('[data-testid="grant-step1-next-btn"]').trigger("click");
     await nextTick();
-    await wrapper.find('[data-testid="submit-payout-btn"]').trigger("click");
+    await wrapper.find('[data-testid="payout-reference-input"]').setValue("CA-REF-77");
+    await wrapper.find('[data-testid="grant-step2-next-btn"]').trigger("click");
     await nextTick();
 
     expect(wrapper.text()).toContain("Confirm Cash Advance Handover");
     expect(wrapper.text()).not.toContain("Ref #77");
     expect(wrapper.text()).not.toContain("12,500.00");
     expect(wrapper.find('[data-testid="payout-header-meta"]').exists()).toBe(false);
-    expect(wrapper.find(".bg-amber-50\\/70").exists()).toBe(false);
-    expect(wrapper.find(".max-w-md").exists()).toBe(true);
     expect(wrapper.find('[data-testid="final-grant-proceed-btn"]').text()).toBe("Confirm & Disburse");
   });
 
-  it("falls back to nested payout approved_at and approved_by when top-level approval fields are absent", () => {
+  it("displays full decrypted Send To Account # in Step 1 for Finance and hides it in Step 3", async () => {
     const wrapper = mount(GrantPayoutModal, {
       props: {
         isOpen: true,
         record: {
-          id: 88,
-          amount: "3000.00",
-          created_at: "2026-11-01T08:00:00Z",
-          payout: {
-            approved_at: "2026-11-03T11:00:00Z",
-            approved_by: "Nested Approver",
-          },
+          id: 91,
+          amount: "5200.00",
+          currency: "PHP",
+          date: "2026-12-01",
+          approved_at: "2026-12-02T09:00:00Z",
+          approved_by: "Finance Approver",
+          payout_method: "Visa",
+          payout_provider: "BPI Visa",
+          payout_account_last4: "8899",
+          payout_account_number: "4532-0011-2233-8899",
+          status: "approved",
         },
-        defaultGrantedBy: "Cashier",
+        defaultGrantedBy: "Finance Officer",
       },
     });
 
-    const text = wrapper.text();
-    expect(text).toContain("Nov 1, 2026");
-    expect(text).toContain("Nov 3, 2026");
-    expect(text).toContain("Nested Approver");
+    const accountBox = wrapper.find('[data-testid="grant-payout-account-number"]');
+    expect(accountBox.exists()).toBe(true);
+    expect(accountBox.text()).toContain("4532-0011-2233-8899");
+    expect(wrapper.find('[data-testid="copy-payout-account-btn"]').exists()).toBe(true);
+
+    await wrapper.find('[data-testid="grant-step1-next-btn"]').trigger("click");
+    await nextTick();
+    await wrapper.find('[data-testid="payout-reference-input"]').setValue("VISA-REF-91");
+    await wrapper.find('[data-testid="grant-step2-next-btn"]').trigger("click");
+    await nextTick();
+
+    expect(wrapper.text()).not.toContain("4532-0011-2233-8899");
+  });
+
+  it("skips Step 2 for PHP 0.00 Penalty Offset and jumps straight from Summary to Sign & Grant", async () => {
+    const wrapper = mount(GrantPayoutModal, {
+      props: {
+        isOpen: true,
+        record: {
+          ...sampleApprovedRecord,
+          penalty_deduction_preview: {
+            estimated_deduction: 4500,
+            estimated_net_payout: 0,
+            unpaid_penalty_total: 5000,
+            remaining_penalty_after: 500,
+            allocations: [],
+          },
+        },
+        defaultGrantedBy: "Finance Admin",
+      },
+    });
+
+    expect(wrapper.find('[data-testid="penalty-offset-notice"]').text()).toContain("Penalty Offset");
+    expect(wrapper.findAll('[data-testid^="grant-step-pill-"]')).toHaveLength(2);
+
+    await wrapper.find('[data-testid="grant-step1-next-btn"]').trigger("click");
+    await nextTick();
+
+    expect(wrapper.findComponent({ name: "BaseSignaturePad" }).exists()).toBe(true);
+    expect(wrapper.find('[data-testid="grant-confirm-password-input"]').exists()).toBe(true);
   });
 });

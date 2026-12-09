@@ -160,6 +160,8 @@ describe("ReimbursementFormView — Read-Only TS Ticket Behavior", () => {
 
     expect(wrapper.text()).not.toContain("TKT-0042");
 
+    await wrapper.find('[data-testid="payout-method-select"]').setValue("Bank Transfer");
+    await wrapper.find('[data-testid="payout-account-number-input"]').setValue("1234-5678-9012");
     wrapper.vm.reportFile = new File(["pdf"], "report.pdf", { type: "application/pdf" });
     wrapper.vm.isManualMode = true;
     await flushPromises();
@@ -197,6 +199,8 @@ describe("ReimbursementFormView — Read-Only TS Ticket Behavior", () => {
       source_system: "ts",
       ticket_id: 77,
       ticket_number: "TKT-0077",
+      payout_method: "Bank Transfer",
+      payout_account_last4: "4242",
       report_file_path: "reports/rep.pdf",
       report_template_data: { mode: "manual" },
       user_comment: "Note",

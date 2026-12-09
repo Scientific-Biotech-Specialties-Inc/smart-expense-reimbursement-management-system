@@ -109,7 +109,8 @@ class TsOutboundIntegrationTest extends TestCase
         $this->withHeaders(['Authorization' => 'Bearer ' . $this->accountingToken])
             ->postJson("/api/reimbursements/{$tsClaim->id}/grant", [
                 'granted_by'        => $this->accounting->name,
-                'payout_method'     => 'Cash',
+                'payout_method'     => 'Card',
+                'reference_number'  => 'TS-CARD-REF-001',
                 'granter_signature' => 'data:image/png;base64,sig',
             ])
             ->assertOk()

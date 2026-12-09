@@ -7,6 +7,8 @@ import { usePenaltyHoldGuard } from "@/composables/usePenaltyHoldGuard";
 import { useToast } from "@/composables/useToast";
 import ConfirmModal from "@/components/base/ConfirmModal.vue";
 import CmsContractSelect from "@/components/base/CmsContractSelect.vue";
+import PayoutMethodSelector from "@/components/base/PayoutMethodSelector.vue";
+import { appendEncryptedPayoutAccountNumber } from "@/utils/payoutFormatters";
 import SbsiReportDocumentEditor from "@/components/base/SbsiReportDocumentEditor.vue";
 import { useUnsavedChanges } from "@/composables/useUnsavedChanges";
 import {
@@ -53,8 +55,19 @@ const form = reactive({
   amount: "",
   expected_disbursement_date: "",
   expected_liquidation_date: "",
+  payout_method: "",
+  payout_method_other: "",
+  payout_provider: "",
+  payout_account_number: "",
+  use_profile_default: false,
+  payout_account_id: null,
+  payout_channel_type: null,
   documents: [],
 });
+const existingAccountLast4 = ref("");
+const hydratedPayoutSnapshot = ref(null);
+const isPayoutValid = ref(false);
+const legacyCashPayoutWarning = ref(false);
 
 const manualReportFile = ref(null);
 const isManualMode = ref(false);
@@ -136,6 +149,13 @@ const {
           : String(form.amount),
     expected_disbursement_date: form.expected_disbursement_date,
     expected_liquidation_date: form.expected_liquidation_date,
+    payout_method: form.payout_method,
+    payout_method_other: form.payout_method_other,
+    payout_provider: form.payout_provider,
+    payout_account_number: form.payout_account_number,
+    use_profile_default: form.use_profile_default,
+    payout_account_id: form.payout_account_id ?? null,
+    payout_channel_type: form.payout_channel_type ?? null,
     isManualMode: isManualMode.value,
     documents: serializeFileAttachment(form.documents),
     manualReportFile: serializeFileAttachment(manualReportFile.value),
@@ -242,6 +262,49 @@ onMounted(async () => {
         if (data.expected_liquidation_date) {
           form.expected_liquidation_date = new Date(data.expected_liquidation_date).toISOString().split("T")[0];
         }
+        const isLegacyCash =
+          String(data.payout_channel_type || "").toLowerCase() === "cash" ||
+          String(data.payout_method || "").toLowerCase() === "cash";
+        if (isLegacyCash) {
+          legacyCashPayoutWarning.value = true;
+          form.use_profile_default = false;
+          form.payout_method = "";
+          form.payout_method_other = "";
+          form.payout_provider = "";
+          form.payout_account_number = "";
+          existingAccountLast4.value = "";
+          form.payout_account_id = null;
+          form.payout_channel_type = null;
+          hydratedPayoutSnapshot.value = null;
+        } else {
+          legacyCashPayoutWarning.value = false;
+          form.use_profile_default = Boolean(data.use_profile_default);
+          form.payout_account_id = data.payout_account_id ?? null;
+          form.payout_channel_type = data.payout_channel_type ?? null;
+          form.payout_method =
+            data.payout_method ||
+            (data.payout_channel_type === "ewallet"
+              ? "E-wallet"
+              : data.payout_channel_type === "bank"
+                ? "Bank Transfer"
+                : "");
+          form.payout_method_other = data.payout_method_other || "";
+          form.payout_provider = data.payout_account_id ? "" : (data.payout_provider || "");
+          form.payout_account_number = "";
+          existingAccountLast4.value = data.payout_account_id ? "" : (data.payout_account_last4 || "");
+          hydratedPayoutSnapshot.value = data.payout_account_id
+            ? {
+                id: Number(data.payout_account_id),
+                channel_type: data.payout_channel_type || "bank",
+                provider_name: data.payout_provider || "Saved Account",
+                account_name: data.payout_account_name || "",
+                account_last4: data.payout_account_last4 || "",
+                masked_account_number: data.payout_account_last4
+                  ? `****${data.payout_account_last4}`
+                  : "",
+              }
+            : null;
+        }
         const existingDoc = (() => {
           const doc = data.document;
           if (doc) {
@@ -329,6 +392,7 @@ function validateRequestForm() {
     !form.amount ||
     !form.expected_disbursement_date ||
     !form.expected_liquidation_date ||
+    !isPayoutValid.value ||
     !hasValidAttachment.value
   ) {
     return false;
@@ -407,6 +471,26 @@ async function handleRequest() {
     form.expected_disbursement_date,
   );
   formData.append("expected_liquidation_date", form.expected_liquidation_date);
+  formData.append("use_profile_default", form.use_profile_default ? "1" : "0");
+  formData.append("payout_method", form.payout_method || "");
+  if (form.payout_method === "Other") {
+    formData.append("payout_method_other", (form.payout_method_other || "").trim());
+  }
+  if (form.payout_account_id !== null && form.payout_account_id !== "") {
+    formData.append("payout_account_id", String(form.payout_account_id));
+  } else if (isEditMode.value) {
+    formData.append("payout_account_id", "");
+  }
+  if (form.payout_channel_type) {
+    formData.append("payout_channel_type", form.payout_channel_type);
+  } else if (isEditMode.value) {
+    formData.append("payout_channel_type", "");
+  }
+  if (!form.use_profile_default && !form.payout_account_id && String(form.payout_provider || "").trim()) {
+    formData.append("payout_provider", String(form.payout_provider).trim());
+  } else if (isEditMode.value) {
+    formData.append("payout_provider", "");
+  }
 
   if (!isManualMode.value) {
     const pdfFile = createSbsiReportPdfFile(reportTemplateData.value);
@@ -421,6 +505,9 @@ async function handleRequest() {
   }
 
   try {
+    if (!form.use_profile_default && !form.payout_account_id && String(form.payout_account_number || "").trim()) {
+      await appendEncryptedPayoutAccountNumber(formData, form.payout_account_number);
+    }
     if (isEditMode.value) {
       await store.updateRequest(props.id, formData);
       addToast({
@@ -583,6 +670,24 @@ function goBack() {
               </div>
             </div>
 
+            <PayoutMethodSelector
+              v-model:payout-method="form.payout_method"
+              v-model:payout-method-other="form.payout_method_other"
+              v-model:use-profile-default="form.use_profile_default"
+              v-model:payout-account-id="form.payout_account_id"
+              v-model:payout-channel-type="form.payout_channel_type"
+              v-model:payout-provider="form.payout_provider"
+              v-model:payout-account-number="form.payout_account_number"
+              :existing-account-last4="existingAccountLast4"
+              :hydrated-snapshot="hydratedPayoutSnapshot"
+              :is-edit-mode="isEditMode"
+              :disabled="submitting"
+              :legacy-cash-warning="legacyCashPayoutWarning"
+              variant="embedded"
+              id-prefix="cash-advance"
+              @validity-change="isPayoutValid = $event"
+            />
+
             <div class="input-wrapper">
               <label class="input-label"
                 >Request Report Document
@@ -639,6 +744,7 @@ function goBack() {
               !form.amount ||
               !form.expected_disbursement_date ||
               !form.expected_liquidation_date ||
+              !isPayoutValid ||
               !hasValidAttachment
             "
             form="cashAdvanceForm"

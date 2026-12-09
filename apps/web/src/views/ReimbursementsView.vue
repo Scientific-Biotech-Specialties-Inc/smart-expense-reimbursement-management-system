@@ -14,6 +14,8 @@ import ReceiptDetailsModal from "@/components/reimbursements/ReceiptDetailsModal
 import DecisionConfirmationModal from "@/components/base/DecisionConfirmationModal.vue";
 import GrantPayoutModal from "@/components/reimbursements/GrantPayoutModal.vue";
 import PayoutDetailsModal from "@/components/payouts/PayoutDetailsModal.vue";
+import DisputePayoutModal from "@/components/payouts/DisputePayoutModal.vue";
+import PayoutDisputeReviewModal from "@/components/payouts/PayoutDisputeReviewModal.vue";
 import DeleteConfirmModal from "@/components/base/DeleteConfirmModal.vue";
 import ReimbursementsTable from "@/components/reimbursements/ReimbursementsTable.vue";
 import CmsRecurringExpensesPanel from "@/components/reimbursements/CmsRecurringExpensesPanel.vue";
@@ -234,6 +236,12 @@ const isDeleteModalOpen = ref(false);
 const deletingRequestId = ref(null);
 const viewingPayoutRecord = ref(null);
 const isAcknowledgeSubmitting = ref(false);
+const disputingPayoutRecord = ref(null);
+const reviewingDisputeId = ref(null);
+const revertingPayoutRecord = ref(null);
+const revertPayoutReason = ref("");
+const revertPayoutPassword = ref("");
+const isRevertPayoutSubmitting = ref(false);
 const newRequestFileInput = ref(null);
 const isDropdownOpen = ref(false);
 const newRequestUploadMode = ref("single");
@@ -278,6 +286,102 @@ async function handleAcknowledgePayout(signature) {
     });
   } finally {
     isAcknowledgeSubmitting.value = false;
+  }
+}
+
+async function handleConfirmPayoutReceipt(record) {
+  const target = record || viewingPayoutRecord.value;
+  if (!target) return;
+  const targetId = target.rawId ?? target.id;
+  isAcknowledgeSubmitting.value = true;
+  try {
+    await store.confirmPayoutReceipt(targetId);
+    await store.fetchAll();
+    refreshPenaltyHold();
+    addToast({ message: "Payout receipt confirmed!", type: "success" });
+    const updated = store.items.find((r) => String(r.id) === String(targetId));
+    if (updated) {
+      viewingPayoutRecord.value = normalizePayoutRow(updated, "reimbursement");
+    } else {
+      closePayoutModal();
+    }
+  } catch (error) {
+    addToast({
+      message: error.message || "Failed to confirm payout receipt",
+      type: "error",
+    });
+  } finally {
+    isAcknowledgeSubmitting.value = false;
+  }
+}
+
+function handleOpenDispute(record) {
+  disputingPayoutRecord.value = record || viewingPayoutRecord.value;
+}
+
+function handleReviewDispute(disputeId) {
+  reviewingDisputeId.value = disputeId;
+}
+
+async function handleDisputeChanged() {
+  addToast({ message: "Dispute status updated.", type: "success" });
+  const targetId = viewingPayoutRecord.value?.rawId ?? viewingPayoutRecord.value?.id;
+  await store.fetchAll();
+  refreshPenaltyHold();
+  if (targetId) {
+    const updated = store.items.find((r) => String(r.id) === String(targetId));
+    if (updated) {
+      viewingPayoutRecord.value = normalizePayoutRow(updated, "reimbursement");
+    } else {
+      closePayoutModal();
+    }
+  }
+}
+
+function handleOpenRevertPayout(record) {
+  revertingPayoutRecord.value = record || viewingPayoutRecord.value;
+  revertPayoutReason.value = "";
+  revertPayoutPassword.value = "";
+}
+
+function closeRevertPayoutModal() {
+  revertingPayoutRecord.value = null;
+  revertPayoutReason.value = "";
+  revertPayoutPassword.value = "";
+}
+
+async function handleConfirmRevertPayout() {
+  if (!revertingPayoutRecord.value || isRevertPayoutSubmitting.value) return;
+  const target = revertingPayoutRecord.value;
+  const targetId = target.rawId ?? target.id;
+  isRevertPayoutSubmitting.value = true;
+  try {
+    await store.revertPayoutToDisbursed(targetId, {
+      reason: revertPayoutReason.value.trim(),
+      password: revertPayoutPassword.value,
+    });
+    addToast({
+      message: "Payout reverted to Disbursed with a fresh 3-business-day timer.",
+      type: "success",
+    });
+    closeRevertPayoutModal();
+    await store.fetchAll();
+    refreshPenaltyHold();
+    const updated = store.items.find((r) => String(r.id) === String(targetId));
+    if (updated) {
+      viewingPayoutRecord.value = normalizePayoutRow(updated, "reimbursement");
+    } else {
+      closePayoutModal();
+    }
+  } catch (e) {
+    addToast({
+      title: "Revert Failed",
+      message: e.message || "Failed to revert payout to disbursed.",
+      type: "error",
+      duration: 6000,
+    });
+  } finally {
+    isRevertPayoutSubmitting.value = false;
   }
 }
 
@@ -584,6 +688,42 @@ onBeforeUnmount(() => {
       :is-submitting="isAcknowledgeSubmitting"
       @close="closePayoutModal"
       @acknowledge="handleAcknowledgePayout"
+      @confirm-receipt="handleConfirmPayoutReceipt"
+      @open-dispute="handleOpenDispute"
+      @review-dispute="handleReviewDispute"
+      @revert-to-disbursed="handleOpenRevertPayout"
+      @official-pdf-uploaded="handleDisputeChanged"
+    />
+
+    <DisputePayoutModal
+      :is-open="Boolean(disputingPayoutRecord)"
+      :record="disputingPayoutRecord"
+      @close="disputingPayoutRecord = null"
+      @submitted="handleDisputeChanged"
+    />
+
+    <PayoutDisputeReviewModal
+      :is-open="Boolean(reviewingDisputeId)"
+      :dispute-id="reviewingDisputeId"
+      @close="reviewingDisputeId = null"
+      @resolved="handleDisputeChanged"
+      @updated="handleDisputeChanged"
+    />
+
+    <DecisionConfirmationModal
+      :is-open="Boolean(revertingPayoutRecord)"
+      mode="revert"
+      z-index-class="z-[60]"
+      title="Revert Payout to Disbursed"
+      description="Reopen this dispute-closed payout back to Disbursed with a fresh 3-business-day confirmation window."
+      step-one-description="Explain why this payout is being reverted back to Disbursed (10-255 characters)."
+      confirm-label="Revert to Disbursed"
+      comment-placeholder="e.g. Bank trace showed transfer bounced after dispute closure."
+      :is-submitting="isRevertPayoutSubmitting"
+      v-model:comment="revertPayoutReason"
+      v-model:password="revertPayoutPassword"
+      @close="closeRevertPayoutModal"
+      @confirm="handleConfirmRevertPayout"
     />
 
     <!-- ── Single Receipt Details Modal ── -->
