@@ -65,6 +65,9 @@ describe("GrantPayoutModal — Proof Upload, Verifying & Override Flow", () => {
     Object.defineProperty(fileInput.element, "files", { value: [badFile], configurable: true });
     await fileInput.trigger("change");
     await nextTick();
+    // Dashed Select-file picker shows the chosen filename in place of the format hint.
+    expect(wrapper.text()).toContain("bad-proof.pdf");
+    expect(wrapper.text()).toContain("Browse");
 
     await wrapper.find('[data-testid="upload-payout-proof-btn"]').trigger("click");
     await nextTick();
