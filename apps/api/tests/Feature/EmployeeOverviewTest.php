@@ -254,9 +254,15 @@ class EmployeeOverviewTest extends TestCase
         $this->assertSame(1, $row['liquidations_rejected_count']);
 
         $this->assertEquals(2000.50, $data['kpis']['reimbursements_approved_total']);
+        $this->assertEquals(500.00, $data['kpis']['reimbursements_pending_total']);
         $this->assertEquals(8000.00, $data['kpis']['cash_advances_disbursed_total']);
+        $this->assertEquals(4000.00, $data['kpis']['cash_advances_pending_total']);
+        $this->assertSame(1, $data['kpis']['cash_advances_pending_count']);
         $this->assertEquals(5000.00, $data['kpis']['live_outstanding_balance']);
         $this->assertEquals(3000.00, $data['kpis']['liquidations_approved_total']);
+        $this->assertEquals(1000.00, $data['kpis']['liquidations_pending_total']);
+        $this->assertSame(1, $data['kpis']['liquidations_pending_count']);
+        $this->assertEquals(1000.00, $row['liquidations_pending_total']);
     }
 
     public function test_period_filtering_department_standing_search_and_like_escaping(): void

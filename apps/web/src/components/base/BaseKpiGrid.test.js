@@ -58,4 +58,44 @@ describe("BaseKpiGrid", () => {
     expect(loadingWrapper.text()).not.toContain("Approved claims");
     expect(loadingWrapper.find(".kpi-label").text()).toBe("Total Reimbursement");
   });
+
+  it("renders a top-right switch button for cards with alternate state and toggles cleanly", async () => {
+    const kpis = [
+      { key: "employees", label: "Total Employees", value: 4 },
+      {
+        key: "reimbursements",
+        label: "Approved Reimbursements",
+        value: "PHP 2,500.50",
+        alternate: {
+          label: "Total Requested Reimbursements",
+          value: "PHP 400.00",
+        },
+      },
+    ];
+
+    const wrapper = mount(BaseKpiGrid, {
+      props: { kpis, isLoading: false },
+    });
+
+    expect(wrapper.find('[data-testid="kpi-switch-employees"]').exists()).toBe(false);
+
+    const toggleBtn = wrapper.find('[data-testid="kpi-switch-reimbursements"]');
+    expect(toggleBtn.exists()).toBe(true);
+    expect(toggleBtn.attributes("aria-pressed")).toBe("false");
+    expect(wrapper.text()).toContain("Approved Reimbursements");
+    expect(wrapper.text()).toContain("PHP 2,500.50");
+
+    await toggleBtn.trigger("click");
+
+    expect(toggleBtn.attributes("aria-pressed")).toBe("true");
+    expect(wrapper.text()).toContain("Total Requested Reimbursements");
+    expect(wrapper.text()).toContain("PHP 400.00");
+    expect(wrapper.text()).not.toContain("Approved Reimbursements");
+
+    await toggleBtn.trigger("click");
+
+    expect(toggleBtn.attributes("aria-pressed")).toBe("false");
+    expect(wrapper.text()).toContain("Approved Reimbursements");
+    expect(wrapper.text()).toContain("PHP 2,500.50");
+  });
 });

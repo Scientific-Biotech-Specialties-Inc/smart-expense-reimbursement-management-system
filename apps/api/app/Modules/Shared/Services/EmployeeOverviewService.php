@@ -159,6 +159,7 @@ class EmployeeOverviewService
                 . 'COALESCE(liq.approved_total, 0) as liquidations_approved_total, '
                 . 'COALESCE(liq.approved_count, 0) as liquidations_approved_count, '
                 . 'COALESCE(liq.pending_count, 0) as liquidations_pending_count, '
+                . 'COALESCE(liq.pending_total, 0) as liquidations_pending_total, '
                 . 'COALESCE(liq.rejected_count, 0) as liquidations_rejected_count, '
                 . 'COALESCE(st.active_strikes_count, 0) as active_strikes_count, '
                 . 'COALESCE(st.total_strikes_count, 0) as total_strikes_count, '
@@ -258,6 +259,7 @@ class EmployeeOverviewService
                 'liquidations_approved_total' => round((float) $u->getAttribute('liquidations_approved_total'), 2),
                 'liquidations_approved_count' => (int) $u->getAttribute('liquidations_approved_count'),
                 'liquidations_pending_count' => (int) $u->getAttribute('liquidations_pending_count'),
+                'liquidations_pending_total' => round((float) $u->getAttribute('liquidations_pending_total'), 2),
                 'liquidations_rejected_count' => (int) $u->getAttribute('liquidations_rejected_count'),
                 'active_strikes_count' => $activeStrikes,
                 'total_strikes_count' => (int) $u->getAttribute('total_strikes_count'),
@@ -508,11 +510,16 @@ class EmployeeOverviewService
                 . 'COALESCE(SUM(reimbursements_approved_total), 0) as reimbursements_approved_total, '
                 . 'COALESCE(SUM(reimbursements_approved_count), 0) as reimbursements_approved_count, '
                 . 'COALESCE(SUM(reimbursements_pending_count), 0) as reimbursements_pending_count, '
+                . 'COALESCE(SUM(reimbursements_pending_total), 0) as reimbursements_pending_total, '
                 . 'COALESCE(SUM(cash_advances_disbursed_total), 0) as cash_advances_disbursed_total, '
                 . 'COALESCE(SUM(cash_advances_disbursed_count), 0) as cash_advances_disbursed_count, '
+                . 'COALESCE(SUM(cash_advances_pending_total), 0) as cash_advances_pending_total, '
+                . 'COALESCE(SUM(cash_advances_pending_count), 0) as cash_advances_pending_count, '
                 . 'COALESCE(SUM(live_outstanding_balance), 0) as live_outstanding_balance, '
                 . 'COALESCE(SUM(liquidations_approved_total), 0) as liquidations_approved_total, '
                 . 'COALESCE(SUM(liquidations_approved_count), 0) as liquidations_approved_count, '
+                . 'COALESCE(SUM(liquidations_pending_total), 0) as liquidations_pending_total, '
+                . 'COALESCE(SUM(liquidations_pending_count), 0) as liquidations_pending_count, '
                 . 'COALESCE(SUM(overdue_monetary_total), 0) as overdue_monetary_total',
                 [PenaltyStrikeService::HOLD_THRESHOLD]
             )
@@ -524,11 +531,16 @@ class EmployeeOverviewService
             'reimbursements_approved_total' => round((float) ($row->reimbursements_approved_total ?? 0), 2),
             'reimbursements_approved_count' => (int) ($row->reimbursements_approved_count ?? 0),
             'reimbursements_pending_count' => (int) ($row->reimbursements_pending_count ?? 0),
+            'reimbursements_pending_total' => round((float) ($row->reimbursements_pending_total ?? 0), 2),
             'cash_advances_disbursed_total' => round((float) ($row->cash_advances_disbursed_total ?? 0), 2),
             'cash_advances_disbursed_count' => (int) ($row->cash_advances_disbursed_count ?? 0),
+            'cash_advances_pending_total' => round((float) ($row->cash_advances_pending_total ?? 0), 2),
+            'cash_advances_pending_count' => (int) ($row->cash_advances_pending_count ?? 0),
             'live_outstanding_balance' => round((float) ($row->live_outstanding_balance ?? 0), 2),
             'liquidations_approved_total' => round((float) ($row->liquidations_approved_total ?? 0), 2),
             'liquidations_approved_count' => (int) ($row->liquidations_approved_count ?? 0),
+            'liquidations_pending_total' => round((float) ($row->liquidations_pending_total ?? 0), 2),
+            'liquidations_pending_count' => (int) ($row->liquidations_pending_count ?? 0),
             'overdue_monetary_total' => round((float) ($row->overdue_monetary_total ?? 0), 2),
         ];
     }
