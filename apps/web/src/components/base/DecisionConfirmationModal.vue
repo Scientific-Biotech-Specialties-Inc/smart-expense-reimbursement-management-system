@@ -487,9 +487,7 @@ function handleFinalConfirm() {
         </div>
 
         <div
-          v-if="
-            ['reject', 'revert'].includes(effectiveMode) && localComment
-          "
+          v-if="effectiveMode === 'reject' && localComment"
           class="rounded-lg bg-slate-50 px-3 py-2.5 space-y-1"
         >
           <p class="text-xs font-medium text-slate-500">
