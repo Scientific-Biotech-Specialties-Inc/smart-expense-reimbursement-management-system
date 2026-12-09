@@ -679,18 +679,32 @@ function handleConfirm() {
               </div>
 
               <div class="space-y-1.5">
-                <label for="payout-proof-file-input" class="block text-xs font-medium text-slate-700">
-                  Proof File <span class="text-danger">*</span>
+                <label
+                  for="payout-proof-file-input"
+                  class="flex cursor-pointer items-center justify-between gap-4 rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/40 p-4 transition-all hover:border-primary/30 focus-within:border-primary/50"
+                >
+                  <span class="flex min-w-0 items-center gap-3">
+                    <UploadCloud class="h-5 w-5 shrink-0 text-slate-400" aria-hidden="true" />
+                    <span class="min-w-0">
+                      <span class="block text-sm font-semibold text-slate-700">
+                        Select file <span class="text-danger">*</span>
+                      </span>
+                      <span class="block truncate text-[11px] text-slate-400">
+                        {{ selectedProofFile?.name || "Upload proof of payment (JPEG, PNG, or PDF, max 2MB)" }}
+                      </span>
+                    </span>
+                  </span>
+                  <span class="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm">Browse</span>
+                  <input
+                    id="payout-proof-file-input"
+                    data-testid="payout-proof-file-input"
+                    type="file"
+                    accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                    class="sr-only"
+                    aria-describedby="payout-proof-file-error"
+                    @change="handleProofFileChange"
+                  />
                 </label>
-                <input
-                  id="payout-proof-file-input"
-                  data-testid="payout-proof-file-input"
-                  type="file"
-                  accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
-                  class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100"
-                  aria-describedby="payout-proof-file-error"
-                  @change="handleProofFileChange"
-                />
                 <p id="payout-proof-file-error" class="text-xs text-red-600 min-h-4" role="alert">
                   {{ proofFileError }}
                 </p>
@@ -903,27 +917,33 @@ function handleConfirm() {
                     </div>
                   </div>
 
-                  <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 flex items-start gap-2.5">
-                    <UploadCloud class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                    <div class="text-xs text-slate-700 space-y-0.5">
-                      <p class="font-semibold text-slate-800">Upload proof of payment for verification</p>
-                      <p>Accepted formats: JPEG, PNG, or PDF up to 2MB. Verification must pass before signing.</p>
-                    </div>
-                  </div>
-
                   <div class="space-y-1.5">
-                    <label for="payout-proof-file-input" class="block text-xs font-medium text-slate-700">
-                      Proof File <span class="text-danger">*</span>
+                    <label
+                      for="payout-proof-file-input"
+                      class="flex cursor-pointer items-center justify-between gap-4 rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/40 p-4 transition-all hover:border-primary/30 focus-within:border-primary/50"
+                    >
+                      <span class="flex min-w-0 items-center gap-3">
+                        <UploadCloud class="h-5 w-5 shrink-0 text-slate-400" aria-hidden="true" />
+                        <span class="min-w-0">
+                          <span class="block text-sm font-semibold text-slate-700">
+                            Select file <span class="text-danger">*</span>
+                          </span>
+                          <span class="block truncate text-[11px] text-slate-400">
+                            {{ selectedProofFile?.name || "Upload proof of payment (JPEG, PNG, or PDF, max 2MB)" }}
+                          </span>
+                        </span>
+                      </span>
+                      <span class="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm">Browse</span>
+                      <input
+                        id="payout-proof-file-input"
+                        data-testid="payout-proof-file-input"
+                        type="file"
+                        accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                        class="sr-only"
+                        aria-describedby="payout-proof-file-error"
+                        @change="handleProofFileChange"
+                      />
                     </label>
-                    <input
-                      id="payout-proof-file-input"
-                      data-testid="payout-proof-file-input"
-                      type="file"
-                      accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
-                      class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100"
-                      aria-describedby="payout-proof-file-error"
-                      @change="handleProofFileChange"
-                    />
                     <p id="payout-proof-file-error" class="text-xs text-red-600 min-h-4" role="alert">
                       {{ proofFileError }}
                     </p>
