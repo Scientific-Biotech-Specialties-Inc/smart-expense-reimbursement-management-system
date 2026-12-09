@@ -2,7 +2,6 @@
 import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
 import {
   FilePieChart,
-  CheckCircle,
   X,
   Upload,
   AlertTriangle,
@@ -824,20 +823,6 @@ const normalizedViewReceipt = computed(() => {
   >
     <FilePieChart class="w-10 h-10 text-slate-200" />
     <p class="text-sm text-slate-400">Select a cash advance to liquidate</p>
-  </div>
-
-  <div
-    v-else-if="submitted"
-    class="flex flex-col items-center gap-6 p-8 text-center card sm:p-12"
-  >
-    <CheckCircle class="w-12 h-12 text-emerald-600" />
-    <h3 class="text-lg font-semibold text-primary">Submitted</h3>
-    <p class="text-sm text-slate-500">
-      Your liquidation has been submitted for review.
-    </p>
-    <BaseButton variant="secondary" @click="$emit('reload-console')">
-      Back to Liquidations
-    </BaseButton>
   </div>
 
   <div v-else class="flex flex-col gap-5 p-4 shadow-sm card sm:p-6 w-full min-w-0 max-w-full overflow-x-clip">

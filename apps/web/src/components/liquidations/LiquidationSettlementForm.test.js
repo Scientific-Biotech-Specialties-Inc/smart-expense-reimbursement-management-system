@@ -591,6 +591,29 @@ describe("LiquidationSettlementForm — Receipt Grid vs Form List", () => {
     }
   });
 
+  it("does not render the Submitted success screen when submitted is true", () => {
+    const wrapper = mount(LiquidationSettlementForm, {
+      props: {
+        selectedAdvance: sampleAdvance,
+        submitted: true,
+        receipts: sampleReceipts,
+      },
+      global: {
+        stubs: {
+          UnifiedRoadmapStepper: true,
+          FileUpload: true,
+          BaseReceiptDetailModal: true,
+          SbsiReportDocumentEditor: true,
+        },
+      },
+    });
+
+    expect(wrapper.text()).not.toContain(
+      "Your liquidation has been submitted for review.",
+    );
+    expect(wrapper.text()).not.toContain("Back to Liquidations");
+  });
+
   it("enables Step 9 File Reimbursement and emits forward-overpayment once the liquidation is submitted (even in view mode)", async () => {
     for (const status of [
       "pending",

@@ -1205,6 +1205,7 @@ async function submitLiquidation() {
         : "Liquidation settlement submitted successfully!",
       type: "success",
     });
+    handleReloadConsole();
   }
 }
 
