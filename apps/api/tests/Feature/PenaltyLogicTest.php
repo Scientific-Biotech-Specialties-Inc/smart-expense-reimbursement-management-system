@@ -211,7 +211,8 @@ class PenaltyLogicTest extends TestCase
         $this->assertEquals(5150.0, (float) $fetched['balance']);
         $this->assertEquals(150.0, (float) $fetched['penalties_total']);
 
-        // Submitting receipts equal only to requested amount (5000 < 5150) is blocked even with shortfall_explanation
+        // Receipts must cover the principal (5000) only; the 150 penalty settles separately.
+        // Submitting below principal (4900 < 5000) is blocked even with shortfall_explanation
         $receipt = Receipt::create([
             'uploaded_by' => $this->employee->id,
             'file_path' => 'receipts/test_overdue_sync.png',
@@ -219,7 +220,7 @@ class PenaltyLogicTest extends TestCase
             'file_type' => 'png',
             'file_size_bytes' => 512,
             'vendor_name' => 'Test Vendor',
-            'total_amount' => 5000.00,
+            'total_amount' => 4900.00,
         ]);
 
         $shortfallFail = $this->withHeaders([
@@ -230,16 +231,16 @@ class PenaltyLogicTest extends TestCase
                 'id' => $receipt->id,
                 'vendor_name' => 'Test Vendor',
                 'transaction_date' => Carbon::now()->toDateString(),
-                'total_amount' => 5000.00,
+                'total_amount' => 4900.00,
                 'event_type' => 'Client Meeting',
             ]],
-            'total_expense_amount' => 5000.00,
-            'shortfall_explanation' => 'Principal covered, penalty excluded.',
+            'total_expense_amount' => 4900.00,
+            'shortfall_explanation' => 'Below principal amount.',
         ]);
         $shortfallFail->assertStatus(422);
         $shortfallFail->assertJsonValidationErrors(['total_expense_amount']);
 
-        // Submitting overpayment (6000 > 5150) succeeds with balance=5150 and overpayment=850
+        // Submitting overpayment (6000 > 5000 principal) succeeds; overpayment=1000 (penalty excluded)
         $receipt->update(['total_amount' => 6000.00]);
         $submitOk = $this->withHeaders([
             'Authorization' => 'Bearer ' . $employeeToken,
@@ -272,9 +273,9 @@ class PenaltyLogicTest extends TestCase
         $liqList->assertStatus(200);
         $liqRow = collect($liqList->json())->firstWhere('id', $liqId);
         $this->assertEquals(5150.0, (float) $liqRow['outstanding_balance']);
-        $this->assertEquals(850.0, (float) $liqRow['overpayment_amount']);
+        $this->assertEquals(1000.0, (float) $liqRow['overpayment_amount']);
 
-        // Approval clears remaining balance to 0
+        // Approval liquidates the principal; the unpaid 150 penalty remains outstanding
         $auditRes = $this->withHeaders([
             'Authorization' => 'Bearer ' . $adminToken,
         ])->postJson("/api/liquidations/{$liqId}/audit", [
@@ -282,7 +283,7 @@ class PenaltyLogicTest extends TestCase
             'password' => 'secret',
         ]);
         $auditRes->assertStatus(200);
-        $this->assertEquals(0.0, (float) $advance->fresh()->outstanding_balance);
+        $this->assertEquals(150.0, (float) $advance->fresh()->outstanding_balance);
         $this->assertEquals('liquidated', $advance->fresh()->status);
     }
 }

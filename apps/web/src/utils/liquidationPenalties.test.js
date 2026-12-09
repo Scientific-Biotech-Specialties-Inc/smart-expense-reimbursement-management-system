@@ -6,6 +6,8 @@ import {
   computeCappedPenalty,
   computeSigningDeadline,
   resolveAdvanceBalance,
+  resolveUnpaidPenalty,
+  resolvePrincipalBalance,
   isExpenseBelowBalance,
   isLiquidationOverdue,
 } from "./liquidationPenalties";
@@ -17,6 +19,47 @@ describe("liquidationPenalties balance helpers", () => {
     expect(resolveAdvanceBalance({ outstanding_balance: 5100, amount: 5000 })).toBe(5100);
     expect(resolveAdvanceBalance({ amount: 5000 })).toBe(5000);
     expect(resolveAdvanceBalance({ balance: "invalid" })).toBe(0);
+  });
+
+  it("excludes unpaid overdue penalties from the principal balance receipts must cover", () => {
+    const penalties = Array.from({ length: 10 }, (_, i) => ({
+      days_overdue: i + 1,
+      penalty_amount: 50,
+    }));
+
+    // Screenshot case: 9,500 principal + 500 penalty folded into outstanding 10,000
+    expect(resolveUnpaidPenalty({ outstanding_balance: 10000, penalties })).toBe(500);
+    expect(resolvePrincipalBalance({ outstanding_balance: 10000, penalties })).toBe(9500);
+
+    // Backend aggregate fields win over records
+    expect(
+      resolveUnpaidPenalty({
+        outstanding_balance: 9800,
+        penalties_total: 500,
+        penalties_paid_total: 200,
+        penalties_unpaid_total: 300,
+      }),
+    ).toBe(300);
+    expect(
+      resolvePrincipalBalance({
+        outstanding_balance: 9800,
+        penalties_total: 500,
+        penalties_paid_total: 200,
+        penalties_unpaid_total: 300,
+      }),
+    ).toBe(9500);
+
+    // Fully paid penalty leaves the principal untouched
+    expect(
+      resolvePrincipalBalance({
+        outstanding_balance: 9500,
+        penalties_total: 500,
+        penalties_paid_total: 500,
+      }),
+    ).toBe(9500);
+
+    expect(resolveUnpaidPenalty(null)).toBe(0);
+    expect(resolvePrincipalBalance({ amount: 5000 })).toBe(5000);
   });
 
   it("compares total expenses against balance at cent precision", () => {

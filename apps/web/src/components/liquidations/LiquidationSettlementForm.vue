@@ -35,8 +35,9 @@ import {
 } from "@/composables/useCurrencyRates";
 import { formatPeso, formatDate, formatAmount } from "@/utils/formatters";
 import {
-  sumPenaltyRecords,
-  resolveAdvanceBalance,
+  resolvePersistedPenalties,
+  resolveUnpaidPenalty,
+  resolvePrincipalBalance,
   isExpenseBelowBalance,
 } from "@/utils/liquidationPenalties";
 import { canForwardLiquidationOverpayment } from "@/utils/reimbursementForwarding";
@@ -457,11 +458,10 @@ const requestedAdvanceAmount = computed(() =>
 const totalPenaltyAmount = computed(() => {
   const sa = props.selectedAdvance;
   if (!sa) return 0;
-  const fromRecords = sumPenaltyRecords(sa.penalties);
-  if (fromRecords > 0) return fromRecords;
-  if (sa.penalties_total !== undefined && sa.penalties_total !== null) {
-    return Number(sa.penalties_total) || 0;
-  }
+  // Show only what is still owed; penalties settle separately from receipts.
+  const unpaid = resolveUnpaidPenalty(sa);
+  if (unpaid > 0) return unpaid;
+  if (resolvePersistedPenalties(sa) > 0) return 0;
   return Number(roadmapAging.value?.penalty || 0);
 });
 
@@ -475,8 +475,9 @@ const penaltyDaysCount = computed(() => {
     : 0;
 });
 
+// Principal-only target receipts must cover; the penalty is excluded.
 const totalAdvanceBalance = computed(() =>
-  resolveAdvanceBalance(props.selectedAdvance),
+  resolvePrincipalBalance(props.selectedAdvance),
 );
 
 const isBelowBalance = computed(
@@ -932,18 +933,6 @@ const normalizedViewReceipt = computed(() => {
               formatPeso(requestedAdvanceAmount)
             }}</span>
           </div>
-          <div
-            v-if="totalPenaltyAmount > 0"
-            class="flex items-center justify-between gap-3"
-          >
-            <span class="text-sm text-slate-600">
-              Overdue Penalty ({{ penaltyDaysCount }}
-              {{ penaltyDaysCount === 1 ? "day" : "days" }} &times; ₱50.00)
-            </span>
-            <span class="font-semibold text-danger"
-              >+{{ formatPeso(totalPenaltyAmount) }}</span
-            >
-          </div>
           <div class="flex items-center justify-between gap-3">
             <span class="text-sm text-slate-600">Total Balance</span>
             <span class="font-bold text-primary">{{
@@ -988,6 +977,19 @@ const normalizedViewReceipt = computed(() => {
             >
               {{ formatPeso(liquidationOutstandingBalance) }}
             </span>
+          </div>
+          <div
+            v-if="totalPenaltyAmount > 0"
+            class="flex items-center justify-between gap-3 pt-1"
+          >
+            <span class="text-xs text-slate-500">
+              Overdue Penalty ({{ penaltyDaysCount }}
+              {{ penaltyDaysCount === 1 ? "day" : "days" }} &times; ₱50.00) —
+              paid separately, not settled by receipts
+            </span>
+            <span class="text-sm font-semibold text-danger"
+              >+{{ formatPeso(totalPenaltyAmount) }}</span
+            >
           </div>
         </div>
       </div>

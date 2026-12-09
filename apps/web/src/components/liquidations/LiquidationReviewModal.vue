@@ -4,6 +4,7 @@ import { X, ShieldCheck, Eye, FileText, Download, Pencil, RotateCcw } from "luci
 import { formatPeso, formatDate } from "@/utils/formatters";
 import {
   isLiquidationOverdue,
+  resolveUnpaidPenalty,
   sumPenaltyRecords,
 } from "@/utils/liquidationPenalties";
 import { downloadSbsiReportPdf } from "@/utils/sbsiPdfGenerator";
@@ -218,6 +219,18 @@ const roadmapAging = computed(() => {
 });
 
 const reviewPenaltyTotal = computed(() => {
+  // Unpaid penalty only; it settles separately and is excluded from totals below.
+  const ca = roadmapCashAdvance.value;
+  if (
+    ca &&
+    (ca.penalties_unpaid_total !== undefined && ca.penalties_unpaid_total !== null ||
+      ca.penalties_paid_total !== undefined && ca.penalties_paid_total !== null)
+  ) {
+    return resolveUnpaidPenalty(ca);
+  }
+  if (Number(props.reviewingCase?.penaltiesUnpaidTotal) > 0) {
+    return Number(props.reviewingCase.penaltiesUnpaidTotal);
+  }
   const fromRecords = sumPenaltyRecords(roadmapPenalties.value);
   if (fromRecords > 0) return fromRecords;
   const explicit = Number(
@@ -229,15 +242,23 @@ const reviewPenaltyTotal = computed(() => {
   return Number(roadmapAging.value?.penalty || 0);
 });
 
-const reviewTotalAdvanceBalance = computed(() =>
-  Number(
-    props.reviewingCase?.outstandingBalance ??
-      roadmapCashAdvance.value?.outstanding_balance ??
+const reviewTotalAdvanceBalance = computed(() => {
+  // Parent supplies a principal-only outstandingBalance; only the raw
+  // cash-advance fallback is penalty-inclusive and needs conversion.
+  if (
+    props.reviewingCase?.outstandingBalance !== undefined &&
+    props.reviewingCase?.outstandingBalance !== null
+  ) {
+    return Number(props.reviewingCase.outstandingBalance) || 0;
+  }
+  const mixed = Number(
+    roadmapCashAdvance.value?.outstanding_balance ??
       roadmapCashAdvance.value?.balance ??
-      (Number(props.reviewingCase?.cashAdvanceAmount || 0) +
-        reviewPenaltyTotal.value),
-  ),
-);
+      Number(props.reviewingCase?.cashAdvanceAmount || 0) +
+        reviewPenaltyTotal.value,
+  );
+  return Math.max(0, Math.round((mixed - reviewPenaltyTotal.value) * 100) / 100);
+});
 
 const roadmapOverpayment = computed(() => {
   const total = Number(roadmapLiquidation.value?.total_expense_amount ?? 0);
@@ -380,19 +401,8 @@ function handleRoadmapNavigate(payload) {
                   {{ formatPeso(reviewingCase.cashAdvanceAmount || 0) }}
                 </span>
               </div>
-              <div
-                v-if="reviewPenaltyTotal > 0"
-                class="flex items-center justify-between gap-3"
-              >
-                <span class="text-sm text-slate-600">Overdue Penalty</span>
-                <span class="text-sm font-semibold text-danger">
-                  +{{ formatPeso(reviewPenaltyTotal) }}
-                </span>
-              </div>
               <div class="flex items-center justify-between gap-3">
-                <span class="text-sm text-slate-600">
-                  {{ reviewPenaltyTotal > 0 ? "Total Balance (incl. Penalty)" : "Total Balance" }}
-                </span>
+                <span class="text-sm text-slate-600">Total Balance</span>
                 <span class="text-sm font-semibold text-slate-800">
                   {{ formatPeso(reviewTotalAdvanceBalance) }}
                 </span>
@@ -407,6 +417,17 @@ function handleRoadmapNavigate(payload) {
                 <span class="text-sm font-medium text-slate-700">Outstanding Balance</span>
                 <span class="text-base font-bold text-primary">
                   {{ formatPeso(reviewOutstandingBalance) }}
+                </span>
+              </div>
+              <div
+                v-if="reviewPenaltyTotal > 0"
+                class="flex items-center justify-between gap-3"
+              >
+                <span class="text-xs text-slate-500">
+                  Overdue Penalty — paid separately, not settled by receipts
+                </span>
+                <span class="text-sm font-semibold text-danger">
+                  +{{ formatPeso(reviewPenaltyTotal) }}
                 </span>
               </div>
             </div>
