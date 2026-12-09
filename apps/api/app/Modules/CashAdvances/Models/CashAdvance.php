@@ -4,6 +4,7 @@ namespace App\Modules\CashAdvances\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use App\Modules\Users\Models\User;
+use App\Modules\Users\Models\UserPayoutAccount;
 
 class CashAdvance extends Model
 {
@@ -27,11 +28,27 @@ class CashAdvance extends Model
         'report_template_data',
         'source_system',
         'itinerary_id',
+        'payout_account_id',
+        'payout_channel_type',
+        'payout_method',
+        'payout_method_other',
+        'payout_provider',
+        'payout_account_name',
+        'payout_account_last4',
+        'payout_account_number_encrypted',
+        'use_profile_default',
+    ];
+
+    protected $hidden = [
+        'payout_account_number_encrypted',
     ];
 
     protected $casts = [
         'contract_id'         => 'integer',
         'itinerary_id'        => 'integer',
+        'payout_account_id'   => 'integer',
+        'use_profile_default' => 'boolean',
+        'payout_account_number_encrypted' => 'encrypted',
         'amount'              => 'decimal:2',
         'outstanding_balance' => 'decimal:2',
         'expected_disbursement_date' => 'date',
@@ -54,6 +71,11 @@ class CashAdvance extends Model
     public function requester()
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    public function payoutAccount()
+    {
+        return $this->belongsTo(UserPayoutAccount::class, 'payout_account_id')->withTrashed();
     }
 
     public function document()

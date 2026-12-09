@@ -98,6 +98,7 @@ class CashAdvancePayoutDisbursementTest extends TestCase
                 'granted_by' => 'Cashier Jane',
                 'payout_method' => 'Other',
                 'payout_method_other' => 'GCash Corporate',
+                'reference' => 'GCASH-CORP-20261209-01',
                 'granter_signature' => $signature,
                 'password' => 'password',
             ]);
@@ -139,8 +140,7 @@ class CashAdvancePayoutDisbursementTest extends TestCase
         $response->assertJsonPath('data.payout.acknowledged_at', null);
 
         $referenceNumber = $response->json('data.payout.reference_number');
-        $this->assertNotEmpty($referenceNumber);
-        $this->assertStringStartsWith("CA-{$advance->id}-", $referenceNumber);
+        $this->assertSame('GCASH-CORP-20261209-01', $referenceNumber);
 
         $this->assertDatabaseHas('cash_advance_disbursements', [
             'cash_advance_id' => $advance->id,
@@ -239,6 +239,26 @@ class CashAdvancePayoutDisbursementTest extends TestCase
             ]);
         $missingSig->assertStatus(422)->assertJsonValidationErrors(['granter_signature']);
 
+        // Unsupported payout_method (including Cash) and missing reference
+        $cashMethod = $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
+            ->postJson("/api/cash-advances/{$advance->id}/disburse", [
+                'granted_by' => 'Cashier Jane',
+                'payout_method' => 'Cash',
+                'reference' => 'REF-CASH-001',
+                'granter_signature' => 'data:image/png;base64,granterSig',
+                'password' => 'password',
+            ]);
+        $cashMethod->assertStatus(422)->assertJsonValidationErrors(['payout_method']);
+
+        $missingRef = $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
+            ->postJson("/api/cash-advances/{$advance->id}/disburse", [
+                'granted_by' => 'Cashier Jane',
+                'payout_method' => 'Bank Transfer',
+                'granter_signature' => 'data:image/png;base64,granterSig',
+                'password' => 'password',
+            ]);
+        $missingRef->assertStatus(422)->assertJsonValidationErrors(['reference']);
+
         // Unsupported payout_method
         $badMethod = $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
             ->postJson("/api/cash-advances/{$advance->id}/disburse", [
@@ -267,6 +287,7 @@ class CashAdvancePayoutDisbursementTest extends TestCase
             ->postJson("/api/cash-advances/{$advance->id}/disburse", [
                 'granted_by' => 'Cashier Jane',
                 'payout_method' => 'E-wallet',
+                'reference' => 'EWALLET-REF-001',
                 'granter_signature' => $granterSig,
                 'password' => 'password',
             ])
@@ -305,7 +326,8 @@ class CashAdvancePayoutDisbursementTest extends TestCase
         // Admin cannot disburse own cash advance
         $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
             ->postJson("/api/cash-advances/{$ownAdvance->id}/disburse", [
-                'payout_method' => 'Cash',
+                'payout_method' => 'Bank Transfer',
+                'reference' => 'REF-OWN-001',
                 'granter_signature' => 'data:image/png;base64,sig',
                 'password' => 'password',
             ])
@@ -316,7 +338,8 @@ class CashAdvancePayoutDisbursementTest extends TestCase
         // Regular employee cannot disburse
         $this->withHeaders(['Authorization' => 'Bearer ' . $this->employeeToken()])
             ->postJson("/api/cash-advances/{$empAdvance->id}/disburse", [
-                'payout_method' => 'Cash',
+                'payout_method' => 'Bank Transfer',
+                'reference' => 'REF-EMP-001',
                 'granter_signature' => 'data:image/png;base64,sig',
                 'password' => 'password',
             ])
@@ -325,7 +348,8 @@ class CashAdvancePayoutDisbursementTest extends TestCase
         // First disburse succeeds, second returns 409 Conflict
         $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
             ->postJson("/api/cash-advances/{$empAdvance->id}/disburse", [
-                'payout_method' => 'Cash',
+                'payout_method' => 'Bank Transfer',
+                'reference' => 'REF-FIRST-001',
                 'granter_signature' => 'data:image/png;base64,sig',
                 'password' => 'password',
             ])
@@ -333,7 +357,8 @@ class CashAdvancePayoutDisbursementTest extends TestCase
 
         $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
             ->postJson("/api/cash-advances/{$empAdvance->id}/disburse", [
-                'payout_method' => 'Cash',
+                'payout_method' => 'Bank Transfer',
+                'reference' => 'REF-SECOND-001',
                 'granter_signature' => 'data:image/png;base64,sig',
                 'password' => 'password',
             ])
@@ -372,13 +397,15 @@ class CashAdvancePayoutDisbursementTest extends TestCase
         $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
             ->postJson("/api/cash-advances/{$advance->id}/disburse", [
                 'payout_method' => 'Card',
+                'reference' => 'CARD-REF-001',
                 'granter_signature' => 'data:image/png;base64,cardSig',
                 'password' => 'password',
             ])
             ->assertOk()
             ->assertJsonPath('data.approved_by', 'Approver Admin')
             ->assertJsonPath('data.payout.approved_by', 'Approver Admin')
-            ->assertJsonPath('data.payout.payout_method', 'Card');
+            ->assertJsonPath('data.payout.payout_method', 'Card')
+            ->assertJsonPath('data.payout.reference_number', 'CARD-REF-001');
     }
 
     public function test_enrichment_omits_payout_for_pending_and_approved_and_synthesizes_fallback_for_disbursed_without_row(): void
@@ -404,7 +431,7 @@ class CashAdvancePayoutDisbursementTest extends TestCase
             ->getJson("/api/cash-advances/{$disbursedLegacy->id}")
             ->assertOk();
         $this->assertSame('Finance / Admin', $disbursedResp->json('payout.granted_by'));
-        $this->assertSame('Cash', $disbursedResp->json('payout.payout_method'));
+        $this->assertNull($disbursedResp->json('payout.payout_method'));
         $this->assertSame('Approver', $disbursedResp->json('payout.approved_by'));
     }
 
@@ -422,5 +449,142 @@ class CashAdvancePayoutDisbursementTest extends TestCase
 
         $migration->up();
         $this->assertTrue(Schema::hasColumns('cash_advance_disbursements', $columns));
+    }
+
+    public function test_cash_advance_submission_resolves_profile_default_and_rejects_cash_or_missing_default(): void
+    {
+        // Rejects Cash
+        $this->withHeaders(['Authorization' => 'Bearer ' . $this->employeeToken()])
+            ->post('/api/cash-advances', [
+                'purpose' => 'Field Visit',
+                'amount' => 1500,
+                'expected_disbursement_date' => Carbon::now()->addDays(2)->toDateString(),
+                'expected_liquidation_date' => Carbon::now()->addDays(5)->toDateString(),
+                'payout_method' => 'Cash',
+                'documents' => [\Illuminate\Http\UploadedFile::fake()->create('doc.pdf', 100, 'application/pdf')],
+            ], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['payout_method']);
+
+        // Rejects use_profile_default when no default account exists
+        $this->withHeaders(['Authorization' => 'Bearer ' . $this->employeeToken()])
+            ->post('/api/cash-advances', [
+                'purpose' => 'Field Visit',
+                'amount' => 1500,
+                'expected_disbursement_date' => Carbon::now()->addDays(2)->toDateString(),
+                'expected_liquidation_date' => Carbon::now()->addDays(5)->toDateString(),
+                'use_profile_default' => true,
+                'documents' => [\Illuminate\Http\UploadedFile::fake()->create('doc.pdf', 100, 'application/pdf')],
+            ], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['use_profile_default']);
+
+        // Create default payout account and submit using profile default
+        $account = \App\Modules\Users\Models\UserPayoutAccount::create([
+            'user_id' => $this->employee->id,
+            'channel_type' => 'bank',
+            'provider_name' => 'BPI',
+            'account_name' => 'John Employee',
+            'account_number_encrypted' => '123456789012',
+            'account_last4' => '9012',
+            'is_default' => true,
+        ]);
+
+        \Illuminate\Support\Facades\Storage::fake('supabase');
+        $created = $this->withHeaders(['Authorization' => 'Bearer ' . $this->employeeToken()])
+            ->post('/api/cash-advances', [
+                'purpose' => 'Field Visit',
+                'amount' => 1500,
+                'expected_disbursement_date' => Carbon::now()->addDays(2)->toDateString(),
+                'expected_liquidation_date' => Carbon::now()->addDays(5)->toDateString(),
+                'use_profile_default' => true,
+                'documents' => [\Illuminate\Http\UploadedFile::fake()->create('doc.pdf', 100, 'application/pdf')],
+            ], ['Accept' => 'application/json'])
+            ->assertStatus(201);
+
+        $created->assertJsonPath('data.use_profile_default', true);
+        $created->assertJsonPath('data.payout_method', 'Bank Transfer');
+        $created->assertJsonPath('data.payout_account_id', $account->id);
+        $created->assertJsonPath('data.payout_provider', 'BPI');
+        $created->assertJsonPath('data.payout_account_last4', '9012');
+        $created->assertJsonMissingPath('data.payout_account_number');
+
+        $defaultAdvanceId = (int) $created->json('data.id');
+
+        // Finance sees decrypted account number even for profile-default requests
+        $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
+            ->getJson("/api/cash-advances/{$defaultAdvanceId}")
+            ->assertOk()
+            ->assertJsonPath('payout_account_number', '123456789012');
+
+        // Employee does NOT receive full payout_account_number
+        $empDefaultShow = $this->withHeaders(['Authorization' => 'Bearer ' . $this->employeeToken()])
+            ->getJson("/api/cash-advances/{$defaultAdvanceId}")
+            ->assertOk()
+            ->assertJsonPath('payout_account_last4', '9012');
+        $this->assertArrayNotHasKey('payout_account_number', $empDefaultShow->json());
+    }
+
+    public function test_cash_advance_manual_payout_account_number_is_required_and_exposed_only_to_finance(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('supabase');
+
+        // Manual Card without payout_account_number fails validation
+        $this->withHeaders(['Authorization' => 'Bearer ' . $this->employeeToken()])
+            ->post('/api/cash-advances', [
+                'purpose' => 'Manual Card No Account',
+                'amount' => 2500,
+                'expected_disbursement_date' => Carbon::now()->addDays(2)->toDateString(),
+                'expected_liquidation_date' => Carbon::now()->addDays(6)->toDateString(),
+                'payout_method' => 'Card',
+                'documents' => [\Illuminate\Http\UploadedFile::fake()->create('doc.pdf', 100, 'application/pdf')],
+            ], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['payout_account_number']);
+
+        // Manual Bank Transfer with account number succeeds, masks for employee, exposes to Finance
+        $created = $this->withHeaders(['Authorization' => 'Bearer ' . $this->employeeToken()])
+            ->post('/api/cash-advances', [
+                'purpose' => 'Manual Bank Travel',
+                'amount' => 3500,
+                'expected_disbursement_date' => Carbon::now()->addDays(2)->toDateString(),
+                'expected_liquidation_date' => Carbon::now()->addDays(6)->toDateString(),
+                'payout_method' => 'Bank Transfer',
+                'payout_provider' => 'UnionBank',
+                'payout_account_number' => '1094-5566-7788',
+                'documents' => [\Illuminate\Http\UploadedFile::fake()->create('doc.pdf', 100, 'application/pdf')],
+            ], ['Accept' => 'application/json'])
+            ->assertStatus(201);
+
+        $created->assertJsonPath('data.payout_method', 'Bank Transfer')
+            ->assertJsonPath('data.payout_provider', 'UnionBank')
+            ->assertJsonPath('data.payout_account_last4', '7788')
+            ->assertJsonMissingPath('data.payout_account_number')
+            ->assertJsonMissingPath('data.payout_account_number_encrypted');
+
+        $advanceId = (int) $created->json('data.id');
+
+        $rawEncrypted = \Illuminate\Support\Facades\DB::table('cash_advances')
+            ->where('id', $advanceId)
+            ->value('payout_account_number_encrypted');
+        $this->assertNotEmpty($rawEncrypted);
+        $this->assertNotSame('1094-5566-7788', $rawEncrypted);
+
+        $empShow = $this->withHeaders(['Authorization' => 'Bearer ' . $this->employeeToken()])
+            ->getJson("/api/cash-advances/{$advanceId}")
+            ->assertOk()
+            ->assertJsonPath('payout_account_last4', '7788');
+        $this->assertArrayNotHasKey('payout_account_number', $empShow->json());
+
+        $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
+            ->getJson("/api/cash-advances/{$advanceId}")
+            ->assertOk()
+            ->assertJsonPath('payout_account_number', '1094-5566-7788');
+
+        $approverList = $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
+            ->getJson('/api/cash-advances')
+            ->assertOk();
+        $found = collect($approverList->json())->firstWhere('id', $advanceId);
+        $this->assertSame('1094-5566-7788', $found['payout_account_number'] ?? null);
     }
 }

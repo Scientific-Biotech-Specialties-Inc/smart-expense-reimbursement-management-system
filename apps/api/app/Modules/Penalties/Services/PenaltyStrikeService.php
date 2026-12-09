@@ -10,9 +10,11 @@ use App\Modules\Shared\Services\PenaltyPaymentService;
 use App\Modules\Notifications\Services\NotificationService;
 use App\Modules\Penalties\Exceptions\PenaltyHoldException;
 use App\Modules\Penalties\Models\PenaltyStrike;
+use App\Modules\Reimbursements\Models\Payout;
 use App\Modules\Reimbursements\Models\Reimbursement;
 use App\Modules\Users\Models\User;
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -51,7 +53,9 @@ class PenaltyStrikeService
      */
     public function syncUserStrikes(int $userId, ?Carbon $today = null): array
     {
-        $referenceDay = ($today ?? Carbon::now())->copy()->startOfDay();
+        $appTimezone = (string) (config('app.timezone') ?: 'UTC');
+        $referenceNow = ($today ?? Carbon::now($appTimezone))->copy();
+        $referenceDay = $this->toNormalizedDay($referenceNow, $appTimezone);
         $cycle = $this->getCurrentCycle($userId);
 
         $cleared = $this->reconcileSignedActiveStrikes($userId);
@@ -81,7 +85,7 @@ class PenaltyStrikeService
                 continue;
             }
 
-            $disbursedDay = Carbon::parse($rawDate)->startOfDay();
+            $disbursedDay = $this->toNormalizedDay($rawDate, $appTimezone);
             if (!$disbursedDay->lt($signingCutoff)) {
                 continue;
             }
@@ -92,7 +96,7 @@ class PenaltyStrikeService
             }
 
             $daysUnsigned = (int) $disbursedDay->diffInDays($referenceDay, false);
-            $this->recordAutomaticStrike(
+            $strike = $this->recordAutomaticStrike(
                 userId: $userId,
                 cycle: $cycle,
                 sourceModule: 'cash_advance',
@@ -102,27 +106,64 @@ class PenaltyStrikeService
                 reason: "Cash Advance {$advance->reference_no} remained unsigned {$daysUnsigned} days after disbursement (limit: 3 days)."
             );
             $existingAutoKeys[$key] = true;
-            $created++;
+            if ($strike !== null) {
+                $created++;
+            }
         }
 
-        // 2. Unsigned granted Reimbursements strictly > 3 days after payout granted_at
+        // 2. Unsigned/unconfirmed disbursed or overdue Reimbursements past response_due_at (or legacy > 3 days)
         $unsignedReimbursements = Reimbursement::with('payout')
             ->where('user_id', $userId)
             ->where('status', 'granted')
-            ->whereHas('payout', fn ($q) => $q->whereNull('acknowledged_at'))
+            ->whereHas('payout', fn ($q) => $this->applyEligibleUnsignedPayoutFilter($q))
             ->get();
 
         $rmbSigningCutoff = $referenceDay->copy()->subDays(self::RMB_SIGNING_GRACE_DAYS);
+        $timezone = (string) (config('serms_holidays.timezone') ?: 'Asia/Manila');
 
         foreach ($unsignedReimbursements as $reimbursement) {
-            $rawDate = $reimbursement->payout?->granted_at ?? $reimbursement->payout?->created_at;
-            if (!$rawDate) {
+            $payout = $reimbursement->payout;
+            if (!$payout) {
                 continue;
             }
 
-            $grantedDay = Carbon::parse($rawDate)->startOfDay();
-            if (!$grantedDay->lt($rmbSigningCutoff)) {
+            $payoutStatus = (string) ($payout->status ?? '');
+            if (in_array($payoutStatus, [
+                Payout::STATUS_PENDING_PROOF,
+                Payout::STATUS_VERIFYING,
+                Payout::STATUS_DISPUTED,
+                Payout::STATUS_CONFIRMED,
+            ], true)) {
                 continue;
+            }
+
+            if (!empty($payout->acknowledged_at) || !empty($payout->confirmed_at)) {
+                continue;
+            }
+
+            if ($payout->response_due_at !== null) {
+                $dueAt = $payout->response_due_at instanceof CarbonInterface
+                    ? Carbon::instance($payout->response_due_at)->copy()
+                    : Carbon::parse((string) $payout->response_due_at, $appTimezone);
+                if (!$referenceNow->gt($dueAt)) {
+                    continue;
+                }
+
+                $dueFormatted = $dueAt->copy()->setTimezone($timezone)->format('M j, Y');
+                $reason = "Reimbursement {$reimbursement->reference_no} payout remained unconfirmed past its due date ({$dueFormatted}).";
+            } else {
+                $rawDate = $payout->disbursed_at ?? $payout->granted_at ?? $payout->created_at;
+                if (!$rawDate) {
+                    continue;
+                }
+
+                $grantedDay = $this->toNormalizedDay($rawDate, $appTimezone);
+                if (!$grantedDay->lt($rmbSigningCutoff)) {
+                    continue;
+                }
+
+                $daysUnsigned = (int) $grantedDay->diffInDays($referenceDay, false);
+                $reason = "Reimbursement {$reimbursement->reference_no} payout remained unsigned {$daysUnsigned} days after being granted (limit: 3 days).";
             }
 
             $key = "reimbursement:{$reimbursement->id}:rmb_unsigned_overdue";
@@ -130,18 +171,19 @@ class PenaltyStrikeService
                 continue;
             }
 
-            $daysUnsigned = (int) $grantedDay->diffInDays($referenceDay, false);
-            $this->recordAutomaticStrike(
+            $strike = $this->recordAutomaticStrike(
                 userId: $userId,
                 cycle: $cycle,
                 sourceModule: 'reimbursement',
                 sourceId: (int) $reimbursement->id,
                 sourceReference: $reimbursement->reference_no,
                 triggerType: 'rmb_unsigned_overdue',
-                reason: "Reimbursement {$reimbursement->reference_no} payout remained unsigned {$daysUnsigned} days after being granted (limit: 3 days)."
+                reason: $reason
             );
             $existingAutoKeys[$key] = true;
-            $created++;
+            if ($strike !== null) {
+                $created++;
+            }
         }
 
         return [
@@ -227,11 +269,15 @@ class PenaltyStrikeService
             }
         }
 
-        // Reconcile signed Reimbursement payouts
+        // Reconcile signed/confirmed Reimbursement payouts
         $rmbStrikes = $activeStrikes->where('source_module', 'reimbursement');
         if ($rmbStrikes->isNotEmpty()) {
             $signedReimbursements = Reimbursement::whereIn('id', $rmbStrikes->pluck('source_id')->unique()->all())
-                ->whereHas('payout', fn ($q) => $q->whereNotNull('acknowledged_at'))
+                ->whereHas('payout', fn ($q) => $q->where(function ($pq) {
+                    $pq->whereNotNull('acknowledged_at')
+                        ->orWhereNotNull('confirmed_at')
+                        ->orWhere('status', Payout::STATUS_CONFIRMED);
+                }))
                 ->get(['id', 'user_id', 'created_at'])
                 ->keyBy('id');
 
@@ -339,14 +385,14 @@ class PenaltyStrikeService
      */
     public function syncAllEligibleStrikes(?Carbon $today = null): array
     {
-        $referenceDay = ($today ?? Carbon::now())->copy()->startOfDay();
+        $referenceNow = ($today ?? Carbon::now())->copy();
 
         $unsignedUserIds = CashAdvance::where('status', 'disbursed')
             ->whereNull('acknowledged_at')
             ->pluck('user_id');
 
         $unsignedReimbursementUserIds = Reimbursement::where('status', 'granted')
-            ->whereHas('payout', fn ($q) => $q->whereNull('acknowledged_at'))
+            ->whereHas('payout', fn ($q) => $this->applyEligibleUnsignedPayoutFilter($q))
             ->pluck('user_id');
 
         $activeStrikeUserIds = PenaltyStrike::where('status', 'active')
@@ -362,7 +408,7 @@ class PenaltyStrikeService
         $strikesCreated = 0;
         $strikesCleared = 0;
         foreach ($userIds as $userId) {
-            $result = $this->syncUserStrikes((int) $userId, $referenceDay);
+            $result = $this->syncUserStrikes((int) $userId, $referenceNow);
             $strikesCreated += $result['created'];
             $strikesCleared += $result['cleared'];
         }
@@ -750,6 +796,26 @@ class PenaltyStrikeService
         ];
     }
 
+    private function applyEligibleUnsignedPayoutFilter($query): void
+    {
+        $query->whereNull('acknowledged_at')
+            ->whereNull('confirmed_at')
+            ->where(function ($statusQuery) {
+                $statusQuery->whereIn('status', [Payout::STATUS_DISBURSED, Payout::STATUS_OVERDUE])
+                    ->orWhereNull('status')
+                    ->orWhere('status', '');
+            });
+    }
+
+    private function toNormalizedDay(mixed $date, string $timezone): Carbon
+    {
+        $parsed = $date instanceof CarbonInterface
+            ? Carbon::instance($date)
+            : Carbon::parse((string) $date, $timezone);
+
+        return $parsed->copy()->setTimezone($timezone)->startOfDay();
+    }
+
     private function recordAutomaticStrike(
         int $userId,
         int $cycle,
@@ -758,8 +824,21 @@ class PenaltyStrikeService
         string $sourceReference,
         string $triggerType,
         string $reason
-    ): PenaltyStrike {
+    ): ?PenaltyStrike {
         return DB::transaction(function () use ($userId, $cycle, $sourceModule, $sourceId, $sourceReference, $triggerType, $reason) {
+            User::where('id', $userId)->lockForUpdate()->first();
+
+            $existing = PenaltyStrike::where('user_id', $userId)
+                ->where('source_module', $sourceModule)
+                ->where('source_id', $sourceId)
+                ->where('trigger_type', $triggerType)
+                ->lockForUpdate()
+                ->first();
+
+            if ($existing) {
+                return null;
+            }
+
             $strike = PenaltyStrike::create([
                 'user_id' => $userId,
                 'cycle_number' => $cycle,

@@ -209,8 +209,15 @@ export function useReimbursementDecisions(store, addToast, viewingRecord) {
       if (viewingRecord.value?.id === grantingId.value) {
         viewingRecord.value = updated;
       }
-      addToast({ message: "Reimbursement granted!", type: "success" });
-      cancelGrant();
+      if (updated?.payout?.status === "pending_proof") {
+        addToast({
+          message: "Payout granted. Upload disbursement proof to complete verification.",
+          type: "info",
+        });
+      } else {
+        addToast({ message: "Reimbursement granted!", type: "success" });
+        cancelGrant();
+      }
     } catch (e) {
       addToast({
         message: e.message || "Error granting reimbursement",

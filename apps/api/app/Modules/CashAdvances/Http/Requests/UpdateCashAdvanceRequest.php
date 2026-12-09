@@ -2,6 +2,7 @@
 
 namespace App\Modules\CashAdvances\Http\Requests;
 
+use App\Modules\Shared\Services\PayoutPreferenceResolver;
 use App\Modules\Shared\Traits\HandlesReportTemplateData;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -15,6 +16,7 @@ class UpdateCashAdvanceRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $this->decodeReportTemplateData($this);
+        PayoutPreferenceResolver::decryptAccountNumberEnvelope($this);
     }
 
     public function authorize(): bool
@@ -32,6 +34,7 @@ class UpdateCashAdvanceRequest extends FormRequest
             'amount' => 'sometimes|numeric|min:0.01',
             'expected_disbursement_date' => 'sometimes|date',
             'expected_liquidation_date' => 'sometimes|date|after:expected_disbursement_date',
+            ...PayoutPreferenceResolver::submissionRules(),
             'documents' => 'sometimes|array|max:5',
             'documents.*' => 'file|mimes:pdf,doc,docx,xlsx,jpeg,png,jpg|max:2048',
         ];

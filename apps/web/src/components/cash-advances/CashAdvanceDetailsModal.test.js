@@ -842,7 +842,12 @@ describe("CashAdvanceDetailsModal — GrantPayoutModal Disbursement Flow", () =>
     const wrapper = mount(CashAdvanceDetailsModal, {
       props: {
         isOpen: true,
-        record: approvedAdvance,
+        record: {
+          ...approvedAdvance,
+          payout_method: "E-wallet",
+          payout_provider: "GCash",
+          payout_account_last4: "4321",
+        },
       },
       global: {
         stubs: {
@@ -864,21 +869,25 @@ describe("CashAdvanceDetailsModal — GrantPayoutModal Disbursement Flow", () =>
     expect(text).toContain("Approver Jane");
     expect(text).toContain("Oct 10, 2026");
     expect(text).toContain("Oct 12, 2026");
+    expect(text).toContain("E-wallet");
+    expect(wrapper.find("select#payout-method-select").exists()).toBe(false);
 
-    await wrapper.find("select#payout-method-select").setValue("E-wallet");
+    // Step 1 -> Step 2 (Reference Number)
+    await wrapper.find('[data-testid="grant-step1-next-btn"]').trigger("click");
+    await nextTick();
+
+    await wrapper.find('[data-testid="payout-reference-input"]').setValue("EW-REF-61");
+    await wrapper.find('[data-testid="grant-step2-next-btn"]').trigger("click");
+    await nextTick();
+
+    // Step 3 (Signature + Handover Password)
+    expect(wrapper.text()).toContain("Confirm Cash Advance Handover");
     await wrapper
       .findComponent({ name: "BaseSignaturePad" })
       .vm.$emit("update:modelValue", "data:image/png;base64,granterSig61");
-    await nextTick();
-
-    const submitPayoutBtn = wrapper.find('[data-testid="submit-payout-btn"]');
-    expect(submitPayoutBtn.text()).toBe("Submit Disbursement");
-    await submitPayoutBtn.trigger("click");
-    await nextTick();
-
-    expect(wrapper.text()).toContain("Confirm Cash Advance Handover");
-    const passwordInput = wrapper.find('input[type="password"]');
+    const passwordInput = wrapper.find('[data-testid="grant-confirm-password-input"]');
     await passwordInput.setValue("secret123");
+    await nextTick();
 
     const confirmBtn = wrapper.find('[data-testid="final-grant-proceed-btn"]');
     expect(confirmBtn.text()).toBe("Confirm & Disburse");
@@ -889,6 +898,8 @@ describe("CashAdvanceDetailsModal — GrantPayoutModal Disbursement Flow", () =>
       granted_by: "Admin User",
       payout_method: "E-wallet",
       payout_method_other: null,
+      reference: "EW-REF-61",
+      reference_number: "EW-REF-61",
       granter_signature: "data:image/png;base64,granterSig61",
       password: "secret123",
     });
@@ -935,8 +946,9 @@ describe("CashAdvanceDetailsModal — GrantPayoutModal Disbursement Flow", () =>
     const grantModal = wrapper.findComponent(GrantPayoutModal);
     await grantModal.vm.$emit("confirm", {
       granted_by: "Admin User",
-      payout_method: "Cash",
+      payout_method: "Bank Transfer",
       payout_method_other: null,
+      reference: "REF-FAIL-61",
       granter_signature: "data:image/png;base64,granterSig",
       password: "wrong",
     });

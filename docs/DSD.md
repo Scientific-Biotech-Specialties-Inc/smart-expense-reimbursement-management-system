@@ -89,6 +89,11 @@ Used exclusively in [`StatusBadge.vue`](../apps/web/src/components/base/StatusBa
 | `pending-admin-re-review` | `bg-accent` | Pending Re-review |
 | `draft` | `bg-slate-500` | Draft |
 | `flagged` | `bg-red-600` | Flagged |
+| `pending_proof` | `bg-amber-500` | Pending Proof |
+| `verifying` | `bg-blue-600` | Verifying |
+| `confirmed` | `bg-emerald-600` | Confirmed |
+| `disputed` | `bg-red-600` | Disputed |
+| `awaiting_official_pdf` | `bg-amber-600` | Awaiting Official PDF |
 | *(fallback)* | `bg-slate-400` | *(raw status)* |
 
 ---

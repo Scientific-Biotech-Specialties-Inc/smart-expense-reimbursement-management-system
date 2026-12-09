@@ -61,6 +61,8 @@ async function fillValidForm(wrapper) {
   await wrapper.find("#ca-purpose").setValue("Client Site Calibration");
   await wrapper.find("#ca-disbursement").setValue(futureDate(2));
   await wrapper.find("#ca-due").setValue(futureDate(7));
+  await wrapper.find('[data-testid="payout-method-select"]').setValue("Bank Transfer");
+  await wrapper.find('[data-testid="payout-account-number-input"]').setValue("1234-5678-9012");
   await wrapper.find('[data-testid="breakdown-description-0"]').setValue("Airfare and Hotel");
   await wrapper.find('[data-testid="breakdown-amount-0"]').setValue("3500");
   await flushPromises();
@@ -146,6 +148,8 @@ describe("CashAdvanceFormView — Submit Confirmation Modal", () => {
       amount: 4200,
       expected_disbursement_date: futureDate(1),
       expected_liquidation_date: futureDate(5),
+      payout_method: "Bank Transfer",
+      payout_account_last4: "4242",
       report_template_data: {
         type: "cash-advance",
         purpose: "Templated Advance",

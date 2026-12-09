@@ -14,6 +14,8 @@ import { createDefaultTemplateData, validateTemplateData } from "@/utils/sbsiRep
 import { Save, Send, Ticket } from "lucide-vue-next";
 
 // Components
+import BaseButton from "@/components/base/BaseButton.vue";
+import PayoutMethodSelector from "@/components/base/PayoutMethodSelector.vue";
 import ReceiptsManagementHeader from "@/components/reimbursements/ReceiptsManagementHeader.vue";
 import ScannedReceiptsList from "@/components/reimbursements/ScannedReceiptsList.vue";
 import MetaAndAttachments from "@/components/reimbursements/MetaAndAttachments.vue";
@@ -68,9 +70,10 @@ const emit = defineEmits(["submitted", "close"]);
 const policyStore = usePolicyStore();
 const receiptsStore = useReceiptStore();
 const reimbursementStore = useReimbursementStore();
+const activePinia = getActivePinia();
 let auth = null;
 try {
-  auth = useAuthStore();
+  auth = activePinia ? useAuthStore(activePinia) : useAuthStore();
 } catch {
   auth = null;
 }
@@ -90,6 +93,17 @@ const contractId = ref(null);
 const clientName = ref("");
 const linkedTicketId = ref(null);
 const linkedTicketNumber = ref("");
+const payoutMethod = ref("");
+const payoutMethodOther = ref("");
+const payoutProvider = ref("");
+const payoutAccountNumber = ref("");
+const existingAccountLast4 = ref("");
+const useProfileDefault = ref(false);
+const selectedPayoutAccountId = ref(null);
+const selectedPayoutChannelType = ref(null);
+const hydratedPayoutSnapshot = ref(null);
+const isPayoutValid = ref(false);
+const legacyCashPayoutWarning = ref(false);
 const fetching = ref(false);
 const existingStatus = ref("");
 const adminNotes = ref("");
@@ -266,6 +280,7 @@ const canProceed = computed(
   () =>
     receipts.value.length >= 1 &&
     hasValidReport.value &&
+    isPayoutValid.value &&
     receipts.value.every(
       (r) =>
         !r.isUploading &&
@@ -291,6 +306,13 @@ const {
     isManualMode: effectiveManualMode.value,
     contractId: contractId.value,
     clientName: clientName.value,
+    payoutMethod: payoutMethod.value,
+    payoutMethodOther: payoutMethodOther.value,
+    payoutProvider: payoutProvider.value,
+    payoutAccountNumber: payoutAccountNumber.value,
+    useProfileDefault: useProfileDefault.value,
+    payoutAccountId: selectedPayoutAccountId.value ?? null,
+    payoutChannelType: selectedPayoutChannelType.value ?? null,
   }),
 });
 
@@ -361,6 +383,13 @@ async function handleSubmit() {
         userComment: userComment.value,
         contractId: contractId.value,
         clientName: clientName.value,
+        payoutAccountId: selectedPayoutAccountId.value,
+        payoutChannelType: selectedPayoutChannelType.value,
+        payoutMethod: payoutMethod.value,
+        payoutMethodOther: payoutMethodOther.value,
+        payoutProvider: payoutProvider.value,
+        payoutAccountNumber: payoutAccountNumber.value,
+        useProfileDefault: useProfileDefault.value,
       });
     } else {
       success = await submitReimbursement({
@@ -371,6 +400,13 @@ async function handleSubmit() {
         userComment: userComment.value,
         contractId: contractId.value,
         clientName: clientName.value,
+        payoutAccountId: selectedPayoutAccountId.value,
+        payoutChannelType: selectedPayoutChannelType.value,
+        payoutMethod: payoutMethod.value,
+        payoutMethodOther: payoutMethodOther.value,
+        payoutProvider: payoutProvider.value,
+        payoutAccountNumber: payoutAccountNumber.value,
+        useProfileDefault: useProfileDefault.value,
       });
     }
     if (!success) {
@@ -461,6 +497,49 @@ onMounted(async () => {
       clientName.value = data.client_name || "";
       linkedTicketId.value = data.ticket_id ?? null;
       linkedTicketNumber.value = data.ticket_number || "";
+      const isLegacyCash =
+        String(data.payout_channel_type || "").toLowerCase() === "cash" ||
+        String(data.payout_method || "").toLowerCase() === "cash";
+      if (isLegacyCash) {
+        legacyCashPayoutWarning.value = true;
+        useProfileDefault.value = false;
+        payoutMethod.value = "";
+        payoutMethodOther.value = "";
+        payoutProvider.value = "";
+        payoutAccountNumber.value = "";
+        existingAccountLast4.value = "";
+        selectedPayoutAccountId.value = null;
+        selectedPayoutChannelType.value = null;
+        hydratedPayoutSnapshot.value = null;
+      } else {
+        legacyCashPayoutWarning.value = false;
+        useProfileDefault.value = Boolean(data.use_profile_default);
+        selectedPayoutAccountId.value = data.payout_account_id ?? null;
+        selectedPayoutChannelType.value = data.payout_channel_type ?? null;
+        payoutMethod.value =
+          data.payout_method ||
+          (data.payout_channel_type === "ewallet"
+            ? "E-wallet"
+            : data.payout_channel_type === "bank"
+              ? "Bank Transfer"
+              : "");
+        payoutMethodOther.value = data.payout_method_other || "";
+        payoutProvider.value = data.payout_account_id ? "" : (data.payout_provider || "");
+        payoutAccountNumber.value = "";
+        existingAccountLast4.value = data.payout_account_id ? "" : (data.payout_account_last4 || "");
+        hydratedPayoutSnapshot.value = data.payout_account_id
+          ? {
+              id: Number(data.payout_account_id),
+              channel_type: data.payout_channel_type || "bank",
+              provider_name: data.payout_provider || "Saved Account",
+              account_name: data.payout_account_name || "",
+              account_last4: data.payout_account_last4 || "",
+              masked_account_number: data.payout_account_last4
+                ? `****${data.payout_account_last4}`
+                : "",
+            }
+          : null;
+      }
       existingStatus.value = data.status || "";
       adminNotes.value = data.admin_notes || data.rejection_comment || "";
       revisionCount.value = data.revision_count || 1;
@@ -612,7 +691,7 @@ onBeforeUnmount(() => {
   if (!isEditMode.value) {
     clearDraftReceipts();
   }
-  
+
   window.removeEventListener('open-receipt-upload', handleOpenReceiptUpload);
 });
 
@@ -751,6 +830,25 @@ function dismiss() {
           :total-amount="totalAmount"
           :record-id="props.id"
           @update:is-manual-mode="isManualMode = $event"
+        />
+
+        <!--  CARD 4: Preferred Payout Method  -->
+        <PayoutMethodSelector
+          v-model:payout-method="payoutMethod"
+          v-model:payout-method-other="payoutMethodOther"
+          v-model:use-profile-default="useProfileDefault"
+          v-model:payout-account-id="selectedPayoutAccountId"
+          v-model:payout-channel-type="selectedPayoutChannelType"
+          v-model:payout-provider="payoutProvider"
+          v-model:payout-account-number="payoutAccountNumber"
+          :existing-account-last4="existingAccountLast4"
+          :hydrated-snapshot="hydratedPayoutSnapshot"
+          :is-edit-mode="isEditMode"
+          :disabled="submitting"
+          :legacy-cash-warning="legacyCashPayoutWarning"
+          variant="card"
+          id-prefix="reimbursement"
+          @validity-change="isPayoutValid = $event"
         />
 
         <ReimbursementSummaryPanel

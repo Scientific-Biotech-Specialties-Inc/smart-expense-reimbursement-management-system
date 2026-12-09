@@ -75,6 +75,8 @@ describe("CashAdvanceFormView — SBSI Report Template Integration", () => {
     await wrapper.find("#ca-purpose").setValue("Client Site Calibration");
     await wrapper.find("#ca-disbursement").setValue(futureDate(2));
     await wrapper.find("#ca-due").setValue(futureDate(7));
+    await wrapper.find('[data-testid="payout-method-select"]').setValue("Bank Transfer");
+    await wrapper.find('[data-testid="payout-account-number-input"]').setValue("1234-5678-9012");
 
     // Edit breakdown row inside SbsiReportDocumentEditor
     const descInput = wrapper.find('[data-testid="breakdown-description-0"]');

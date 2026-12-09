@@ -3,17 +3,24 @@
 namespace App\Modules\Reimbursements\Services;
 
 use App\Modules\Users\Models\User;
+use App\Modules\Users\Models\UserPayoutAccount;
+use App\Modules\Reimbursements\Models\Payout;
+use App\Modules\Reimbursements\Models\PayoutProof;
 use App\Modules\Reimbursements\Models\Receipt;
 use App\Modules\Reimbursements\Models\Reimbursement;
+use App\Modules\Reimbursements\Jobs\GenerateMaskedProofJob;
 use App\Modules\AuditLogs\Services\AuditLogService;
 use App\Modules\Notifications\Services\NotificationService;
 use App\Modules\Penalties\Services\PenaltyStrikeService;
 use App\Modules\Reimbursements\Jobs\UpdatePrsReimbursementStatusJob;
 use App\Modules\Reimbursements\Jobs\UpdateTsReimbursementStatusJob;
+use App\Modules\Shared\Services\BusinessDayCalculator;
 use App\Modules\Shared\Services\CurrencyConversionService;
 use App\Modules\Shared\Services\PasswordVerificationService;
+use App\Modules\Shared\Services\PayoutPreferenceResolver;
 use App\Modules\Shared\Services\PenaltyPaymentService;
 use App\Modules\Shared\Services\PenaltySyncService;
+use App\Modules\Shared\Services\ReportGeneratorService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -86,7 +93,13 @@ class ReimbursementService
      */
     public function listReimbursements(User $user, bool $canManage)
     {
-        $query = Reimbursement::with(['receipts.category', 'user', 'expenseCategory', 'payout', 'penaltyPayments.cashAdvance'])
+        $with = ['receipts.category', 'user', 'expenseCategory', 'payout.activeDispute', 'payout.latestResolvedDispute', 'payout.latestDisbursementProof', 'penaltyPayments.cashAdvance'];
+        if ($canManage) {
+            $with[] = 'payoutAccount';
+            $with[] = 'latestPreGrantProof';
+        }
+
+        $query = Reimbursement::with($with)
             ->orderByDesc('created_at')
             ->orderByDesc('id');
 
@@ -112,6 +125,7 @@ class ReimbursementService
 
         foreach ($reimbursements as $reimbursement) {
             $this->attachPenaltyDetails($reimbursement, false, $unpaidByUser);
+            $this->attachFinancePayoutAccountNumber($reimbursement, $canManage);
         }
 
         AuditLogService::enrichReimbursements($reimbursements, $canManage);
@@ -213,6 +227,8 @@ class ReimbursementService
                 ]);
             }
 
+            $payoutSnapshot = $this->resolvePayoutSnapshot($user, $validated);
+
             if (!empty($validated['receipts'])) {
                 $this->syncInlineReceipts($user, $validated['receipts']);
             }
@@ -231,7 +247,7 @@ class ReimbursementService
                 $reportPath = $reportFile->store('reports', 'supabase');
             }
 
-            $reimbursement = Reimbursement::create([
+            $reimbursement = Reimbursement::create(array_merge([
                 'user_id' => $user->id,
                 'description' => $validated['description'],
                 'user_comment' => $validated['user_comment'] ?? null,
@@ -245,7 +261,7 @@ class ReimbursementService
                 'report_template_data' => $validated['report_template_data'] ?? null,
                 'status' => 'pending',
                 'submitted_by_name' => $user->name,
-            ]);
+            ], $payoutSnapshot));
 
             $reimbursement->receipts()->attach($receiptIds);
             $this->updateReceiptStatuses($receiptIds, 'pending', false);
@@ -308,14 +324,22 @@ class ReimbursementService
      */
     public function showReimbursement(User $user, int $id, bool $canManage)
     {
-        $reimbursement = Reimbursement::with([
+        $with = [
             'receipts.items',
             'receipts.category',
             'user',
             'expenseCategory',
-            'payout',
+            'payout.activeDispute',
+            'payout.latestResolvedDispute',
+            'payout.latestDisbursementProof',
             'penaltyPayments.cashAdvance',
-        ])->findOrFail($id);
+        ];
+        if ($canManage) {
+            $with[] = 'payoutAccount';
+            $with[] = 'latestPreGrantProof';
+        }
+
+        $reimbursement = Reimbursement::with($with)->findOrFail($id);
 
         if (!$canManage && $reimbursement->user_id !== $user->id) {
             throw new \Illuminate\Auth\Access\AuthorizationException('Forbidden.');
@@ -323,6 +347,7 @@ class ReimbursementService
 
         $this->attachPenaltyDetails($reimbursement, true);
         AuditLogService::enrichReimbursement($reimbursement, $canManage);
+        $this->attachFinancePayoutAccountNumber($reimbursement, $canManage);
         return $reimbursement;
     }
 
@@ -408,7 +433,9 @@ class ReimbursementService
             );
 
             AuditLogService::enrichReimbursement($reimbursement, true);
-            return $reimbursement->load(['receipts.category', 'user', 'expenseCategory', 'payout']);
+            $reimbursement->load(['receipts.category', 'user', 'expenseCategory', 'payout', 'payoutAccount', 'latestPreGrantProof']);
+            $this->attachFinancePayoutAccountNumber($reimbursement, true);
+            return $reimbursement;
         });
     }
 
@@ -542,33 +569,121 @@ class ReimbursementService
             $this->updateReceiptStatuses($reimbursement->receipts()->pluck('receipts.id')->all(), 'granted');
 
             // Create linked Payout record
+            $now = now();
             $requestDate = $reimbursement->date ?? $reimbursement->created_at;
-            $approvedAt = $reimbursement->approved_at ?? now();
+            $approvedAt = $reimbursement->approved_at ?? $now;
             $approvedBy = $reimbursement->approved_by ?? ($payoutData['approved_by'] ?? 'Approver');
             $grantedBy = $payoutData['granted_by'] ?? $user->name;
             $isFullPenaltyOffset = $penaltyDeduction > 0.0 && $netPayoutAmount <= 0.0;
             $payoutMethod = $isFullPenaltyOffset
                 ? PenaltyPaymentService::PENALTY_OFFSET_PAYOUT_METHOD
-                : ($payoutData['payout_method'] ?? 'Cash');
+                : ($payoutData['payout_method'] ?? null);
+            if (!$isFullPenaltyOffset && (empty($payoutMethod) || strtolower(trim((string) $payoutMethod)) === 'cash')) {
+                throw ValidationException::withMessages([
+                    'payout_method' => ['A non-cash payout method is required.'],
+                ]);
+            }
             $payoutMethodOther = $isFullPenaltyOffset ? null : ($payoutData['payout_method_other'] ?? null);
             $granterSignature = $payoutData['granter_signature'] ?? null;
 
-            \App\Modules\Reimbursements\Models\Payout::create([
+            $normalizedMethod = strtolower(trim((string) $payoutMethod));
+            $requiresProof = !$isFullPenaltyOffset
+                && $netPayoutAmount > 0.0
+                && in_array($normalizedMethod, ['bank transfer', 'e-wallet', 'bank', 'ewallet'], true);
+
+            $referenceNumber = (!$isFullPenaltyOffset && !$requiresProof)
+                ? (trim((string) ($payoutData['reference_number'] ?? '')) ?: null)
+                : null;
+            if (!$isFullPenaltyOffset && !$requiresProof && $referenceNumber === null) {
+                throw ValidationException::withMessages([
+                    'reference_number' => ['Reference number is required for this payout method.'],
+                ]);
+            }
+
+            $verifiedPreGrantProof = null;
+            if ($requiresProof && !empty($payoutData['payout_proof_id'])) {
+                $proofService = app(PayoutProofService::class);
+                $verifiedPreGrantProof = PayoutProof::where('id', (int) $payoutData['payout_proof_id'])
+                    ->lockForUpdate()
+                    ->first();
+
+                if (
+                    !$verifiedPreGrantProof
+                    || (int) $verifiedPreGrantProof->reimbursement_id !== (int) $reimbursement->id
+                    || $verifiedPreGrantProof->payout_id !== null
+                    || $verifiedPreGrantProof->proof_stage !== PayoutProof::STAGE_DISBURSEMENT
+                    || $verifiedPreGrantProof->content_match_status !== PayoutProof::MATCH_PASSED
+                ) {
+                    throw ValidationException::withMessages([
+                        'payout_proof_id' => ['Disbursement proof must pass automated verification before granting.'],
+                    ]);
+                }
+
+                if ($proofService->fileHashExists((string) $verifiedPreGrantProof->file_hash, (int) $verifiedPreGrantProof->id)) {
+                    throw new ConflictHttpException('Duplicate proof file detected. This file has already been used for a disbursement proof.');
+                }
+
+                $proofRef = trim((string) ($verifiedPreGrantProof->reference_number ?? ''));
+                if ($proofRef !== '' && $proofService->referenceNumberExists($proofRef, (int) $verifiedPreGrantProof->id)) {
+                    throw new ConflictHttpException("Duplicate reference number '{$proofRef}' has already been used on another verified payout proof.");
+                }
+
+                // Re-check extracted proof amount against locked net payout after penalty deduction
+                $reimbursement->loadMissing('user');
+                $reCheck = app(ProofContentMatcher::class)->match(
+                    is_array($verifiedPreGrantProof->extracted_fields_json) ? $verifiedPreGrantProof->extracted_fields_json : [],
+                    new Payout(['amount' => $netPayoutAmount, 'approved_at' => $approvedAt]),
+                    $reimbursement,
+                    false
+                );
+                if ($reCheck['status'] !== PayoutProof::MATCH_PASSED) {
+                    throw ValidationException::withMessages([
+                        'payout_proof_id' => ['Verified proof no longer matches the updated net payout amount. Please upload an updated proof.'],
+                    ]);
+                }
+
+                $referenceNumber = $proofRef !== '' ? $proofRef : null;
+            }
+
+            $payoutStatus = $verifiedPreGrantProof
+                ? Payout::STATUS_VERIFYING
+                : ($requiresProof ? Payout::STATUS_PENDING_PROOF : Payout::STATUS_DISBURSED);
+            $disbursedAt = ($requiresProof || $verifiedPreGrantProof) ? null : $now;
+            $responseDueAt = ($requiresProof || $verifiedPreGrantProof)
+                ? null
+                : app(BusinessDayCalculator::class)->addBusinessDays($now->copy(), 3);
+
+            $payout = Payout::create([
                 'reimbursement_id' => $reimbursement->id,
                 'request_date' => $requestDate,
                 'approved_at' => $approvedAt,
-                'granted_at' => now(),
+                'granted_at' => $now,
                 'approved_by' => $approvedBy,
                 'granted_by' => $grantedBy,
                 'payout_method' => $payoutMethod,
                 'payout_method_other' => $payoutMethodOther,
+                'reference_number' => $referenceNumber,
                 'amount' => $netPayoutAmount,
                 'gross_amount' => $grossAmount,
                 'penalty_deduction_amount' => $penaltyDeduction,
                 'granter_signature' => $granterSignature,
+                'status' => $payoutStatus,
+                'disbursed_at' => $disbursedAt,
+                'response_due_at' => $responseDueAt,
             ]);
 
+            if ($verifiedPreGrantProof) {
+                $verifiedPreGrantProof->update(['payout_id' => $payout->id]);
+                $verifiedProofId = (int) $verifiedPreGrantProof->id;
+                DB::afterCommit(static fn () => GenerateMaskedProofJob::dispatch($verifiedProofId));
+            }
+
             $afterState = $reimbursement->fresh()->toArray();
+            $afterState['payout_status'] = $payoutStatus;
+            $afterState['payout_method'] = $payoutMethod;
+            if ($referenceNumber !== null) {
+                $afterState['reference_number'] = $referenceNumber;
+            }
             if ($penaltyDeduction > 0.0) {
                 $afterState['comment'] = sprintf(
                     'Granted with PHP %s deducted toward overdue liquidation penalties (Net payout: PHP %s via %s).',
@@ -593,13 +708,36 @@ class ReimbursementService
             $this->dispatchPrsStatusUpdateIfApplicable($reimbursement);
             $this->dispatchTsStatusUpdateIfApplicable($reimbursement);
 
-            $formattedGross = NotificationService::formatPeso($grossAmount);
-            if ($penaltyDeduction > 0.0) {
-                $formattedDeduction = NotificationService::formatPeso($penaltyDeduction);
-                $formattedNet = NotificationService::formatPeso($netPayoutAmount);
-                $notificationMessage = "Your reimbursement of {$formattedGross} has been granted with {$formattedDeduction} deducted toward overdue liquidation penalties (Net payout: {$formattedNet}, {$payoutMethod}). Please sign to acknowledge receipt.";
+            $reportGenerator = app(ReportGeneratorService::class);
+            $formattedGross = $reportGenerator->formatPeso($grossAmount);
+            $formattedNet = $reportGenerator->formatPeso($netPayoutAmount);
+            $dueDateFormatted = null;
+            $dueDateSuffix = '';
+            if (!$requiresProof && $responseDueAt !== null) {
+                $timezone = (string) config('serms_holidays.timezone', 'Asia/Manila');
+                $dueDateFormatted = $reportGenerator->formatMediumDate($responseDueAt->copy()->setTimezone($timezone));
+                $dueDateSuffix = " Please confirm receipt by {$dueDateFormatted}.";
+            }
+
+            if ($requiresProof && $verifiedPreGrantProof) {
+                if ($penaltyDeduction > 0.0) {
+                    $formattedDeduction = $reportGenerator->formatPeso($penaltyDeduction);
+                    $notificationMessage = "Your reimbursement of {$formattedGross} has been granted with {$formattedDeduction} deducted toward overdue liquidation penalties (Net payout: {$formattedNet}, {$payoutMethod}). Proof is verified; your disbursement receipt will be available shortly.";
+                } else {
+                    $notificationMessage = "Your reimbursement of {$formattedGross} has been granted ({$payoutMethod}). Proof is verified; your disbursement receipt will be available shortly.";
+                }
+            } elseif ($requiresProof) {
+                if ($penaltyDeduction > 0.0) {
+                    $formattedDeduction = $reportGenerator->formatPeso($penaltyDeduction);
+                    $notificationMessage = "Your reimbursement of {$formattedGross} has been granted with {$formattedDeduction} deducted toward overdue liquidation penalties (Net payout: {$formattedNet}, {$payoutMethod}). Disbursement proof verification is pending; you will be notified once verified.";
+                } else {
+                    $notificationMessage = "Your reimbursement of {$formattedGross} has been granted ({$payoutMethod}). Disbursement proof verification is pending; you will be notified once verified.";
+                }
+            } elseif ($penaltyDeduction > 0.0) {
+                $formattedDeduction = $reportGenerator->formatPeso($penaltyDeduction);
+                $notificationMessage = "Your reimbursement of {$formattedGross} has been granted with {$formattedDeduction} deducted toward overdue liquidation penalties (Net payout: {$formattedNet}, {$payoutMethod}).{$dueDateSuffix}";
             } else {
-                $notificationMessage = "Your reimbursement of {$formattedGross} has been granted ({$payoutMethod}). Please sign to acknowledge receipt.";
+                $notificationMessage = "Your reimbursement of {$formattedGross} has been granted ({$payoutMethod}).{$dueDateSuffix}";
             }
 
             NotificationService::notifyUser(
@@ -610,12 +748,18 @@ class ReimbursementService
                 message: $notificationMessage,
                 recordLink: "/reimbursements?view={$reimbursement->id}",
                 recordType: 'reimbursement',
-                recordId: $reimbursement->id
+                recordId: $reimbursement->id,
+                metadata: array_filter([
+                    'amount' => $formattedNet,
+                    'status' => $requiresProof ? 'Pending Proof' : 'Disbursed',
+                    'response_due_at' => $dueDateFormatted,
+                ], static fn ($value) => $value !== null && $value !== '')
             );
 
-            $reimbursement->load(['receipts.category', 'user', 'expenseCategory', 'payout', 'penaltyPayments.cashAdvance']);
+            $reimbursement->load(['receipts.category', 'user', 'expenseCategory', 'payout', 'payoutAccount', 'latestPreGrantProof', 'penaltyPayments.cashAdvance']);
             $this->attachPenaltyDetails($reimbursement, true);
             AuditLogService::enrichReimbursement($reimbursement, true);
+            $this->attachFinancePayoutAccountNumber($reimbursement, true);
             return $reimbursement;
         });
     }
@@ -758,7 +902,9 @@ class ReimbursementService
             });
 
             AuditLogService::enrichReimbursement($reimbursement, true);
-            return $reimbursement->load(['receipts.category', 'user', 'expenseCategory', 'payout']);
+            $reimbursement->load(['receipts.category', 'user', 'expenseCategory', 'payout', 'payoutAccount', 'latestPreGrantProof']);
+            $this->attachFinancePayoutAccountNumber($reimbursement, true);
+            return $reimbursement;
         });
     }
 
@@ -783,10 +929,27 @@ class ReimbursementService
                 throw new \Illuminate\Auth\Access\AuthorizationException('Payout has already been acknowledged and is locked.');
             }
 
+            $payoutStatus = (string) ($payout->status ?? '');
+            $normalizedMethod = strtolower(trim((string) ($payout->payout_method ?? '')));
+            $isLegacyExemptMethod = in_array($normalizedMethod, ['cash', 'penalty offset', 'card', 'visa', 'other'], true);
+            $isLegacyUnsetOrExemptPending = $isLegacyExemptMethod
+                && in_array($payoutStatus, ['', Payout::STATUS_PENDING_PROOF], true)
+                && $payout->proofs()->doesntExist();
+
+            if (
+                !in_array($payoutStatus, [Payout::STATUS_DISBURSED, Payout::STATUS_OVERDUE], true)
+                && !$isLegacyUnsetOrExemptPending
+            ) {
+                throw new ConflictHttpException("Payout #{$payout->id} cannot be acknowledged while in '{$payoutStatus}' status.");
+            }
+
             $beforeState = $payout->toArray();
+            $now = now();
             $payout->update([
                 'employee_signature' => $employeeSignature,
-                'acknowledged_at' => now(),
+                'acknowledged_at' => $now,
+                'confirmed_at' => $payout->confirmed_at ?? $now,
+                'status' => Payout::STATUS_CONFIRMED,
             ]);
             $afterState = $payout->toArray();
 
@@ -840,6 +1003,109 @@ class ReimbursementService
     }
 
     /**
+     * Employee 1-click confirmation of disbursed or overdue reimbursement payout receipt.
+     */
+    public function confirmPayoutReceipt(User $user, int $id, string $ipAddress): Reimbursement
+    {
+        $confirmedReimbursement = DB::transaction(function () use ($user, $id, $ipAddress): Reimbursement {
+            $reimbursement = Reimbursement::with('payout')->where('id', $id)->lockForUpdate()->firstOrFail();
+
+            if ((int) $reimbursement->user_id !== (int) $user->id) {
+                throw new AuthorizationException('Forbidden. You do not own this reimbursement.');
+            }
+
+            if ($reimbursement->status !== 'granted' || !$reimbursement->payout) {
+                throw new ConflictHttpException('Only granted reimbursements with an active payout can be confirmed.');
+            }
+
+            $payout = Payout::where('id', $reimbursement->payout->id)->lockForUpdate()->firstOrFail();
+
+            if (!in_array((string) $payout->status, [Payout::STATUS_DISBURSED, Payout::STATUS_OVERDUE], true)) {
+                throw new ConflictHttpException("Payout #{$payout->id} cannot be confirmed while in '{$payout->status}' status.");
+            }
+
+            $beforeState = $payout->toArray();
+            $now = now();
+
+            $payout->update([
+                'status' => Payout::STATUS_CONFIRMED,
+                'confirmed_at' => $now,
+                'acknowledged_at' => $now,
+            ]);
+
+            $afterState = $payout->fresh()->toArray();
+            $afterState['payout_id'] = $payout->id;
+
+            AuditLogService::log(
+                actorId: (int) $user->id,
+                actorRole: (string) ($user->role ?? 'employee'),
+                actionType: 'PAYOUT_CONFIRMED',
+                entityType: 'reimbursement',
+                entityId: (int) $reimbursement->id,
+                beforeState: $beforeState,
+                afterState: $afterState,
+                ipAddress: $ipAddress
+            );
+
+            app(PenaltyStrikeService::class)->autoResolveStrikeForSource(
+                userId: (int) $reimbursement->user_id,
+                sourceModule: 'reimbursement',
+                sourceId: (int) $reimbursement->id,
+                actorId: (int) $user->id,
+                sourceReference: $reimbursement->reference_no
+            );
+
+            $formattedAmount = app(ReportGeneratorService::class)->formatPeso($payout->amount);
+            $payoutLink = "/reimbursements?view={$reimbursement->id}";
+
+            NotificationService::notifyUser(
+                userId: (int) $user->id,
+                type: 'payout_confirmed',
+                module: 'Reimbursement',
+                title: 'Payout Receipt Confirmed',
+                message: "You confirmed receipt of your payout of {$formattedAmount} for Reimbursement {$reimbursement->reference_no}.",
+                recordLink: $payoutLink,
+                recordType: 'reimbursement',
+                recordId: (int) $reimbursement->id,
+                metadata: [
+                    'amount' => $formattedAmount,
+                    'status' => 'Confirmed',
+                    'payout_id' => $payout->id,
+                ]
+            );
+
+            NotificationService::notifyAdmins(
+                type: 'admin_payout_confirmed',
+                module: 'Reimbursement',
+                title: 'Employee Confirmed Payout Receipt',
+                message: "{$user->name} confirmed receipt of payout {$formattedAmount} for Reimbursement {$reimbursement->reference_no}.",
+                recordLink: $payoutLink,
+                recordType: 'reimbursement',
+                recordId: (int) $reimbursement->id,
+                metadata: [
+                    'amount' => $formattedAmount,
+                    'status' => 'Confirmed',
+                    'payout_id' => $payout->id,
+                ],
+                excludeUserId: (int) $user->id
+            );
+
+            return $reimbursement;
+        });
+
+        DB::afterCommit(function () use ($confirmedReimbursement): void {
+            $this->dispatchPrsStatusUpdateIfApplicable($confirmedReimbursement);
+            $this->dispatchTsStatusUpdateIfApplicable($confirmedReimbursement);
+        });
+
+        $confirmedReimbursement->load(['receipts.category', 'user', 'expenseCategory', 'payout', 'penaltyPayments.cashAdvance']);
+        $this->attachPenaltyDetails($confirmedReimbursement, true);
+        AuditLogService::enrichReimbursement($confirmedReimbursement, false);
+
+        return $confirmedReimbursement;
+    }
+
+    /**
      * Update reimbursement details.
      *
      * Supports two modes:
@@ -858,6 +1124,9 @@ class ReimbursementService
         if ($canManage && ($user->id !== $reimbursement->user_id)) {
             if (!empty($data['status'])) {
                 throw new AuthorizationException('Direct status updates require dedicated action endpoints with password verification.');
+            }
+            if (array_key_exists('payout_account_id', $data) || array_key_exists('payout_channel_type', $data)) {
+                throw new AuthorizationException('Only the claim owner can update the payout destination.');
             }
             $beforeAdmin = $reimbursement->toArray();
             $reimbursement->update($data);
@@ -906,6 +1175,8 @@ class ReimbursementService
             $wasRevise = $reimbursement->status === 'revise';
             $previousComment = $reimbursement->user_comment;
             $beforeState = $reimbursement->toArray();
+
+            $payoutSnapshot = $this->resolvePayoutSnapshot($user, $data, $reimbursement);
 
             // Update receipt data if provided
             if (!empty($data['receipts'])) {
@@ -983,6 +1254,10 @@ class ReimbursementService
 
             if (array_key_exists('client_name', $data)) {
                 $updatePayload['client_name'] = $data['client_name'];
+            }
+
+            if ($payoutSnapshot !== []) {
+                $updatePayload = array_merge($updatePayload, $payoutSnapshot);
             }
 
             // Reset revise → pending on re-submission (rejected terminal cannot be reset)
@@ -1077,6 +1352,35 @@ class ReimbursementService
 
             return true;
         });
+    }
+
+    /**
+     * Validate ownership of a selected UserPayoutAccount and capture an immutable destination snapshot.
+     *
+     * @return array<string, mixed>
+     */
+    private function resolvePayoutSnapshot(User $user, array $data, ?Reimbursement $existingRecord = null): array
+    {
+        return PayoutPreferenceResolver::resolve($user, $data, $existingRecord);
+    }
+
+    private function attachFinancePayoutAccountNumber(Reimbursement $reimbursement, bool $canManage): void
+    {
+        if ($canManage) {
+            $reimbursement->setAttribute(
+                'payout_account_number',
+                PayoutPreferenceResolver::resolveFinanceAccountNumber($reimbursement)
+            );
+        }
+    }
+
+    /**
+     * Dispatch outbound PRS/TS status sync jobs when the reimbursement links to external systems.
+     */
+    public function syncExternalStatusIfApplicable(Reimbursement $reimbursement): void
+    {
+        $this->dispatchPrsStatusUpdateIfApplicable($reimbursement);
+        $this->dispatchTsStatusUpdateIfApplicable($reimbursement);
     }
 
     /**

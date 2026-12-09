@@ -4,6 +4,7 @@ import { useReimbursementStore } from "@/stores/reimbursement";
 import { cleanName } from "@/utils/receiptUtils";
 import { validateTemplateData } from "@/utils/sbsiReportTemplateUtils";
 import { createSbsiReportPdfFile } from "@/utils/sbsiPdfGenerator";
+import { appendEncryptedPayoutAccountNumber } from "@/utils/payoutFormatters";
 
 export function useReimbursementSubmit(emit, router) {
   const store = useReimbursementStore();
@@ -100,7 +101,22 @@ export function useReimbursementSubmit(emit, router) {
     }
   }
 
-  async function submitReimbursement({ receipts, reportFile, reportTemplateData = null, totalAmount, userComment, contractId = null, clientName = "" }) {
+  async function submitReimbursement({
+    receipts,
+    reportFile,
+    reportTemplateData = null,
+    totalAmount,
+    userComment,
+    contractId = null,
+    clientName = "",
+    payoutAccountId = undefined,
+    payoutChannelType = undefined,
+    payoutMethod = undefined,
+    payoutMethodOther = undefined,
+    payoutProvider = undefined,
+    payoutAccountNumber = undefined,
+    useProfileDefault = undefined,
+  }) {
     if (submitting.value) return false;
     const isTemplateMode = Boolean(reportTemplateData && reportTemplateData.mode !== "manual");
     if (!receipts.length || (!isTemplateMode && !reportFile) || receipts.some(r => r.isUploading)) {
@@ -189,6 +205,27 @@ export function useReimbursementSubmit(emit, router) {
       if (receipts[0]?.eventType) {
         formData.append("event_type", receipts[0].eventType);
       }
+      if (useProfileDefault !== undefined) {
+        formData.append("use_profile_default", useProfileDefault ? "1" : "0");
+      }
+      if (payoutMethod) {
+        formData.append("payout_method", String(payoutMethod));
+      }
+      if (payoutMethod === "Other" && payoutMethodOther) {
+        formData.append("payout_method_other", String(payoutMethodOther).trim());
+      }
+      if (payoutAccountId !== undefined && payoutAccountId !== null && payoutAccountId !== "") {
+        formData.append("payout_account_id", String(payoutAccountId));
+      }
+      if (payoutChannelType) {
+        formData.append("payout_channel_type", String(payoutChannelType));
+      }
+      if (payoutProvider !== undefined && String(payoutProvider || "").trim()) {
+        formData.append("payout_provider", String(payoutProvider).trim());
+      }
+      if (!useProfileDefault && !payoutAccountId && String(payoutAccountNumber || "").trim()) {
+        await appendEncryptedPayoutAccountNumber(formData, payoutAccountNumber);
+      }
       formData.append("amount", totalAmount);
       formData.append(
         "date",
@@ -221,7 +258,25 @@ export function useReimbursementSubmit(emit, router) {
     }
   }
 
-  async function updateReimbursement(id, { receipts, reportFile, reportTemplateData = null, totalAmount, userComment, contractId = null, clientName = "" }) {
+  async function updateReimbursement(
+    id,
+    {
+      receipts,
+      reportFile,
+      reportTemplateData = null,
+      totalAmount,
+      userComment,
+      contractId = null,
+      clientName = "",
+      payoutAccountId = undefined,
+      payoutChannelType = undefined,
+      payoutMethod = undefined,
+      payoutMethodOther = undefined,
+      payoutProvider = undefined,
+      payoutAccountNumber = undefined,
+      useProfileDefault = undefined,
+    },
+  ) {
     if (submitting.value) return false;
     if (!receipts.length || receipts.some(r => r.isUploading)) {
       return false;
@@ -287,6 +342,32 @@ export function useReimbursementSubmit(emit, router) {
       }
       if (receipts[0]?.eventType) {
         formData.append("event_type", receipts[0].eventType);
+      }
+      if (useProfileDefault !== undefined) {
+        formData.append("use_profile_default", useProfileDefault ? "1" : "0");
+      }
+      if (payoutMethod !== undefined) {
+        formData.append("payout_method", payoutMethod || "");
+      }
+      if (payoutMethod === "Other") {
+        formData.append("payout_method_other", String(payoutMethodOther || "").trim());
+      }
+      if (payoutAccountId !== undefined) {
+        if (payoutAccountId !== null && payoutAccountId !== "") {
+          formData.append("payout_account_id", String(payoutAccountId));
+          if (payoutChannelType) {
+            formData.append("payout_channel_type", String(payoutChannelType));
+          }
+        } else {
+          formData.append("payout_account_id", "");
+          formData.append("payout_channel_type", payoutChannelType || "");
+        }
+      }
+      if (payoutProvider !== undefined) {
+        formData.append("payout_provider", String(payoutProvider || "").trim());
+      }
+      if (!useProfileDefault && !payoutAccountId && String(payoutAccountNumber || "").trim()) {
+        await appendEncryptedPayoutAccountNumber(formData, payoutAccountNumber);
       }
       formData.append("amount", totalAmount);
       formData.append(

@@ -12,6 +12,10 @@ const props = defineProps({
     type: String,
     default: "",
   },
+  referenceNumber: {
+    type: String,
+    default: "",
+  },
   grantedBy: {
     type: String,
     default: "",
@@ -63,7 +67,7 @@ const props = defineProps({
 });
 
 const hasPayoutMetadata = computed(() =>
-  Boolean(props.payoutMethod || props.grantedBy || props.granterSignature),
+  Boolean(props.payoutMethod || props.referenceNumber || props.grantedBy || props.granterSignature),
 );
 
 const isVisible = computed(() =>
@@ -113,6 +117,14 @@ const formattedAmount = computed(() =>
           </p>
           <p class="text-xs font-semibold text-slate-700 mt-0.5">
             {{ formatDate(grantedAt) }}
+          </p>
+        </div>
+        <div v-if="referenceNumber">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            Reference #
+          </p>
+          <p class="text-xs font-semibold text-slate-700 mt-0.5 tabular-nums">
+            {{ referenceNumber }}
           </p>
         </div>
       </div>
