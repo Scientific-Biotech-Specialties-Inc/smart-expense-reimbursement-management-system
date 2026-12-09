@@ -2,6 +2,7 @@
 import { ref, computed, watch } from "vue";
 import { getActivePinia } from "pinia";
 import { useReimbursementStore } from "@/stores/reimbursement";
+import { useCashAdvanceStore } from "@/stores/cashAdvance";
 import { useToast } from "@/composables/useToast";
 import BaseModal from "@/components/base/BaseModal.vue";
 import BaseButton from "@/components/base/BaseButton.vue";
@@ -19,6 +20,7 @@ import {
 } from "lucide-vue-next";
 
 const reimbursementStore = getActivePinia() ? useReimbursementStore() : null;
+const cashAdvanceStore = getActivePinia() ? useCashAdvanceStore() : null;
 const { addToast } = useToast();
 
 const props = defineProps({
@@ -33,6 +35,10 @@ const props = defineProps({
   initialDispute: {
     type: Object,
     default: null,
+  },
+  isCashAdvance: {
+    type: Boolean,
+    default: false,
   },
 });
 
@@ -58,11 +64,16 @@ async function loadDispute() {
     dispute.value = props.initialDispute;
     return;
   }
-  if (!props.disputeId || !reimbursementStore?.fetchDisputeDetails) return;
+  if (!props.disputeId) return;
+  if (props.isCashAdvance && !cashAdvanceStore?.fetchCashAdvanceDisputeDetails) return;
+  if (!props.isCashAdvance && !reimbursementStore?.fetchDisputeDetails) return;
   isLoading.value = true;
   loadError.value = "";
   try {
-    dispute.value = await reimbursementStore.fetchDisputeDetails(props.disputeId);
+    dispute.value =
+      props.isCashAdvance && cashAdvanceStore?.fetchCashAdvanceDisputeDetails
+        ? await cashAdvanceStore.fetchCashAdvanceDisputeDetails(props.disputeId)
+        : await reimbursementStore.fetchDisputeDetails(props.disputeId);
   } catch (e) {
     loadError.value = e.message || "Failed to load dispute details.";
   } finally {
@@ -162,13 +173,16 @@ function handleRedisburseFileChange(event) {
 
 async function handleRequestOfficialPdf() {
   const targetId = dispute.value?.id ?? props.disputeId;
-  if (!targetId || !reimbursementStore?.requestOfficialDisputePdf || isActionSubmitting.value) {
-    return;
-  }
+  if (!targetId || isActionSubmitting.value) return;
+  if (props.isCashAdvance && !cashAdvanceStore?.requestCashAdvanceOfficialDisputePdf) return;
+  if (!props.isCashAdvance && !reimbursementStore?.requestOfficialDisputePdf) return;
   isActionSubmitting.value = true;
   actionError.value = "";
   try {
-    const updated = await reimbursementStore.requestOfficialDisputePdf(targetId);
+    const updated =
+      props.isCashAdvance && cashAdvanceStore?.requestCashAdvanceOfficialDisputePdf
+        ? await cashAdvanceStore.requestCashAdvanceOfficialDisputePdf(targetId)
+        : await reimbursementStore.requestOfficialDisputePdf(targetId);
     dispute.value = { ...dispute.value, ...updated };
     emit("updated", dispute.value);
   } catch (e) {
@@ -188,19 +202,23 @@ async function handleRequestOfficialPdf() {
 async function handleSubmitResolution() {
   resolutionNotesTouched.value = true;
   const targetId = dispute.value?.id ?? props.disputeId;
-  if (!canSubmitResolution.value || !targetId || !reimbursementStore?.resolvePayoutDispute) {
-    return;
-  }
+  if (!canSubmitResolution.value || !targetId) return;
+  if (props.isCashAdvance && !cashAdvanceStore?.resolveCashAdvanceDispute) return;
+  if (!props.isCashAdvance && !reimbursementStore?.resolvePayoutDispute) return;
   isActionSubmitting.value = true;
   actionError.value = "";
   try {
-    const resolved = await reimbursementStore.resolvePayoutDispute(targetId, {
+    const resolvePayload = {
       outcome: outcome.value,
       resolution_notes: resolutionNotes.value.trim(),
       difference_amount: showDifferenceInput.value ? differenceAmount.value : null,
       file: requiresRedisburseProof.value ? redisburseFile.value : null,
       password: password.value,
-    });
+    };
+    const resolved =
+      props.isCashAdvance && cashAdvanceStore?.resolveCashAdvanceDispute
+        ? await cashAdvanceStore.resolveCashAdvanceDispute(targetId, resolvePayload)
+        : await reimbursementStore.resolvePayoutDispute(targetId, resolvePayload);
     emit("resolved", resolved);
     emit("close");
   } catch (e) {
@@ -245,6 +263,14 @@ function isImageMime(mime) {
             {{ dispute.reimbursement.reference_no || `Ref #${dispute.reimbursement.id}` }}
             &bull; {{ dispute.reimbursement.employee_name || "Employee" }}
             &bull; {{ formatAmount(dispute.payout?.amount ?? dispute.reimbursement.amount ?? 0, "PHP") }}
+            <span v-if="dispute.payout?.disbursed_at">
+              &bull; Disbursed {{ formatDate(dispute.payout.disbursed_at) }}
+            </span>
+          </p>
+          <p v-else-if="dispute?.cash_advance" class="text-xs text-slate-500 mt-0.5 tabular-nums">
+            {{ dispute.cash_advance.reference_no || `Ref #${dispute.cash_advance.id}` }}
+            &bull; {{ dispute.cash_advance.employee_name || "Employee" }}
+            &bull; {{ formatAmount(dispute.payout?.amount ?? dispute.cash_advance.amount ?? 0, "PHP") }}
             <span v-if="dispute.payout?.disbursed_at">
               &bull; Disbursed {{ formatDate(dispute.payout.disbursed_at) }}
             </span>

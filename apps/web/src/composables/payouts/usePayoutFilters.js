@@ -3,6 +3,7 @@ import { normalizeStatus } from "@/composables/reimbursements/useReimbursementFi
 
 const ELIGIBLE_CASH_ADVANCE_STATUSES = [
   "disbursed",
+  "disputed",
   "signed",
   "unliquidated",
   "under-review",

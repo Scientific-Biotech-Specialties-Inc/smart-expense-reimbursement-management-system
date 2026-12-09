@@ -922,6 +922,37 @@ describe("CashAdvanceDetailsModal — GrantPayoutModal Disbursement Flow", () =>
     expect(wrapper.emitted("close")).toBeTruthy();
   });
 
+  it("shows Funds Not Received for the owning employee on a disbursed advance", async () => {
+    mockAuth.isAdmin = false;
+    mockAuth.user = { id: 10, name: "Jane Doe" };
+
+    const wrapper = mountWithStubs({ ...approvedAdvance, status: "disbursed" });
+
+    expect(wrapper.find('[data-testid="open-cash-advance-dispute-btn"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="review-cash-advance-dispute-btn"]').exists()).toBe(false);
+  });
+
+  it("shows Review Dispute for admins on a disputed advance and Upload Official Statement for the employee when awaiting PDF", async () => {
+    mockAuth.isAdmin = true;
+    mockAuth.user = { id: 99, name: "Admin User" };
+
+    const adminWrapper = mountWithStubs({
+      ...approvedAdvance,
+      status: "disputed",
+      active_dispute: { id: 9, status: "open" },
+    });
+    expect(adminWrapper.find('[data-testid="review-cash-advance-dispute-btn"]').exists()).toBe(true);
+
+    mockAuth.isAdmin = false;
+    mockAuth.user = { id: 10, name: "Jane Doe" };
+    const empWrapper = mountWithStubs({
+      ...approvedAdvance,
+      status: "disputed",
+      active_dispute: { id: 9, status: "awaiting_official_pdf" },
+    });
+    expect(empWrapper.find('[data-testid="upload-cash-advance-official-pdf-btn"]').exists()).toBe(true);
+  });
+
   it("submits payout payload via store.disburseRequest, shows success toast, closes modals on confirm", async () => {
     const store = useCashAdvanceStore();
     store.disburseRequest = vi.fn().mockResolvedValue({

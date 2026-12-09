@@ -59,6 +59,7 @@ class PayoutDispute extends Model
 
     protected $fillable = [
         'payout_id',
+        'cash_advance_id',
         'opened_by',
         'initial_proof_id',
         'official_pdf_proof_id',
@@ -74,6 +75,7 @@ class PayoutDispute extends Model
 
     protected $casts = [
         'payout_id' => 'integer',
+        'cash_advance_id' => 'integer',
         'opened_by' => 'integer',
         'initial_proof_id' => 'integer',
         'official_pdf_proof_id' => 'integer',
@@ -95,6 +97,11 @@ class PayoutDispute extends Model
     public function payout(): BelongsTo
     {
         return $this->belongsTo(Payout::class, 'payout_id');
+    }
+
+    public function cashAdvance(): BelongsTo
+    {
+        return $this->belongsTo(\App\Modules\CashAdvances\Models\CashAdvance::class, 'cash_advance_id');
     }
 
     public function opener(): BelongsTo

@@ -85,6 +85,7 @@ function getRequiredAction(row) {
 
 const DISBURSED_STATUSES = new Set([
   "disbursed",
+  "disputed",
   "signed",
   "unliquidated",
   "under-review",

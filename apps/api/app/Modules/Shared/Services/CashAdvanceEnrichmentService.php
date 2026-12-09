@@ -13,6 +13,7 @@ class CashAdvanceEnrichmentService
 {
     private const DISBURSED_PAYOUT_STATUSES = [
         'disbursed',
+        'disputed',
         'signed',
         'unliquidated',
         'under-review',
@@ -182,6 +183,10 @@ class CashAdvanceEnrichmentService
 
         if ($advance->relationLoaded('latestPreGrantProof')) {
             $advance->setAttribute('latest_pre_grant_proof', $advance->getRelation('latestPreGrantProof'));
+        }
+
+        if ($advance->relationLoaded('activeDispute')) {
+            $advance->setAttribute('active_dispute', $advance->getRelation('activeDispute'));
         }
 
         $advance->setAttribute('balance', $advance->outstanding_balance !== null ? (float) $advance->outstanding_balance : (float) ($advance->amount ?? 0));

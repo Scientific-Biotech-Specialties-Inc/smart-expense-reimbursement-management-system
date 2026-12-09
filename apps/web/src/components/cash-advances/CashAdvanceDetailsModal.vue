@@ -16,6 +16,8 @@ import GrantPayoutModal from "@/components/reimbursements/GrantPayoutModal.vue";
 import UnifiedRoadmapStepper from "@/components/base/UnifiedRoadmapStepper.vue";
 import BaseAuditTrail from "@/components/base/BaseAuditTrail.vue";
 import PayoutSignaturesSection from "@/components/payouts/PayoutSignaturesSection.vue";
+import DisputePayoutModal from "@/components/payouts/DisputePayoutModal.vue";
+import PayoutDisputeReviewModal from "@/components/payouts/PayoutDisputeReviewModal.vue";
 import SbsiReportPreviewModal from "@/components/base/SbsiReportPreviewModal.vue";
 import { formatPeso, formatDate } from "@/utils/formatters";
 import { formatRequestedPayoutSummary } from "@/utils/payoutFormatters";
@@ -37,6 +39,7 @@ import {
   Eye,
   MapPin,
   PenTool,
+  AlertTriangle,
   Pencil,
   RotateCcw,
   XCircle,
@@ -235,6 +238,10 @@ function handleRoadmapNavigate(payload) {
 const adminReviewNotes = ref("");
 const confirmationAction = ref("");
 const isDisbursePayoutModalOpen = ref(false);
+const isDisputeModalOpen = ref(false);
+const isDisputeReviewOpen = ref(false);
+const isOfficialPdfSubmitting = ref(false);
+const officialPdfInputRef = ref(null);
 const isAdminDecisionSubmitting = ref(false);
 const adminPassword = ref("");
 
@@ -420,6 +427,27 @@ const canAcknowledgeFromCurrentView = computed(
     props.record?.status === "disbursed" &&
     !resolvedAcknowledgedAt.value &&
     !resolvedEmployeeSignature.value,
+);
+
+const activeDispute = computed(
+  () => props.record?.active_dispute || props.record?.activeDispute || null,
+);
+
+const canOpenDispute = computed(
+  () => canAcknowledgeFromCurrentView.value && !activeDispute.value,
+);
+
+const showReviewDispute = computed(
+  () =>
+    Boolean(auth?.isAdmin) &&
+    normalizeStatus(props.record?.status) === "disputed" &&
+    Boolean(activeDispute.value?.id),
+);
+
+const showOfficialPdfUpload = computed(
+  () =>
+    isOwnSubmission.value &&
+    activeDispute.value?.status === "awaiting_official_pdf",
 );
 
 const isAwaitingSignature = computed(() => {
@@ -701,6 +729,42 @@ async function handleConfirmDisbursePayout(payoutPayload) {
     addToast({ message: error.message || "Action failed", type: "error" });
   } finally {
     isAdminDecisionSubmitting.value = false;
+  }
+}
+
+function handleDisputeSubmitted() {
+  isDisputeModalOpen.value = false;
+  addToast({
+    message: "Funds Not Received dispute submitted. Your signing clock is paused while under review.",
+    type: "success",
+  });
+  closeDetails();
+}
+
+function handleDisputeResolved() {
+  isDisputeReviewOpen.value = false;
+  addToast({ message: "Dispute resolved successfully", type: "success" });
+  closeDetails();
+}
+
+function handleDisputeUpdated() {
+  isDisputeReviewOpen.value = false;
+  closeDetails();
+}
+
+async function handleOfficialPdfChange(event) {
+  const file = event?.target?.files?.[0] || null;
+  if (!file || !activeDispute.value?.id || isOfficialPdfSubmitting.value) return;
+  isOfficialPdfSubmitting.value = true;
+  try {
+    await store.uploadCashAdvanceOfficialDisputePdf(activeDispute.value.id, file);
+    addToast({ message: "Official statement PDF uploaded successfully", type: "success" });
+    closeDetails();
+  } catch (error) {
+    addToast({ message: error.message || "Failed to upload official statement PDF", type: "error" });
+  } finally {
+    isOfficialPdfSubmitting.value = false;
+    if (event?.target) event.target.value = "";
   }
 }
 
@@ -1173,6 +1237,17 @@ async function confirmAdminDecision() {
             </div>
           </template>
           <BaseButton
+            v-if="showReviewDispute"
+            data-testid="review-cash-advance-dispute-btn"
+            variant="secondary"
+            type="button"
+            class="sm:w-auto"
+            @click="isDisputeReviewOpen = true"
+          >
+            <AlertTriangle class="w-4 h-4" />
+            <span>Review Dispute</span>
+          </BaseButton>
+          <BaseButton
             v-if="canAcknowledgeFromCurrentView"
             data-testid="open-payout-acknowledge-btn"
             variant="primary"
@@ -1218,6 +1293,38 @@ async function confirmAdminDecision() {
               <span>{{ isExporting ? "Exporting..." : "Export Report" }}</span>
             </BaseButton>
             <BaseButton
+              v-if="canOpenDispute"
+              data-testid="open-cash-advance-dispute-btn"
+              variant="secondary"
+              size="sm"
+              type="button"
+              @click="isDisputeModalOpen = true"
+            >
+              <AlertTriangle class="w-3.5 h-3.5" />
+              <span>Funds Not Received</span>
+            </BaseButton>
+            <template v-if="showOfficialPdfUpload">
+              <input
+                ref="officialPdfInputRef"
+                type="file"
+                accept=".pdf,application/pdf"
+                class="sr-only"
+                aria-label="Upload official statement PDF"
+                @change="handleOfficialPdfChange"
+              />
+              <BaseButton
+                data-testid="upload-cash-advance-official-pdf-btn"
+                variant="secondary"
+                size="sm"
+                type="button"
+                :loading="isOfficialPdfSubmitting"
+                :disabled="isOfficialPdfSubmitting"
+                @click="officialPdfInputRef?.click()"
+              >
+                <span>{{ isOfficialPdfSubmitting ? "Uploading..." : "Upload Official Statement" }}</span>
+              </BaseButton>
+            </template>
+            <BaseButton
               v-if="canAcknowledgeFromCurrentView"
               data-testid="open-payout-acknowledge-btn"
               variant="primary"
@@ -1257,6 +1364,23 @@ async function confirmAdminDecision() {
       confirm-label="Confirm & Disburse"
       @close="cancelDisbursePayout"
       @confirm="handleConfirmDisbursePayout"
+    />
+
+    <!-- Cash Advance Funds Not Received Dispute -->
+    <DisputePayoutModal
+      :is-open="isDisputeModalOpen"
+      :record="record"
+      :is-cash-advance="true"
+      @close="isDisputeModalOpen = false"
+      @submitted="handleDisputeSubmitted"
+    />
+    <PayoutDisputeReviewModal
+      :is-open="isDisputeReviewOpen"
+      :dispute-id="activeDispute?.id ?? null"
+      :is-cash-advance="true"
+      @close="isDisputeReviewOpen = false"
+      @resolved="handleDisputeResolved"
+      @updated="handleDisputeUpdated"
     />
 
     <!-- SBSI Report Preview Modal -->
