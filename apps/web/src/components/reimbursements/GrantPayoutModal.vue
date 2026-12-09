@@ -162,8 +162,9 @@ const isCashAdvanceContext = computed(
     ),
 );
 
+// Finance already sees the full number in the copy box below, so the masked suffix is redundant here.
 const requestedPayoutSummary = computed(() =>
-  formatRequestedPayoutSummary(props.record),
+  formatRequestedPayoutSummary(props.record, { includeMasked: false }),
 );
 
 const financeAccountNumber = computed(() => {
@@ -821,21 +822,6 @@ function handleConfirm() {
 
             <!-- Step 2: Proof Upload & Strict Verification OR Reference Number -->
             <div v-else-if="currentStep === 2" key="step-2" class="space-y-4">
-              <!-- Compact Context Strip -->
-              <div class="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div class="space-y-0.5">
-                  <p class="font-semibold text-slate-800 tabular-nums">
-                    {{ requestedPayoutSummary || payoutMethod }}
-                  </p>
-                  <p v-if="financeAccountNumber" class="text-slate-600 tabular-nums">
-                    Send To Account #: <span class="font-semibold text-primary">{{ financeAccountNumber }}</span>
-                  </p>
-                </div>
-                <p class="font-bold text-primary tabular-nums">
-                  {{ formatAmount(estimatedNetPayout, record?.currency || 'PHP') }}
-                </p>
-              </div>
-
               <!-- Branch A: Pre-Grant Proof Upload & Verification (Bank Transfer / E-wallet) -->
               <template v-if="requiresProofForSelectedMethod">
                 <!-- Pending / Async OCR Verifying -->

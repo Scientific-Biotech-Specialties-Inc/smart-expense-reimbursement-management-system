@@ -55,6 +55,8 @@ describe("GrantPayoutModal — 3-Step Payout Flow (G2-043 to G2-046)", () => {
     });
 
     expect(wrapper.find('[data-testid="requested-payout-summary"]').text()).toContain("Other (Direct Bank Wire)");
+    // No redundant ****last4 on the summary line: Finance sees the full number in the copy box below.
+    expect(wrapper.find('[data-testid="requested-payout-summary"]').text()).not.toContain("UnionBank · ****4455");
 
     // Step 1 -> Step 2
     await wrapper.find('[data-testid="grant-step1-next-btn"]').trigger("click");
