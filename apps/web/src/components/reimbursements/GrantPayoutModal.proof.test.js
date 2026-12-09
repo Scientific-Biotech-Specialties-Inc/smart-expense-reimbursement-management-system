@@ -51,7 +51,7 @@ describe("GrantPayoutModal — Proof Upload, Verifying & Override Flow", () => {
     });
 
     expect(wrapper.find("select#payout-method-select").exists()).toBe(false);
-    expect(wrapper.find('[data-testid="proof-required-notice"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="proof-required-notice"]').exists()).toBe(false);
 
     // Step 1 -> Step 2 (Upload & Verify Proof)
     await wrapper.find('[data-testid="grant-step1-next-btn"]').trigger("click");

@@ -25,7 +25,7 @@ class GrantReimbursementRequest extends FormRequest
             'iv' => 'nullable|string',
             'ciphertext' => 'nullable|string',
             'approved_by' => 'nullable|string|max:255',
-            'granted_by' => 'required|string|max:255',
+            'granted_by' => 'nullable|string|max:255',
             'payout_method' => 'required|string|in:Bank Transfer,E-wallet,Card,Visa,Other,Penalty Offset',
             'payout_method_other' => 'required_if:payout_method,Other|nullable|string|max:255',
             'reference_number' => 'required_if:payout_method,Card,Visa,Other|nullable|string|max:120',
