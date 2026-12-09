@@ -27,8 +27,11 @@ export const useReimbursementStore = defineStore("reimbursement", () => {
     }
   }
 
-  async function fetchOne(id) {
-    isLoading.value = true;
+  async function fetchOne(id, options = {}) {
+    // Silent polls (proof verification) must not toggle global isLoading:
+    // the list page swaps table/KPI skeletons on it and would flash every tick.
+    const silent = Boolean(options?.silent);
+    if (!silent) isLoading.value = true;
     try {
       const response = await apiFetch(`/api/serms/reimbursements/${id}`);
       if (!response.ok) throw new Error("Failed to fetch reimbursement");
@@ -39,7 +42,7 @@ export const useReimbursementStore = defineStore("reimbursement", () => {
       console.error(e);
       throw e;
     } finally {
-      isLoading.value = false;
+      if (!silent) isLoading.value = false;
     }
   }
 
@@ -300,8 +303,9 @@ export const useReimbursementStore = defineStore("reimbursement", () => {
     }
   }
 
+  // Proof actions are modal-only with local spinners; toggling global
+  // isLoading here flashes the list page skeletons behind the modal.
   async function uploadPreGrantProof(id, file) {
-    isLoading.value = true;
     try {
       const formData = new FormData();
       formData.append("proof", file);
@@ -340,13 +344,10 @@ export const useReimbursementStore = defineStore("reimbursement", () => {
     } catch (e) {
       console.error(e);
       throw e;
-    } finally {
-      isLoading.value = false;
     }
   }
 
   async function uploadPayoutProof(id, file) {
-    isLoading.value = true;
     try {
       const formData = new FormData();
       formData.append("proof", file);
@@ -368,13 +369,10 @@ export const useReimbursementStore = defineStore("reimbursement", () => {
     } catch (e) {
       console.error(e);
       throw e;
-    } finally {
-      isLoading.value = false;
     }
   }
 
   async function overridePayoutProof(id, { proof_id = null, reason, password }) {
-    isLoading.value = true;
     try {
       const payload = { reason };
       if (proof_id !== null && proof_id !== undefined) {
@@ -399,8 +397,6 @@ export const useReimbursementStore = defineStore("reimbursement", () => {
     } catch (e) {
       console.error(e);
       throw e;
-    } finally {
-      isLoading.value = false;
     }
   }
 
