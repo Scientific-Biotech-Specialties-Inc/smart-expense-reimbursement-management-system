@@ -23,8 +23,9 @@ class DisburseCashAdvanceRequest extends FormRequest
     {
         return [
             'channel' => 'required_without:payout_method|nullable|string|max:100|not_in:Cash,cash',
-            'reference' => 'required_without:reference_number|nullable|string|max:100',
+            'reference' => 'nullable|string|max:100',
             'reference_number' => 'nullable|string|max:100',
+            'payout_proof_id' => 'nullable|integer|exists:payout_proofs,id',
             'granted_by' => 'nullable|string|max:255',
             'payout_method' => 'required_without:channel|nullable|string|in:Bank Transfer,E-wallet,Card,Visa,Other',
             'payout_method_other' => 'required_if:payout_method,Other|nullable|string|max:255',

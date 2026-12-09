@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { mount } from "@vue/test-utils";
+import { mount, flushPromises } from "@vue/test-utils";
 import { nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import PayoutDisputeReviewModal from "./PayoutDisputeReviewModal.vue";
 import { useReimbursementStore } from "@/stores/reimbursement";
+import { useCashAdvanceStore } from "@/stores/cashAdvance";
 
 describe("PayoutDisputeReviewModal — Side-by-Side Dispute Reviewer", () => {
   beforeEach(() => {
@@ -227,5 +228,98 @@ describe("PayoutDisputeReviewModal — Side-by-Side Dispute Reviewer", () => {
 
     const diffInput = wrapper.find('[data-testid="dispute-difference-amount-input"]');
     expect(diffInput.element.value).toBe("700.00");
+  });
+
+  it("loads and resolves cash advance disputes via the cash advance store when isCashAdvance is set", async () => {
+    const caStore = useCashAdvanceStore();
+    const caDispute = {
+      id: 9,
+      payout_id: null,
+      cash_advance_id: 61,
+      status: "open",
+      reason: "Funds did not appear in my account.",
+      reason_category: "not_credited",
+      created_at: "2026-12-10T09:00:00Z",
+      opener: { id: 10, name: "Jane Doe", email: "jane@example.com" },
+      payout: {
+        id: 41,
+        cash_advance_id: 61,
+        status: "disputed",
+        payout_method: "Bank Transfer",
+        amount: "7500.00",
+        disbursed_at: "2026-12-09T10:00:00Z",
+      },
+      cash_advance: {
+        id: 61,
+        reference_no: "CA-2026-00061",
+        amount: "7500.00",
+        employee_name: "Jane Doe",
+      },
+      company_proof: {
+        id: 88,
+        url: "https://storage.test/ca-raw-88.pdf",
+        mime_type: "application/pdf",
+        visibility: "raw",
+        reference_number: "CA-ORIG-61",
+        metadata_status: "passed",
+      },
+      initial_proof: {
+        id: 91,
+        url: "https://storage.test/ca-emp-91.png",
+        mime_type: "image/png",
+        metadata_status: "clean_no_exif",
+      },
+      official_pdf_proof: null,
+      can_resolve: true,
+      segregation_blocked_reason: null,
+    };
+    const fetchSpy = vi
+      .spyOn(caStore, "fetchCashAdvanceDisputeDetails")
+      .mockResolvedValue(caDispute);
+    const resolveSpy = vi
+      .spyOn(caStore, "resolveCashAdvanceDispute")
+      .mockResolvedValue({ id: 9, status: "resolved_fee_only" });
+
+    const wrapper = mount(PayoutDisputeReviewModal, {
+      props: {
+        isOpen: true,
+        disputeId: 9,
+        isCashAdvance: true,
+      },
+      global: {
+        stubs: {
+          StatusBadge: true,
+          BaseModal: {
+            template: '<div v-if="isOpen"><slot /></div>',
+            props: ["isOpen", "maxWidthClass"],
+          },
+        },
+      },
+    });
+    await flushPromises();
+
+    expect(fetchSpy).toHaveBeenCalledWith(9);
+    expect(wrapper.text()).toContain("CA-2026-00061");
+    expect(wrapper.text()).toContain("Jane Doe");
+    expect(wrapper.find('[data-testid="company-proof-panel"]').exists()).toBe(true);
+
+    await wrapper.find('[data-testid="dispute-outcome-select"]').setValue("resolved_fee_only");
+    await wrapper
+      .find('[data-testid="dispute-resolution-notes-input"]')
+      .setValue("Bank transfer fee deducted; balance confirmed.");
+    await wrapper.find('[data-testid="dispute-resolve-password-input"]').setValue("secret123");
+    await nextTick();
+
+    await wrapper.find('[data-testid="submit-dispute-resolution-btn"]').trigger("click");
+    await nextTick();
+
+    expect(resolveSpy).toHaveBeenCalledWith(9, {
+      outcome: "resolved_fee_only",
+      resolution_notes: "Bank transfer fee deducted; balance confirmed.",
+      difference_amount: "",
+      file: null,
+      password: "secret123",
+    });
+    expect(wrapper.emitted("resolved")).toBeTruthy();
   });
 });

@@ -728,7 +728,7 @@ class ReimbursementLogicTest extends TestCase
 
         $response->assertStatus(200);
         $this->assertEquals('granted', $response->json('data.status'));
-        $this->assertEquals('Cashier Jane', $response->json('data.payout.granted_by'));
+        $this->assertEquals($this->admin->name, $response->json('data.payout.granted_by'));
         $this->assertEquals('Finance Approver', $response->json('data.payout.approved_by'));
         $this->assertEquals('Other', $response->json('data.payout.payout_method'));
         $this->assertEquals('GCash Corporate', $response->json('data.payout.payout_method_other'));

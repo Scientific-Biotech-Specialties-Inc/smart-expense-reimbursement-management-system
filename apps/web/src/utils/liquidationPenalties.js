@@ -107,6 +107,43 @@ export function resolveAdvanceBalance(advance) {
 }
 
 /**
+ * Unpaid overdue penalty for an advance: backend unpaid aggregate first,
+ * then accrued total minus paid total, then accrued records/total.
+ * Penalties settle separately and are never paid with liquidation receipts.
+ */
+export function resolveUnpaidPenalty(advance) {
+  if (!advance) return 0;
+
+  const unpaidRaw = advance.penalties_unpaid_total ?? advance.unpaid_penalty_total;
+  if (unpaidRaw !== undefined && unpaidRaw !== null) {
+    const unpaid = Number(unpaidRaw);
+    return Number.isFinite(unpaid) ? Math.max(0, Math.round(unpaid * 100) / 100) : 0;
+  }
+
+  const accrued = resolvePersistedPenalties(advance);
+  const paidRaw = advance.penalties_paid_total ?? advance.paid_penalty_total;
+  if (paidRaw !== undefined && paidRaw !== null) {
+    const paid = Number(paidRaw);
+    return Number.isFinite(paid)
+      ? Math.max(0, Math.round((accrued - paid) * 100) / 100)
+      : accrued;
+  }
+
+  return accrued;
+}
+
+/**
+ * Principal-only balance that liquidation receipts must cover:
+ * penalty-inclusive outstanding balance minus the unpaid penalty.
+ */
+export function resolvePrincipalBalance(advance) {
+  if (!advance) return 0;
+  const mixedCents = Math.round(resolveAdvanceBalance(advance) * 100);
+  const unpaidCents = Math.round(resolveUnpaidPenalty(advance) * 100);
+  return Math.max(0, mixedCents - unpaidCents) / 100;
+}
+
+/**
  * Check at cent precision whether total expenses are strictly below the required advance balance.
  *
  * @param {number|string|null|undefined} expenseAmount

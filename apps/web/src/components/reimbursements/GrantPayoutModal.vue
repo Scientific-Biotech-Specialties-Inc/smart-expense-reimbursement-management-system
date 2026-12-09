@@ -3,6 +3,7 @@ import { ref, computed, watch, onBeforeUnmount } from "vue";
 import { getActivePinia } from "pinia";
 import { useAuthStore } from "@/stores/auth";
 import { useReimbursementStore } from "@/stores/reimbursement";
+import { useCashAdvanceStore } from "@/stores/cashAdvance";
 import BaseButton from "@/components/base/BaseButton.vue";
 import BasePaymentProofWizardModal from "@/components/base/BasePaymentProofWizardModal.vue";
 import BaseSignaturePad from "@/components/base/BaseSignaturePad.vue";
@@ -17,13 +18,13 @@ import {
   UploadCloud,
   AlertTriangle,
   Loader2,
-  ShieldCheck,
   CheckCircle2,
   XCircle,
 } from "lucide-vue-next";
 
 const auth = getActivePinia() ? useAuthStore() : null;
 const reimbursementStore = getActivePinia() ? useReimbursementStore() : null;
+const cashAdvanceStore = getActivePinia() ? useCashAdvanceStore() : null;
 
 const props = defineProps({
   isOpen: {
@@ -73,7 +74,8 @@ const emit = defineEmits(["close", "confirm", "proof-verified"]);
 
 const currentStep = ref(1);
 const showPassword = ref(false);
-const grantedBy = ref(props.defaultGrantedBy || auth?.user?.name || "Finance / Admin");
+// Read-only: authenticated granter only (prop is the no-Pinia test fallback); server also derives it from the session.
+const grantedBy = computed(() => auth?.user?.name || props.defaultGrantedBy || "Finance / Admin");
 const payoutMethod = ref("Bank Transfer");
 const payoutMethodOther = ref("");
 const referenceNumber = ref("");
@@ -84,6 +86,7 @@ const password = ref("");
 const localPayout = ref(null);
 const localPreGrantProof = ref(null);
 const selectedProofFile = ref(null);
+const proofInputKey = ref(0);
 const proofFileError = ref("");
 const proofSubmitError = ref("");
 const isProofSubmitting = ref(false);
@@ -162,8 +165,9 @@ const isCashAdvanceContext = computed(
     ),
 );
 
+// Finance already sees the full number in the copy box below, so the masked suffix is redundant here.
 const requestedPayoutSummary = computed(() =>
-  formatRequestedPayoutSummary(props.record),
+  formatRequestedPayoutSummary(props.record, { includeMasked: false }),
 );
 
 const financeAccountNumber = computed(() => {
@@ -198,7 +202,7 @@ const isFullPenaltyOffset = computed(
 );
 
 const requiresProofForSelectedMethod = computed(() => {
-  if (isCashAdvanceContext.value || isFullPenaltyOffset.value || estimatedNetPayout.value <= 0) {
+  if (isFullPenaltyOffset.value || estimatedNetPayout.value <= 0) {
     return false;
   }
   const raw =
@@ -210,7 +214,6 @@ const requiresProofForSelectedMethod = computed(() => {
 
 const requiresReferenceInput = computed(() => {
   if (isFullPenaltyOffset.value) return false;
-  if (isCashAdvanceContext.value) return true;
   return ["card", "visa", "other"].includes(
     String(payoutMethod.value || "").trim().toLowerCase(),
   );
@@ -283,7 +286,6 @@ watch(
     if (open) {
       currentStep.value = 1;
       showPassword.value = false;
-      grantedBy.value = props.defaultGrantedBy || auth?.user?.name || "Finance / Admin";
       const initialMethod = resolveInitialPayoutMethod(props.record, fullOffset);
       payoutMethod.value = initialMethod;
       payoutMethodOther.value =
@@ -319,7 +321,7 @@ watch(
   ],
   ([open, legacyProofMode, legacyStatus, preStatus, recordId]) => {
     stopPolling();
-    if (!open || !recordId || !reimbursementStore?.fetchOne) return;
+    if (!open || !recordId || (!reimbursementStore?.fetchOne && !cashAdvanceStore?.fetchRequest)) return;
 
     const shouldPollLegacy = legacyProofMode && legacyStatus === "verifying";
     const shouldPollPreGrant = !legacyProofMode && preStatus === "pending";
@@ -327,7 +329,10 @@ watch(
     if (shouldPollLegacy || shouldPollPreGrant) {
       pollTimer = setInterval(async () => {
         try {
-          const fresh = await reimbursementStore.fetchOne(recordId);
+          const fresh =
+            isCashAdvanceContext.value && cashAdvanceStore?.fetchRequest
+              ? await cashAdvanceStore.fetchRequest(recordId)
+              : await reimbursementStore.fetchOne(recordId, { silent: true });
           if (shouldPollLegacy && fresh?.payout) {
             localPayout.value = fresh.payout;
             if (fresh.payout.status !== "verifying") {
@@ -356,7 +361,7 @@ watch(
   { immediate: true },
 );
 
-const isStep1Valid = computed(() => Boolean(grantedBy.value?.trim()) && Boolean(payoutMethod.value));
+const isStep1Valid = computed(() => Boolean(payoutMethod.value));
 
 const isStep2Valid = computed(() => {
   if (!hasMiddleStep.value) return true;
@@ -386,29 +391,50 @@ function handleClose() {
   emit("close");
 }
 
-function handleProofFileChange(event) {
+async function handleProofFileChange(event) {
   const file = event?.target?.files?.[0] || null;
   selectedProofFile.value = file;
   proofSubmitError.value = "";
   proofFileError.value = file ? validatePayoutProofFile(file) || "" : "";
+  // Step 2 auto-scans on selection; the legacy post-grant flow still uploads via its button.
+  if (file && !proofFileError.value && !isProofStep.value) {
+    await handlePreGrantUploadProof();
+  }
 }
 
 async function handlePreGrantUploadProof() {
   if (!selectedProofFile.value || proofFileError.value || isProofSubmitting.value) return;
-  if (!reimbursementStore?.uploadPreGrantProof || !props.record?.id) return;
+  if (!props.record?.id) return;
+  if (
+    !isCashAdvanceContext.value &&
+    !reimbursementStore?.uploadPreGrantProof
+  )
+    return;
+  if (isCashAdvanceContext.value && !cashAdvanceStore?.uploadPreGrantProof)
+    return;
   isProofSubmitting.value = true;
   proofSubmitError.value = "";
   try {
-    const result = await reimbursementStore.uploadPreGrantProof(
-      props.record.id,
-      selectedProofFile.value,
-    );
+    const result =
+      isCashAdvanceContext.value && cashAdvanceStore?.uploadPreGrantProof
+        ? await cashAdvanceStore.uploadPreGrantProof(
+            props.record.id,
+            selectedProofFile.value,
+          )
+        : await reimbursementStore.uploadPreGrantProof(
+            props.record.id,
+            selectedProofFile.value,
+          );
     if (result?.proof) {
       localPreGrantProof.value = result.proof;
       selectedProofFile.value = null;
+      proofInputKey.value += 1;
     }
   } catch (e) {
     proofSubmitError.value = e.message || "Failed to verify disbursement proof.";
+    // Clear + remount the picker so re-selecting the same file re-triggers the scan.
+    selectedProofFile.value = null;
+    proofInputKey.value += 1;
   } finally {
     isProofSubmitting.value = false;
   }
@@ -679,18 +705,32 @@ function handleConfirm() {
               </div>
 
               <div class="space-y-1.5">
-                <label for="payout-proof-file-input" class="block text-xs font-medium text-slate-700">
-                  Proof File <span class="text-danger">*</span>
+                <label
+                  for="payout-proof-file-input"
+                  class="flex cursor-pointer items-center justify-between gap-4 rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/40 p-4 transition-all hover:border-primary/30 focus-within:border-primary/50"
+                >
+                  <span class="flex min-w-0 items-center gap-3">
+                    <UploadCloud class="h-5 w-5 shrink-0 text-slate-400" aria-hidden="true" />
+                    <span class="min-w-0">
+                      <span class="block text-sm font-semibold text-slate-700">
+                        Select file <span class="text-danger">*</span>
+                      </span>
+                      <span class="block truncate text-[11px] text-slate-400">
+                        {{ selectedProofFile?.name || "Upload proof of payment (JPEG, PNG, or PDF, max 2MB)" }}
+                      </span>
+                    </span>
+                  </span>
+                  <span class="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm">Browse</span>
+                  <input
+                    id="payout-proof-file-input"
+                    data-testid="payout-proof-file-input"
+                    type="file"
+                    accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                    class="sr-only"
+                    aria-describedby="payout-proof-file-error"
+                    @change="handleProofFileChange"
+                  />
                 </label>
-                <input
-                  id="payout-proof-file-input"
-                  data-testid="payout-proof-file-input"
-                  type="file"
-                  accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
-                  class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100"
-                  aria-describedby="payout-proof-file-error"
-                  @change="handleProofFileChange"
-                />
                 <p id="payout-proof-file-error" class="text-xs text-red-600 min-h-4" role="alert">
                   {{ proofFileError }}
                 </p>
@@ -747,10 +787,16 @@ function handleConfirm() {
                     {{ formatAmount(estimatedNetPayout, record?.currency || 'PHP') }}
                   </p>
                 </div>
-                <div class="col-span-2 pt-2 border-t border-slate-200/60">
+                <div class="pt-2 border-t border-slate-200/60">
                   <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Approved by</p>
                   <p class="text-xs font-medium text-slate-700 mt-0.5">
                     {{ record?.approved_by || record?.approvedBy || record?.payout?.approved_by || 'Approver' }}
+                  </p>
+                </div>
+                <div class="pt-2 border-t border-slate-200/60" data-testid="grant-granted-by-value">
+                  <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Granted by</p>
+                  <p class="text-xs font-medium text-slate-700 mt-0.5">
+                    {{ grantedBy }}
                   </p>
                 </div>
                 <div
@@ -791,20 +837,6 @@ function handleConfirm() {
                 :is-locked="false"
               />
 
-              <div class="input-wrapper">
-                <label for="grant-granted-by-input" class="input-label mb-1 block">
-                  Granted by <span class="text-danger">*</span>
-                </label>
-                <input
-                  id="grant-granted-by-input"
-                  data-testid="grant-granted-by-input"
-                  v-model="grantedBy"
-                  type="text"
-                  class="input w-full min-h-[44px]"
-                  placeholder="Name of staff granting the payout"
-                />
-              </div>
-
               <p
                 v-if="isFullPenaltyOffset"
                 data-testid="penalty-offset-notice"
@@ -812,15 +844,6 @@ function handleConfirm() {
               >
                 Payout method is set to <span class="font-semibold">Penalty Offset</span> because net payout is PHP 0.00.
               </p>
-              <p
-                v-else-if="requiresProofForSelectedMethod"
-                data-testid="proof-required-notice"
-                class="text-xs text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-2 flex items-center gap-1.5"
-              >
-                <ShieldCheck class="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Next step requires uploading and auto-verifying {{ payoutMethod }} proof before you can sign and grant.</span>
-              </p>
-
               <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
                 <BaseButton variant="secondary" :disabled="isSubmitting" @click="handleClose">
                   Cancel
@@ -839,21 +862,6 @@ function handleConfirm() {
 
             <!-- Step 2: Proof Upload & Strict Verification OR Reference Number -->
             <div v-else-if="currentStep === 2" key="step-2" class="space-y-4">
-              <!-- Compact Context Strip -->
-              <div class="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div class="space-y-0.5">
-                  <p class="font-semibold text-slate-800 tabular-nums">
-                    {{ requestedPayoutSummary || payoutMethod }}
-                  </p>
-                  <p v-if="financeAccountNumber" class="text-slate-600 tabular-nums">
-                    Send To Account #: <span class="font-semibold text-primary">{{ financeAccountNumber }}</span>
-                  </p>
-                </div>
-                <p class="font-bold text-primary tabular-nums">
-                  {{ formatAmount(estimatedNetPayout, record?.currency || 'PHP') }}
-                </p>
-              </div>
-
               <!-- Branch A: Pre-Grant Proof Upload & Verification (Bank Transfer / E-wallet) -->
               <template v-if="requiresProofForSelectedMethod">
                 <!-- Pending / Async OCR Verifying -->
@@ -935,27 +943,35 @@ function handleConfirm() {
                     </div>
                   </div>
 
-                  <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 flex items-start gap-2.5">
-                    <UploadCloud class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                    <div class="text-xs text-slate-700 space-y-0.5">
-                      <p class="font-semibold text-slate-800">Upload proof of payment for verification</p>
-                      <p>Accepted formats: JPEG, PNG, or PDF up to 2MB. Verification must pass before signing.</p>
-                    </div>
-                  </div>
-
                   <div class="space-y-1.5">
-                    <label for="payout-proof-file-input" class="block text-xs font-medium text-slate-700">
-                      Proof File <span class="text-danger">*</span>
+                    <label
+                      for="payout-proof-file-input"
+                      class="flex cursor-pointer items-center justify-between gap-4 rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/40 p-4 transition-all hover:border-primary/30 focus-within:border-primary/50"
+                    >
+                      <span class="flex min-w-0 items-center gap-3">
+                        <UploadCloud class="h-5 w-5 shrink-0 text-slate-400" aria-hidden="true" />
+                        <span class="min-w-0">
+                          <span class="block text-sm font-semibold text-slate-700">
+                            Select file <span class="text-danger">*</span>
+                          </span>
+                          <span class="block truncate text-[11px] text-slate-400">
+                            {{ selectedProofFile?.name || "Upload proof of payment (JPEG, PNG, or PDF, max 2MB)" }}
+                          </span>
+                        </span>
+                      </span>
+                      <span class="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm">Browse</span>
+                      <input
+                        :key="proofInputKey"
+                        id="payout-proof-file-input"
+                        data-testid="payout-proof-file-input"
+                        type="file"
+                        accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                        class="sr-only"
+                        :disabled="isProofSubmitting"
+                        aria-describedby="payout-proof-file-error"
+                        @change="handleProofFileChange"
+                      />
                     </label>
-                    <input
-                      id="payout-proof-file-input"
-                      data-testid="payout-proof-file-input"
-                      type="file"
-                      accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
-                      class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100"
-                      aria-describedby="payout-proof-file-error"
-                      @change="handleProofFileChange"
-                    />
                     <p id="payout-proof-file-error" class="text-xs text-red-600 min-h-4" role="alert">
                       {{ proofFileError }}
                     </p>
@@ -964,23 +980,10 @@ function handleConfirm() {
                   <p v-if="proofSubmitError" class="text-xs text-red-600" role="alert">
                     {{ proofSubmitError }}
                   </p>
-
-                  <div class="flex justify-end">
-                    <BaseButton
-                      data-testid="upload-payout-proof-btn"
-                      variant="secondary"
-                      class="min-h-[44px]"
-                      :loading="isProofSubmitting"
-                      :disabled="!selectedProofFile || Boolean(proofFileError) || isProofSubmitting"
-                      @click="handlePreGrantUploadProof"
-                    >
-                      {{ isProofSubmitting ? "Verifying..." : (isPreGrantRejected ? "Re-upload & Verify Proof" : "Upload & Verify Proof") }}
-                    </BaseButton>
-                  </div>
                 </template>
               </template>
 
-              <!-- Branch B: Reference Number (Card / Visa / Other / Cash Advance) -->
+              <!-- Branch B: Reference Number (Card / Visa / Other) -->
               <div v-else-if="requiresReferenceInput" class="input-wrapper space-y-1">
                 <label for="payout-reference-number-input" class="input-label mb-1 block">
                   Reference Number <span class="text-danger">*</span>

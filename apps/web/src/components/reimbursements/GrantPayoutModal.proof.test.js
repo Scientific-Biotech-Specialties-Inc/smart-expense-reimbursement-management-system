@@ -5,6 +5,7 @@ import { nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import GrantPayoutModal from "./GrantPayoutModal.vue";
 import { useReimbursementStore } from "@/stores/reimbursement";
+import { useCashAdvanceStore } from "@/stores/cashAdvance";
 
 describe("GrantPayoutModal — Proof Upload, Verifying & Override Flow", () => {
   beforeEach(() => {
@@ -51,7 +52,7 @@ describe("GrantPayoutModal — Proof Upload, Verifying & Override Flow", () => {
     });
 
     expect(wrapper.find("select#payout-method-select").exists()).toBe(false);
-    expect(wrapper.find('[data-testid="proof-required-notice"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="proof-required-notice"]').exists()).toBe(false);
 
     // Step 1 -> Step 2 (Upload & Verify Proof)
     await wrapper.find('[data-testid="grant-step1-next-btn"]').trigger("click");
@@ -65,11 +66,11 @@ describe("GrantPayoutModal — Proof Upload, Verifying & Override Flow", () => {
     Object.defineProperty(fileInput.element, "files", { value: [badFile], configurable: true });
     await fileInput.trigger("change");
     await nextTick();
-
-    await wrapper.find('[data-testid="upload-payout-proof-btn"]').trigger("click");
-    await nextTick();
     await nextTick();
 
+    // Selection auto-uploads for verification — no Upload & Verify button in Step 2.
+    expect(wrapper.find('[data-testid="upload-payout-proof-btn"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain("Browse");
     expect(uploadPreGrantSpy).toHaveBeenCalledWith(101, badFile);
     expect(wrapper.find('[data-testid="pregrant-rejected-alert"]').text()).toContain("0.65");
     expect(wrapper.find('[data-testid="submit-override-btn"]').exists()).toBe(false);
@@ -95,9 +96,6 @@ describe("GrantPayoutModal — Proof Upload, Verifying & Override Flow", () => {
     const goodFile = new File(["%PDF-1.4"], "good-proof.pdf", { type: "application/pdf" });
     Object.defineProperty(goodInput.element, "files", { value: [goodFile], configurable: true });
     await goodInput.trigger("change");
-    await nextTick();
-
-    await wrapper.find('[data-testid="upload-payout-proof-btn"]').trigger("click");
     await nextTick();
     await nextTick();
 
@@ -181,6 +179,8 @@ describe("GrantPayoutModal — Proof Upload, Verifying & Override Flow", () => {
     Object.defineProperty(fileInput.element, "files", { value: [file] });
     await fileInput.trigger("change");
     await nextTick();
+    // Legacy post-grant picker shows the chosen filename before its manual upload.
+    expect(wrapper.text()).toContain("receipt.pdf");
 
     const uploadBtn = wrapper.find('[data-testid="upload-payout-proof-btn"]');
     expect(uploadBtn.attributes("disabled")).toBeUndefined();
@@ -282,5 +282,82 @@ describe("GrantPayoutModal — Proof Upload, Verifying & Override Flow", () => {
       reason: "Bank deducted PHP 15.00 InstaPay transfer fee on disbursement.",
       password: "secret123",
     });
+  });
+
+  it("requires verified proof for E-wallet cash advances instead of a typed reference (parity)", async () => {
+    const caStore = useCashAdvanceStore();
+    // uploadPreGrantProof does not exist on the store yet (RED); spy falls back to a stub fn.
+    caStore.uploadPreGrantProof = vi.fn().mockResolvedValue({
+      proof: {
+        id: 303,
+        payout_id: null,
+        cash_advance_id: 61,
+        content_match_status: "passed",
+        reference_number: "CA-REF-303",
+        extracted_fields_json: {
+          amount: 7500,
+          reference_number: "CA-REF-303",
+          account_last4: "4321",
+        },
+      },
+    });
+
+    const wrapper = mount(GrantPayoutModal, {
+      props: {
+        isOpen: true,
+        isCashAdvance: true,
+        title: "Disburse Cash Advance",
+        record: {
+          id: 61,
+          amount: "7500.00",
+          currency: "PHP",
+          date: "2026-10-10",
+          approved_at: "2026-10-12T09:00:00Z",
+          approved_by: "Approver Jane",
+          payout_method: "E-wallet",
+          payout_provider: "GCash",
+          payout_account_last4: "4321",
+          payout_account_name: "Juan Dela Cruz",
+          status: "approved",
+          expected_liquidation_date: "2026-10-25",
+        },
+        defaultGrantedBy: "Finance Staff",
+      },
+    });
+
+    await wrapper.find('[data-testid="grant-step1-next-btn"]').trigger("click");
+    await nextTick();
+
+    // Step 2 is proof upload, not the reference-number input
+    expect(wrapper.find('[data-testid="payout-proof-file-input"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="payout-reference-input"]').exists()).toBe(false);
+
+    const fileInput = wrapper.find('[data-testid="payout-proof-file-input"]');
+    const file = new File(["%PDF-1.4"], "ca-proof.pdf", { type: "application/pdf" });
+    Object.defineProperty(fileInput.element, "files", { value: [file], configurable: true });
+    await fileInput.trigger("change");
+    await nextTick();
+    await nextTick();
+
+    expect(caStore.uploadPreGrantProof).toHaveBeenCalledWith(61, file);
+    expect(wrapper.find('[data-testid="pregrant-verified-card"]').text()).toContain("CA-REF-303");
+
+    await wrapper.find('[data-testid="grant-step2-next-btn"]').trigger("click");
+    await nextTick();
+
+    await wrapper.findComponent({ name: "BaseSignaturePad" }).vm.$emit("update:modelValue", "data:image/png;base64,sig303");
+    await wrapper.find('[data-testid="grant-confirm-password-input"]').setValue("secret123");
+    await nextTick();
+
+    await wrapper.find('[data-testid="final-grant-proceed-btn"]').trigger("click");
+    const emitted = wrapper.emitted("confirm");
+    expect(emitted).toBeTruthy();
+    expect(emitted[0][0]).toMatchObject({
+      payout_method: "E-wallet",
+      payout_proof_id: 303,
+      granter_signature: "data:image/png;base64,sig303",
+    });
+    expect(emitted[0][0].reference_number).toBeUndefined();
+    expect(emitted[0][0].reference).toBeUndefined();
   });
 });

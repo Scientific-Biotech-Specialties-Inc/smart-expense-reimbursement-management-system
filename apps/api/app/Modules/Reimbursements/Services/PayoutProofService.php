@@ -3,11 +3,15 @@
 namespace App\Modules\Reimbursements\Services;
 
 use App\Modules\AuditLogs\Services\AuditLogService;
+use App\Modules\CashAdvances\Models\CashAdvance;
+use App\Modules\CashAdvances\Models\CashAdvanceApprovalAction;
+use App\Modules\CashAdvances\Models\CashAdvanceDisbursement;
 use App\Modules\Notifications\Services\NotificationService;
 use App\Modules\Reimbursements\Jobs\DispatchPayoutProofToAiService;
 use App\Modules\Reimbursements\Jobs\GenerateMaskedProofJob;
 use App\Modules\Reimbursements\Models\Payout;
 use App\Modules\Reimbursements\Models\PayoutDispute;
+use App\Modules\CashAdvances\Services\CashAdvanceDisputeService;
 use App\Modules\Reimbursements\Models\PayoutProof;
 use App\Modules\Reimbursements\Models\Reimbursement;
 use App\Modules\Shared\Services\PasswordVerificationService;
@@ -220,6 +224,376 @@ class PayoutProofService
         }
 
         return $proof;
+    }
+
+    /**
+     * Approval timestamp for a cash advance (latest approved action, falling back to last update).
+     */
+    public function cashAdvanceApprovedAt(CashAdvance $advance): mixed
+    {
+        if ($advance->relationLoaded('approvalActions')) {
+            $action = $advance->approvalActions
+                ->where('action', 'approved')
+                ->sortByDesc(fn ($a) => [$a->actioned_at?->getTimestamp() ?? $a->created_at?->getTimestamp() ?? 0, (int) $a->id])
+                ->first();
+
+            return $action?->actioned_at ?? $action?->created_at ?? $advance->updated_at;
+        }
+
+        $action = CashAdvanceApprovalAction::where('cash_advance_id', $advance->id)
+            ->where('action', 'approved')
+            ->orderByDesc('actioned_at')
+            ->orderByDesc('id')
+            ->first();
+
+        return $action?->actioned_at ?? $action?->created_at ?? $advance->updated_at;
+    }
+
+    /**
+     * Expose requester as `user` and approved_at so the shared matcher can treat a
+     * CashAdvance like a Reimbursement snapshot.
+     */
+    public function prepareCashAdvanceForMatching(CashAdvance $advance): CashAdvance
+    {
+        $advance->loadMissing('requester');
+        $advance->setRelation('user', $advance->requester);
+        $approvedAt = $this->cashAdvanceApprovedAt($advance);
+        $advance->setAttribute('approved_at', $approvedAt ? \Illuminate\Support\Carbon::parse($approvedAt)->toIso8601String() : null);
+        // approved_at is a computed snapshot attribute, not a column — keep it out of dirty attributes.
+        $advance->syncOriginalAttribute('approved_at');
+
+        return $advance;
+    }
+
+    /**
+     * Handle pre-grant Finance upload of disbursement proof for a Cash Advance (Step 2 gate),
+     * mirroring submitPreGrantProof() for reimbursements. Cash advances have no Payout row,
+     * so the proof stays linked via cash_advance_id until disburseAdvance() links the disbursement.
+     */
+    public function submitCashAdvancePreGrantProof(
+        User $actor,
+        CashAdvance $advance,
+        UploadedFile $file,
+        string $ipAddress
+    ): PayoutProof {
+        if ((int) $advance->user_id === (int) $actor->id) {
+            throw new AuthorizationException('Self-disbursement proof upload is prohibited.');
+        }
+
+        if ($advance->status !== 'approved' || $advance->disbursement()->exists()) {
+            throw new ConflictHttpException("Cash Advance #{$advance->id} is currently '{$advance->status}' and cannot accept a pre-grant proof.");
+        }
+
+        $expectedAmount = round((float) $advance->amount, 2);
+        if ($expectedAmount <= 0.0) {
+            throw ValidationException::withMessages([
+                'proof' => ['Cash advance amount must be greater than PHP 0.00 to upload disbursement proof.'],
+            ]);
+        }
+
+        $rawMethod = strtolower(trim((string) (
+            $advance->payout_method
+            ?: ($advance->payout_channel_type === 'ewallet' ? 'e-wallet' : 'bank transfer')
+        )));
+        if (!in_array($rawMethod, ['bank transfer', 'e-wallet', 'bank', 'ewallet'], true)) {
+            throw ValidationException::withMessages([
+                'proof' => ['Pre-grant proof upload applies only to Bank Transfer and E-wallet cash advances.'],
+            ]);
+        }
+
+        [$binaryContent, $normalizedMime, $scan] = $this->readAndScanProofFile(
+            actor: $actor,
+            reimbursementId: 0,
+            payoutId: 0,
+            file: $file,
+            proofStage: PayoutProof::STAGE_DISBURSEMENT,
+            ipAddress: $ipAddress,
+            cashAdvanceId: (int) $advance->id
+        );
+
+        if ($this->fileHashExists($scan['file_hash'])) {
+            $message = 'Duplicate proof file detected. This file has already been used for a disbursement proof.';
+            $this->logCashAdvanceProofRejected($actor, (int) $advance->id, $scan['file_hash'], [$message], $ipAddress);
+            throw new ConflictHttpException($message);
+        }
+
+        $contentMatchStatus = PayoutProof::MATCH_PENDING;
+        $referenceNumber = null;
+        $storedFields = null;
+        $dispatchAiJob = false;
+
+        $extractedText = $normalizedMime === 'application/pdf'
+            ? $this->pdfTextExtractor->extractText($binaryContent)
+            : null;
+
+        if ($extractedText !== null) {
+            $extracted = $this->pdfTextExtractor->parseFields($extractedText);
+            $parsedRef = trim((string) ($extracted['reference_number'] ?? ''));
+
+            if ($parsedRef !== '' && $this->referenceNumberExists($parsedRef)) {
+                $message = "Duplicate reference number '{$parsedRef}' has already been used on another verified payout proof.";
+                $this->logCashAdvanceProofRejected($actor, (int) $advance->id, $scan['file_hash'], [$message], $ipAddress);
+                throw new ConflictHttpException($message);
+            }
+
+            $virtualPayout = new Payout([
+                'amount' => $expectedAmount,
+                'approved_at' => $this->cashAdvanceApprovedAt($advance),
+            ]);
+            $advance = $this->prepareCashAdvanceForMatching($advance);
+            $matchResult = $this->contentMatcher->match($extracted, $virtualPayout, $advance, false);
+
+            $hardErrors = $matchResult['hard_errors'];
+            $softFlags = $matchResult['soft_flags'];
+            $strictFailed = $matchResult['status'] !== PayoutProof::MATCH_PASSED;
+            $contentMatchStatus = $strictFailed ? PayoutProof::MATCH_FAILED_HARD : PayoutProof::MATCH_PASSED;
+            $referenceNumber = !$strictFailed && $parsedRef !== '' ? $parsedRef : null;
+            $storedFields = array_merge($extracted, [
+                'hard_errors' => $strictFailed ? array_values(array_unique(array_merge($hardErrors, $softFlags))) : [],
+                'soft_flags' => $softFlags,
+            ]);
+        } else {
+            $dispatchAiJob = true;
+        }
+
+        $ext = match ($normalizedMime) {
+            'application/pdf' => 'pdf',
+            'image/png' => 'png',
+            'image/jpeg' => 'jpg',
+            default => 'bin',
+        };
+        $rawPath = "payout-proofs/pre-grant/cash-advance/{$advance->id}/" . Str::uuid() . ".{$ext}";
+        $this->uploadToSupabase($rawPath, $binaryContent, 0, 0, PayoutProof::STAGE_DISBURSEMENT);
+
+        $committed = false;
+
+        try {
+            $proof = DB::transaction(function () use (
+                $actor,
+                $advance,
+                $rawPath,
+                $normalizedMime,
+                $scan,
+                $referenceNumber,
+                $contentMatchStatus,
+                $storedFields,
+                $ipAddress,
+                $dispatchAiJob,
+                &$committed
+            ) {
+                $lockedAdvance = CashAdvance::where('id', $advance->id)->lockForUpdate()->firstOrFail();
+                if ($lockedAdvance->status !== 'approved' || $lockedAdvance->disbursement()->exists()) {
+                    throw new ConflictHttpException("Cash Advance #{$lockedAdvance->id} status changed concurrently.");
+                }
+
+                if ($this->fileHashExists($scan['file_hash'])) {
+                    throw new ConflictHttpException('Duplicate proof file detected. This file has already been used for a disbursement proof.');
+                }
+
+                if ($referenceNumber !== null && $this->referenceNumberExists($referenceNumber)) {
+                    throw new ConflictHttpException("Duplicate reference number '{$referenceNumber}' has already been used on another verified payout proof.");
+                }
+
+                $createdProof = PayoutProof::create([
+                    'cash_advance_id' => $lockedAdvance->id,
+                    'reimbursement_id' => null,
+                    'payout_id' => null,
+                    'uploaded_by' => $actor->id,
+                    'uploader_role' => PayoutProof::ROLE_FINANCE,
+                    'proof_stage' => PayoutProof::STAGE_DISBURSEMENT,
+                    'file_path' => $rawPath,
+                    'mime_type' => $normalizedMime,
+                    'file_hash' => $scan['file_hash'],
+                    'reference_number' => $referenceNumber,
+                    'metadata_status' => $scan['status'],
+                    'metadata_flags_json' => $scan['flags'],
+                    'content_match_status' => $contentMatchStatus,
+                    'extracted_fields_json' => $storedFields,
+                ]);
+
+                $actionType = match ($contentMatchStatus) {
+                    PayoutProof::MATCH_PASSED => 'PAYOUT_PROOF_VERIFIED',
+                    PayoutProof::MATCH_FAILED_HARD => 'PAYOUT_PROOF_REJECTED',
+                    default => 'PAYOUT_PROOF_UPLOADED',
+                };
+
+                AuditLogService::log(
+                    actorId: (int) $actor->id,
+                    actorRole: (string) ($actor->role ?? 'finance'),
+                    actionType: $actionType,
+                    entityType: 'cash_advance',
+                    entityId: (int) $lockedAdvance->id,
+                    beforeState: null,
+                    afterState: [
+                        'proof_id' => $createdProof->id,
+                        'pre_grant' => true,
+                        'cash_advance_id' => (int) $lockedAdvance->id,
+                        'content_match_status' => $contentMatchStatus,
+                        'reference_number' => $referenceNumber,
+                    ],
+                    ipAddress: $ipAddress
+                );
+
+                if ($dispatchAiJob) {
+                    $proofId = (int) $createdProof->id;
+                    DB::afterCommit(static fn () => DispatchPayoutProofToAiService::dispatch($proofId));
+                }
+
+                $committed = true;
+
+                return $createdProof->fresh();
+            });
+        } catch (\Throwable $e) {
+            if (!$committed) {
+                $this->cleanupStorageFile($rawPath);
+            }
+            throw $e;
+        }
+
+        return $proof;
+    }
+
+    /**
+     * Gate for CashAdvanceService::disburseAdvance(): the linked proof must be a passed,
+     * unlinked pre-grant proof for this advance and still match the advance amount.
+     * Must be called inside the disbursement DB::transaction (locks the proof row).
+     */
+    public function assertVerifiedCashAdvancePreGrantProof(CashAdvance $advance, int $proofId): PayoutProof
+    {
+        $proof = PayoutProof::where('id', $proofId)->lockForUpdate()->first();
+
+        if (
+            !$proof
+            || (int) $proof->cash_advance_id !== (int) $advance->id
+            || $proof->payout_id !== null
+            || $proof->reimbursement_id !== null
+            || $proof->proof_stage !== PayoutProof::STAGE_DISBURSEMENT
+            || $proof->content_match_status !== PayoutProof::MATCH_PASSED
+        ) {
+            throw ValidationException::withMessages([
+                'payout_proof_id' => ['Disbursement proof must pass automated verification before disbursing.'],
+            ]);
+        }
+
+        if (CashAdvanceDisbursement::where('payout_proof_id', $proofId)->exists()) {
+            throw new ConflictHttpException('Disbursement proof has already been linked to a cash advance disbursement.');
+        }
+
+        if ($this->fileHashExists((string) $proof->file_hash, $proofId)) {
+            throw new ConflictHttpException('Duplicate proof file detected. This file has already been used for a disbursement proof.');
+        }
+
+        $proofRef = trim((string) ($proof->reference_number ?? ''));
+        if ($proofRef !== '' && $this->referenceNumberExists($proofRef, $proofId)) {
+            throw new ConflictHttpException("Duplicate reference number '{$proofRef}' has already been used on another verified payout proof.");
+        }
+
+        $preparedAdvance = $this->prepareCashAdvanceForMatching($advance);
+        $reCheck = $this->contentMatcher->match(
+            is_array($proof->extracted_fields_json) ? $proof->extracted_fields_json : [],
+            new Payout(['amount' => round((float) $advance->amount, 2), 'approved_at' => $this->cashAdvanceApprovedAt($advance)]),
+            $preparedAdvance,
+            false
+        );
+        if ($reCheck['status'] !== PayoutProof::MATCH_PASSED) {
+            throw ValidationException::withMessages([
+                'payout_proof_id' => ['Verified proof no longer matches the cash advance amount. Please upload an updated proof.'],
+            ]);
+        }
+
+        return $proof;
+    }
+
+    /**
+     * Validate/scan a Cash Advance re-disbursement proof before storage (dispute resolution).
+     * Mirrors prepareDisbursementProof() for reimbursements with expectedAmountOverride:
+     * native PDFs are strict-matched synchronously (soft flags hard-reject), images stay
+     * pending for the async OCR callback which applies the re-disbursement.
+     *
+     * @return array{binary_content: string, normalized_mime: string, scan: array<string, mixed>, content_match_status: string, reference_number: ?string, extracted_fields: ?array<string, mixed>}
+     */
+    public function prepareCashAdvanceRedisbursementProof(
+        User $actor,
+        CashAdvance $advance,
+        UploadedFile $file,
+        string $ipAddress,
+        float $expectedAmount
+    ): array {
+        if ((int) $advance->user_id === (int) $actor->id) {
+            throw new AuthorizationException('Self re-disbursement proof upload is prohibited.');
+        }
+
+        if ($advance->status !== 'disputed') {
+            throw new ConflictHttpException("Cash Advance #{$advance->id} is currently '{$advance->status}' and cannot accept a re-disbursement proof.");
+        }
+
+        [$binaryContent, $normalizedMime, $scan] = $this->readAndScanProofFile(
+            actor: $actor,
+            reimbursementId: 0,
+            payoutId: 0,
+            file: $file,
+            proofStage: PayoutProof::STAGE_REDISBURSEMENT,
+            ipAddress: $ipAddress,
+            cashAdvanceId: (int) $advance->id
+        );
+
+        if ($this->fileHashExists($scan['file_hash'])) {
+            $message = 'Duplicate proof file detected. This file has already been used for a disbursement proof.';
+            $this->logCashAdvanceProofRejected($actor, (int) $advance->id, $scan['file_hash'], [$message], $ipAddress);
+            throw new ConflictHttpException($message);
+        }
+
+        $extractedText = $normalizedMime === 'application/pdf'
+            ? $this->pdfTextExtractor->extractText($binaryContent)
+            : null;
+
+        if ($extractedText !== null) {
+            $extracted = $this->pdfTextExtractor->parseFields($extractedText);
+            $referenceNumber = trim((string) ($extracted['reference_number'] ?? ''));
+
+            if ($referenceNumber !== '' && $this->referenceNumberExists($referenceNumber)) {
+                $message = "Duplicate reference number '{$referenceNumber}' has already been used on another verified payout proof.";
+                $this->logCashAdvanceProofRejected($actor, (int) $advance->id, $scan['file_hash'], [$message], $ipAddress);
+                throw new ConflictHttpException($message);
+            }
+
+            $virtualPayout = new Payout([
+                'amount' => round($expectedAmount, 2),
+                'approved_at' => $this->cashAdvanceApprovedAt($advance),
+            ]);
+            $preparedAdvance = $this->prepareCashAdvanceForMatching($advance);
+            $matchResult = $this->contentMatcher->match($extracted, $virtualPayout, $preparedAdvance, false, round($expectedAmount, 2));
+
+            if ($matchResult['status'] !== PayoutProof::MATCH_PASSED) {
+                $reasons = array_values(array_unique(array_merge($matchResult['hard_errors'], $matchResult['soft_flags'])));
+                if ($reasons === []) {
+                    $reasons = ['Re-disbursement proof does not match the expected amount and recipient details.'];
+                }
+                $this->logCashAdvanceProofRejected($actor, (int) $advance->id, $scan['file_hash'], $reasons, $ipAddress);
+                throw ValidationException::withMessages(['proof' => $reasons]);
+            }
+
+            return [
+                'binary_content' => $binaryContent,
+                'normalized_mime' => $normalizedMime,
+                'scan' => $scan,
+                'content_match_status' => PayoutProof::MATCH_PASSED,
+                'reference_number' => $referenceNumber !== '' ? $referenceNumber : null,
+                'extracted_fields' => array_merge($extracted, [
+                    'hard_errors' => [],
+                    'soft_flags' => $matchResult['soft_flags'],
+                ]),
+            ];
+        }
+
+        return [
+            'binary_content' => $binaryContent,
+            'normalized_mime' => $normalizedMime,
+            'scan' => $scan,
+            'content_match_status' => PayoutProof::MATCH_PENDING,
+            'reference_number' => null,
+            'extracted_fields' => null,
+        ];
     }
 
     /**
@@ -518,7 +892,8 @@ class PayoutProofService
         UploadedFile $file,
         string $proofStage,
         string $ipAddress,
-        bool $requirePassedPdf = false
+        bool $requirePassedPdf = false,
+        ?int $cashAdvanceId = null
     ): array {
         $realPath = $file->getRealPath();
         $binaryContent = $realPath ? @file_get_contents($realPath) : false;
@@ -534,7 +909,7 @@ class PayoutProofService
 
         if ($scan['status'] === PayoutProof::METADATA_FAILED_TAMPER) {
             $reason = $scan['reason'] ?? 'Proof failed metadata tamper verification.';
-            $this->logProofRejected($actor, $reimbursementId, $payoutId, $scan['file_hash'], [$reason], $ipAddress);
+            $this->logProofRejection($actor, $reimbursementId, $payoutId, $cashAdvanceId, $scan['file_hash'], [$reason], $ipAddress);
 
             throw ValidationException::withMessages([
                 'proof' => [$reason],
@@ -543,7 +918,7 @@ class PayoutProofService
 
         if ($requirePassedPdf && ($normalizedMime !== 'application/pdf' || $scan['status'] !== PayoutProof::METADATA_PASSED)) {
             $reason = $scan['reason'] ?? 'Official bank or e-wallet statement disputes strictly require an unedited PDF file.';
-            $this->logProofRejected($actor, $reimbursementId, $payoutId, $scan['file_hash'], [$reason], $ipAddress);
+            $this->logProofRejection($actor, $reimbursementId, $payoutId, $cashAdvanceId, $scan['file_hash'], [$reason], $ipAddress);
 
             throw ValidationException::withMessages([
                 'proof' => [$reason],
@@ -614,6 +989,14 @@ class PayoutProofService
 
             if ($lockedProof->payout_id === null && $lockedProof->reimbursement_id !== null) {
                 return $this->handlePreGrantAiCallback($lockedProof, $payload);
+            }
+
+            if ($lockedProof->payout_id === null && $lockedProof->cash_advance_id !== null && $lockedProof->proof_stage === PayoutProof::STAGE_REDISBURSEMENT) {
+                return $this->handleCashAdvanceRedisbursementAiCallback($lockedProof, $payload);
+            }
+
+            if ($lockedProof->payout_id === null && $lockedProof->cash_advance_id !== null) {
+                return $this->handleCashAdvancePreGrantAiCallback($lockedProof, $payload);
             }
 
             $payout = Payout::where('id', $lockedProof->payout_id)->lockForUpdate()->firstOrFail();
@@ -967,6 +1350,271 @@ class PayoutProofService
     }
 
     /**
+     * Process async OCR callback for a Cash Advance dispute re-disbursement proof.
+     * Strict pass applies the re-disbursement to the existing disbursement row;
+     * any failure reopens the dispute for Finance.
+     */
+    private function handleCashAdvanceRedisbursementAiCallback(PayoutProof $lockedProof, array $payload): PayoutProof
+    {
+        $advance = CashAdvance::with('requester')
+            ->where('id', $lockedProof->cash_advance_id)
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        if ($advance->status !== 'disputed') {
+            Log::warning('PayoutProofService: ignoring cash advance re-disbursement AI callback because advance is not in disputed state.', [
+                'proof_id' => $lockedProof->id,
+                'cash_advance_id' => $advance->id,
+                'status' => $advance->status,
+            ]);
+
+            return $lockedProof;
+        }
+
+        $latestRedisbursementProofId = PayoutProof::where('cash_advance_id', $advance->id)
+            ->where('proof_stage', PayoutProof::STAGE_REDISBURSEMENT)
+            ->max('id');
+
+        if ((int) $lockedProof->id !== (int) $latestRedisbursementProofId) {
+            Log::warning('PayoutProofService: ignoring AI callback for superseded cash advance re-disbursement proof.', [
+                'proof_id' => $lockedProof->id,
+                'latest_proof_id' => $latestRedisbursementProofId,
+                'cash_advance_id' => $advance->id,
+            ]);
+
+            return $lockedProof;
+        }
+
+        $dispute = PayoutDispute::where('cash_advance_id', $advance->id)
+            ->whereNull('payout_id')
+            ->latest('id')
+            ->first();
+
+        $incomingStatus = strtolower(trim((string) ($payload['status'] ?? '')));
+        if (in_array($incomingStatus, ['failed', 'error'], true)) {
+            $errorMessage = (string) ($payload['error'] ?? $payload['rejection_reason'] ?? 'AI OCR service failed to extract payout proof fields.');
+            $existingFields = is_array($lockedProof->extracted_fields_json) ? $lockedProof->extracted_fields_json : [];
+            $lockedProof->update([
+                'content_match_status' => PayoutProof::MATCH_VERIFICATION_ERROR,
+                'extracted_fields_json' => array_merge($existingFields, ['verification_error' => $errorMessage]),
+            ]);
+            app(CashAdvanceDisputeService::class)->reopenDisputeAfterFailedRedisburseProof($lockedProof->fresh(), $errorMessage);
+
+            return $lockedProof->fresh();
+        }
+
+        if ($incomingStatus === 'rejected') {
+            $reason = (string) ($payload['rejection_reason'] ?? $payload['error'] ?? 'Proof rejected by AI OCR quality check.');
+            $lockedProof->update([
+                'content_match_status' => PayoutProof::MATCH_FAILED_HARD,
+                'extracted_fields_json' => array_merge($payload, [
+                    'hard_errors' => [$reason],
+                    'soft_flags' => [],
+                ]),
+            ]);
+            app(CashAdvanceDisputeService::class)->reopenDisputeAfterFailedRedisburseProof($lockedProof->fresh(), $reason);
+
+            return $lockedProof->fresh();
+        }
+
+        $rawConfidence = $payload['confidence'] ?? $payload['ocr_confidence_score'] ?? null;
+        $confidence = is_numeric($rawConfidence) ? (float) $rawConfidence : 0.0;
+        $referenceNumber = isset($payload['reference_number']) ? trim((string) $payload['reference_number']) : '';
+
+        $extracted = [
+            'amount' => $payload['amount'] ?? $payload['total_amount'] ?? null,
+            'transfer_fee' => $payload['transfer_fee'] ?? null,
+            'transfer_date' => $payload['transfer_date'] ?? $payload['transaction_date'] ?? null,
+            'reference_number' => $referenceNumber !== '' ? $referenceNumber : null,
+            'recipient_name' => $payload['recipient_name'] ?? null,
+            'account_last4' => $payload['account_last4'] ?? null,
+            'confidence' => $confidence,
+        ];
+        if (!empty($payload['redaction_boxes'])) {
+            $extracted['redaction_boxes'] = $payload['redaction_boxes'];
+        }
+        if (!empty($payload['bounding_boxes'])) {
+            $extracted['bounding_boxes'] = $payload['bounding_boxes'];
+        }
+
+        $expectedAmount = $dispute?->difference_amount !== null
+            ? (float) $dispute->difference_amount
+            : round((float) $advance->amount, 2);
+        $virtualPayout = new Payout([
+            'amount' => $expectedAmount,
+            'approved_at' => $this->cashAdvanceApprovedAt($advance),
+        ]);
+        $preparedAdvance = $this->prepareCashAdvanceForMatching($advance);
+
+        $referenceExists = $referenceNumber !== '' && $this->referenceNumberExists($referenceNumber, $lockedProof->id);
+        $matchResult = $this->contentMatcher->match($extracted, $virtualPayout, $preparedAdvance, $referenceExists, $expectedAmount);
+        $strictPassed = $matchResult['status'] === PayoutProof::MATCH_PASSED;
+
+        $storedFields = array_merge($extracted, [
+            'hard_errors' => $strictPassed ? [] : array_values(array_unique(array_merge($matchResult['hard_errors'], $matchResult['soft_flags']))),
+            'soft_flags' => $matchResult['soft_flags'],
+        ]);
+
+        $lockedProof->update([
+            'content_match_status' => $strictPassed ? PayoutProof::MATCH_PASSED : PayoutProof::MATCH_FAILED_HARD,
+            'extracted_fields_json' => $storedFields,
+            'reference_number' => $strictPassed && $referenceNumber !== '' ? $referenceNumber : null,
+        ]);
+
+        if ($strictPassed) {
+            app(CashAdvanceDisputeService::class)->applyVerifiedCashAdvanceRedisburse($lockedProof->fresh());
+        } else {
+            app(CashAdvanceDisputeService::class)->reopenDisputeAfterFailedRedisburseProof(
+                $lockedProof->fresh(),
+                implode('; ', $storedFields['hard_errors']) ?: 'Re-disbursement proof failed automated verification.'
+            );
+        }
+
+        return $lockedProof->fresh();
+    }
+
+    /**
+     * Process async OCR callback for a Step-2 pre-grant cash advance proof (`payout_id === null`).
+     */
+    private function handleCashAdvancePreGrantAiCallback(PayoutProof $lockedProof, array $payload): PayoutProof
+    {
+        $advance = CashAdvance::with('requester')
+            ->where('id', $lockedProof->cash_advance_id)
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        if ($advance->status !== 'approved' || $advance->disbursement()->exists()) {
+            Log::warning('PayoutProofService: ignoring cash advance pre-grant AI callback because advance is not in approved state.', [
+                'proof_id' => $lockedProof->id,
+                'cash_advance_id' => $advance->id,
+                'status' => $advance->status,
+            ]);
+
+            return $lockedProof;
+        }
+
+        $latestPreGrantProofId = PayoutProof::where('cash_advance_id', $advance->id)
+            ->whereNull('payout_id')
+            ->max('id');
+
+        if ((int) $lockedProof->id !== (int) $latestPreGrantProofId) {
+            Log::warning('PayoutProofService: ignoring AI callback for superseded cash advance pre-grant proof.', [
+                'proof_id' => $lockedProof->id,
+                'latest_proof_id' => $latestPreGrantProofId,
+                'cash_advance_id' => $advance->id,
+            ]);
+
+            return $lockedProof;
+        }
+
+        $incomingStatus = strtolower(trim((string) ($payload['status'] ?? '')));
+        if (in_array($incomingStatus, ['failed', 'error'], true)) {
+            $errorMessage = (string) ($payload['error'] ?? $payload['rejection_reason'] ?? 'AI OCR service failed to extract payout proof fields.');
+            $existingFields = is_array($lockedProof->extracted_fields_json) ? $lockedProof->extracted_fields_json : [];
+            $lockedProof->update([
+                'content_match_status' => PayoutProof::MATCH_VERIFICATION_ERROR,
+                'extracted_fields_json' => array_merge($existingFields, ['verification_error' => $errorMessage]),
+            ]);
+
+            AuditLogService::log(
+                actorId: 0,
+                actorRole: 'system',
+                actionType: 'PAYOUT_PROOF_REJECTED',
+                entityType: 'cash_advance',
+                entityId: (int) $advance->id,
+                beforeState: null,
+                afterState: ['proof_id' => $lockedProof->id, 'pre_grant' => true, 'comment' => $errorMessage],
+                ipAddress: request()?->ip() ?? '127.0.0.1'
+            );
+
+            return $lockedProof->fresh();
+        }
+
+        if ($incomingStatus === 'rejected') {
+            $reason = (string) ($payload['rejection_reason'] ?? $payload['error'] ?? 'Proof rejected by AI OCR quality check.');
+            $lockedProof->update([
+                'content_match_status' => PayoutProof::MATCH_FAILED_HARD,
+                'extracted_fields_json' => array_merge($payload, [
+                    'hard_errors' => [$reason],
+                    'soft_flags' => [],
+                ]),
+            ]);
+
+            AuditLogService::log(
+                actorId: 0,
+                actorRole: 'system',
+                actionType: 'PAYOUT_PROOF_REJECTED',
+                entityType: 'cash_advance',
+                entityId: (int) $advance->id,
+                beforeState: null,
+                afterState: ['proof_id' => $lockedProof->id, 'pre_grant' => true, 'comment' => $reason],
+                ipAddress: request()?->ip() ?? '127.0.0.1'
+            );
+
+            return $lockedProof->fresh();
+        }
+
+        $rawConfidence = $payload['confidence'] ?? $payload['ocr_confidence_score'] ?? null;
+        $confidence = is_numeric($rawConfidence) ? (float) $rawConfidence : 0.0;
+        $referenceNumber = isset($payload['reference_number']) ? trim((string) $payload['reference_number']) : '';
+
+        $extracted = [
+            'amount' => $payload['amount'] ?? $payload['total_amount'] ?? null,
+            'transfer_fee' => $payload['transfer_fee'] ?? null,
+            'transfer_date' => $payload['transfer_date'] ?? $payload['transaction_date'] ?? null,
+            'reference_number' => $referenceNumber !== '' ? $referenceNumber : null,
+            'recipient_name' => $payload['recipient_name'] ?? null,
+            'account_last4' => $payload['account_last4'] ?? null,
+            'confidence' => $confidence,
+        ];
+        if (!empty($payload['redaction_boxes'])) {
+            $extracted['redaction_boxes'] = $payload['redaction_boxes'];
+        }
+        if (!empty($payload['bounding_boxes'])) {
+            $extracted['bounding_boxes'] = $payload['bounding_boxes'];
+        }
+
+        $advance = $this->prepareCashAdvanceForMatching($advance);
+        $virtualPayout = new Payout([
+            'amount' => round((float) $advance->amount, 2),
+            'approved_at' => $this->cashAdvanceApprovedAt($advance),
+        ]);
+
+        $referenceExists = $referenceNumber !== '' && $this->referenceNumberExists($referenceNumber, $lockedProof->id);
+        $matchResult = $this->contentMatcher->match($extracted, $virtualPayout, $advance, $referenceExists);
+        $strictPassed = $matchResult['status'] === PayoutProof::MATCH_PASSED;
+
+        $storedFields = array_merge($extracted, [
+            'hard_errors' => $strictPassed ? [] : array_values(array_unique(array_merge($matchResult['hard_errors'], $matchResult['soft_flags']))),
+            'soft_flags' => $matchResult['soft_flags'],
+        ]);
+
+        $lockedProof->update([
+            'content_match_status' => $strictPassed ? PayoutProof::MATCH_PASSED : PayoutProof::MATCH_FAILED_HARD,
+            'extracted_fields_json' => $storedFields,
+            'reference_number' => $strictPassed && $referenceNumber !== '' ? $referenceNumber : null,
+        ]);
+
+        AuditLogService::log(
+            actorId: 0,
+            actorRole: 'system',
+            actionType: $strictPassed ? 'PAYOUT_PROOF_VERIFIED' : 'PAYOUT_PROOF_REJECTED',
+            entityType: 'cash_advance',
+            entityId: (int) $advance->id,
+            beforeState: null,
+            afterState: [
+                'proof_id' => $lockedProof->id,
+                'pre_grant' => true,
+                'content_match_status' => $strictPassed ? PayoutProof::MATCH_PASSED : PayoutProof::MATCH_FAILED_HARD,
+                'comment' => $strictPassed ? null : implode('; ', $storedFields['hard_errors']),
+            ],
+            ipAddress: request()?->ip() ?? '127.0.0.1'
+        );
+
+        return $lockedProof->fresh();
+    }
+
+    /**
      * Audited Finance override for a soft-flagged (`needs_override`) disbursement proof.
      *
      * @return array{payout: Payout, proof: PayoutProof}
@@ -1214,6 +1862,25 @@ class PayoutProofService
                         ],
                         ipAddress: request()?->ip() ?? '127.0.0.1'
                     );
+                } elseif ($proof->cash_advance_id) {
+                    AuditLogService::log(
+                        actorId: 0,
+                        actorRole: 'system',
+                        actionType: 'PAYOUT_PROOF_REJECTED',
+                        entityType: 'cash_advance',
+                        entityId: (int) $proof->cash_advance_id,
+                        beforeState: null,
+                        afterState: [
+                            'proof_id' => $proof->id,
+                            'pre_grant' => true,
+                            'comment' => $errorMessage,
+                        ],
+                        ipAddress: request()?->ip() ?? '127.0.0.1'
+                    );
+
+                    if ($proof->proof_stage === PayoutProof::STAGE_REDISBURSEMENT) {
+                        app(CashAdvanceDisputeService::class)->reopenDisputeAfterFailedRedisburseProof($proof->fresh(), $errorMessage);
+                    }
                 }
 
                 return;
@@ -1390,6 +2057,56 @@ class PayoutProofService
             ])
             ->when($excludeProofId !== null, fn ($q) => $q->where('id', '!=', $excludeProofId))
             ->exists();
+    }
+
+    /**
+     * @param array<int, string> $reasons
+     */
+    private function logProofRejection(
+        User $actor,
+        int $reimbursementId,
+        int $payoutId,
+        ?int $cashAdvanceId,
+        string $fileHash,
+        array $reasons,
+        string $ipAddress
+    ): void {
+        if ($cashAdvanceId !== null) {
+            $this->logCashAdvanceProofRejected($actor, $cashAdvanceId, $fileHash, $reasons, $ipAddress);
+
+            return;
+        }
+
+        $this->logProofRejected($actor, $reimbursementId, $payoutId, $fileHash, $reasons, $ipAddress);
+    }
+
+    /**
+     * @param array<int, string> $reasons
+     */
+    private function logCashAdvanceProofRejected(
+        User $actor,
+        int $cashAdvanceId,
+        string $fileHash,
+        array $reasons,
+        string $ipAddress
+    ): void {
+        DB::transaction(function () use ($actor, $cashAdvanceId, $fileHash, $reasons, $ipAddress) {
+            AuditLogService::log(
+                actorId: (int) $actor->id,
+                actorRole: (string) ($actor->role ?? 'finance'),
+                actionType: 'PAYOUT_PROOF_REJECTED',
+                entityType: 'cash_advance',
+                entityId: $cashAdvanceId,
+                beforeState: null,
+                afterState: [
+                    'cash_advance_id' => $cashAdvanceId,
+                    'pre_grant' => true,
+                    'file_hash' => $fileHash,
+                    'comment' => implode('; ', $reasons),
+                ],
+                ipAddress: $ipAddress
+            );
+        });
     }
 
     /**

@@ -294,6 +294,8 @@ describe("LiquidationsView — Submit Confirmation Modal & Toast", () => {
 
     expect(submitModal).toBeDefined();
 
+    wrapper.vm.isSettlementModalOpen = true;
+
     // Confirm modal
     await submitModal.vm.$emit("confirm");
     await wrapper.vm.$nextTick();
@@ -304,6 +306,8 @@ describe("LiquidationsView — Submit Confirmation Modal & Toast", () => {
         type: "success",
       })
     );
+    // Success closes the settlement modal — the toast replaces the success screen.
+    expect(wrapper.vm.isSettlementModalOpen).toBe(false);
   });
 
   it("blocks submit confirmation and shows danger toast when total expenses are less than balance", async () => {

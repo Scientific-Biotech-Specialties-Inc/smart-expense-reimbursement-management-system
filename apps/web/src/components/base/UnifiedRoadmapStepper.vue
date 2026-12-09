@@ -633,7 +633,7 @@ const currentIndex = computed(() => {
   // Phase 1 steps
   if (ca === "pending") return 0;
   if (ca === "approved") return 2;
-  if (ca === "disbursed") return 3;
+  if (ca === "disbursed" || ca === "disputed") return 3;
 
   // Phase 2 terminal success (admin approved liquidation or terminal settled)
   if (

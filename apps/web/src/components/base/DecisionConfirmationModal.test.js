@@ -133,8 +133,8 @@ describe("DecisionConfirmationModal", () => {
 
     await nextBtn.trigger("click");
     expect(wrapper.text()).toContain("Confirm Revert to Pending");
-    expect(wrapper.text()).toContain("Revert reason");
-    expect(wrapper.text()).toContain("Reverting approved claim to inspect VAT breakdown");
+    expect(wrapper.text()).not.toContain("Revert reason");
+    expect(wrapper.text()).not.toContain("Reverting approved claim to inspect VAT breakdown");
 
     const revertBtn = wrapper.findAll("button").find((b) => b.text().trim() === "Revert");
     expect(revertBtn.attributes("disabled")).toBeDefined();

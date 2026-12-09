@@ -17,6 +17,7 @@ use Carbon\Carbon;
 use App\Modules\Shared\Services\CashAdvanceEnrichmentService;
 use App\Modules\Shared\Services\CurrencyConversionService;
 use App\Modules\Shared\Services\PasswordVerificationService;
+use App\Modules\Shared\Services\PenaltyPaymentService;
 use App\Modules\Shared\Services\PenaltySyncService;
 use App\Modules\AuditLogs\Services\AuditLogService;
 use App\Modules\Notifications\Services\NotificationService;
@@ -141,13 +142,34 @@ class LiquidationController extends Controller
             throw ValidationException::withMessages([
                 'total_expense_amount' => [
                     sprintf(
-                        'Total expense amount (PHP %s) must be equal to or greater than the outstanding balance (PHP %s).',
+                        'Total expense amount (PHP %s) must be equal to or greater than the principal outstanding balance (PHP %s).',
                         number_format($expenseAmount, 2),
                         number_format($outstandingBalance, 2)
                     ),
                 ],
             ]);
         }
+    }
+
+    private function unpaidPenaltyForAdvance(CashAdvance $advance): float
+    {
+        $accrued = (float) PenaltyRecord::where('cash_advance_id', $advance->id)->sum('penalty_amount');
+        $paid = app(PenaltyPaymentService::class)->getPaidPenaltyTotalForAdvance((int) $advance->id);
+
+        return round(max(0.0, $accrued - $paid), 2);
+    }
+
+    /**
+     * Principal-only balance that receipts must cover. outstanding_balance is
+     * penalty-inclusive; overdue penalties settle separately via penalty
+     * payments and are never paid with receipts.
+     */
+    private function principalOutstandingBalance(CashAdvance $advance, ?float $unpaidPenalty = null, ?float $mixedBalance = null): float
+    {
+        $mixed = $mixedBalance ?? (float) ($advance->outstanding_balance ?? $advance->amount ?? 0);
+        $unpaid = $unpaidPenalty ?? $this->unpaidPenaltyForAdvance($advance);
+
+        return round(max(0.0, $mixed - $unpaid), 2);
     }
 
     /**
@@ -234,7 +256,19 @@ class LiquidationController extends Controller
             $ca = $liq->cashAdvance;
             $overpayment = 0;
             $expense = (float) ($liq->total_expense_amount ?? 0);
-            $snapshot = (float) ($liq->outstanding_balance ?? $ca->outstanding_balance ?? $ca->amount ?? 0);
+            // Principal-only basis: penalties are excluded from liquidation math.
+            // A liquidated row's stored balance is the post-audit residue, so
+            // derive its submission-time principal from amount less other settlements.
+            if (strtolower((string) $liq->status) === 'liquidated') {
+                $otherSettled = (float) Liquidation::where('cash_advance_id', $ca->id)
+                    ->where('id', '!=', $liq->id)
+                    ->where('status', 'liquidated')
+                    ->sum('total_expense_amount');
+                $snapshot = round(max(0.0, (float) $ca->amount - $otherSettled), 2);
+            } else {
+                $snapshotMixed = (float) ($liq->outstanding_balance ?? $ca->outstanding_balance ?? $ca->amount ?? 0);
+                $snapshot = round(max(0.0, $snapshotMixed - $this->unpaidPenaltyForAdvance($ca)), 2);
+            }
             if ($expense > $snapshot) {
                 $overpayment = $expense - $snapshot;
             }
@@ -587,8 +621,8 @@ class LiquidationController extends Controller
                 (float) $validated['total_expense_amount']
             );
 
-            // Enforce: total expenses must equal or exceed the current outstanding balance
-            $this->assertExpenseMeetsBalance($effectiveExpense, $currentOutstandingBalance);
+            // Enforce: receipts must cover the principal only; overdue penalties settle separately
+            $this->assertExpenseMeetsBalance($effectiveExpense, $this->principalOutstandingBalance($advance));
 
             // Handle Report Attachment Upload
             $reportFilePath = null;
@@ -748,9 +782,14 @@ class LiquidationController extends Controller
             $previousAdvanceStatus = $advance->status;
 
             if ($validated['status'] === 'approved') {
-                $currentBalance  = (float) ($advance->outstanding_balance ?? $advance->amount);
                 $approvedExpense = (float) $liquidation->total_expense_amount;
-                $newBalance      = max($currentBalance - $approvedExpense, 0);
+                $unpaidPenalty   = $this->unpaidPenaltyForAdvance($advance);
+                // Receipts settle principal only; any unpaid penalty remains
+                // outstanding and payable separately, untouched by overpayment.
+                $newBalance      = round(
+                    $unpaidPenalty + max(0.0, $this->principalOutstandingBalance($advance, $unpaidPenalty) - $approvedExpense),
+                    2
+                );
 
                 $liquidation->update([
                     'status'              => 'liquidated',
@@ -1054,7 +1093,16 @@ class LiquidationController extends Controller
                 $liquidation->outstanding_balance = $advance->outstanding_balance ?? $advance->amount;
             }
 
-            $requiredBalance = (float) ($liquidation->outstanding_balance ?? $advance?->outstanding_balance ?? $advance?->amount ?? 0);
+            // Receipts must cover the principal only; overdue penalties settle separately.
+            // Basis is the liquidation snapshot (kept in sync with the advance via
+            // CashAdvance::booted, and refreshed above on revise).
+            $requiredBalance = $advance
+                ? $this->principalOutstandingBalance(
+                    $advance,
+                    null,
+                    (float) ($liquidation->outstanding_balance ?? $advance->outstanding_balance ?? $advance->amount ?? 0)
+                )
+                : (float) ($liquidation->outstanding_balance ?? 0);
             $effectiveExpense = (float) ($validated['total_expense_amount'] ?? $liquidation->total_expense_amount);
 
             // Handle receipts update before validating balance so foreign receipts convert to PHP

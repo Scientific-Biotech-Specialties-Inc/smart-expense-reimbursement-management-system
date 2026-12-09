@@ -136,6 +136,7 @@ describe("LiquidationsView — Employee table plumbing", () => {
   function seedPendingSettlement() {
     mockSettlements.push({
       id: "liq-1",
+      reference_no: "LIQ-2026-00001",
       cash_advance_id: "ca-1",
       status: "PENDING",
       receipts: [
@@ -318,6 +319,8 @@ describe("LiquidationsView — Employee table plumbing", () => {
     expect(wrapper.vm.selectedAdvance?.id).toBe("ca-1");
     expect(wrapper.find(".base-modal-stub").exists()).toBe(true);
     expect(wrapper.find(".base-modal-stub h2").text()).toBe("Liquidation Details");
+    // No liquidation exists for this advance yet, so no reference eyebrow.
+    expect(wrapper.find('[data-testid="liquidation-ref-number"]').exists()).toBe(false);
 
     let form = wrapper.findComponent({ name: "LiquidationSettlementForm" });
     expect(form.exists()).toBe(true);
@@ -397,6 +400,9 @@ describe("LiquidationsView — Employee table plumbing", () => {
     expect(wrapper.vm.settlementModalMode).toBe("view");
     expect(wrapper.vm.selectedAdvance?.id).toBe("ca-1");
     expect(wrapper.vm.existingLiquidation?.id).toBe("liq-1");
+    expect(wrapper.find('[data-testid="liquidation-ref-number"]').text()).toBe(
+      "Liquidation Ref #LIQ-2026-00001",
+    );
     // Hydrated settlement data is the baseline, not an unsaved edit.
     expect(wrapper.vm.isDirty).toBe(false);
 

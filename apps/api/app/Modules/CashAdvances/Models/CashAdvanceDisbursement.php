@@ -16,6 +16,7 @@ class CashAdvanceDisbursement extends Model
         'payout_method',
         'payout_method_other',
         'reference_number',
+        'payout_proof_id',
         'granter_signature',
     ];
 
@@ -31,5 +32,10 @@ class CashAdvanceDisbursement extends Model
     public function disbursedBy()
     {
         return $this->belongsTo(User::class, 'disbursed_by_id');
+    }
+
+    public function payoutProof()
+    {
+        return $this->belongsTo(\App\Modules\Reimbursements\Models\PayoutProof::class, 'payout_proof_id');
     }
 }

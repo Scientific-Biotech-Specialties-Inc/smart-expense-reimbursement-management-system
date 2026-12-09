@@ -573,7 +573,7 @@ class ReimbursementService
             $requestDate = $reimbursement->date ?? $reimbursement->created_at;
             $approvedAt = $reimbursement->approved_at ?? $now;
             $approvedBy = $reimbursement->approved_by ?? ($payoutData['approved_by'] ?? 'Approver');
-            $grantedBy = $payoutData['granted_by'] ?? $user->name;
+            $grantedBy = $user->name;
             $isFullPenaltyOffset = $penaltyDeduction > 0.0 && $netPayoutAmount <= 0.0;
             $payoutMethod = $isFullPenaltyOffset
                 ? PenaltyPaymentService::PENALTY_OFFSET_PAYOUT_METHOD

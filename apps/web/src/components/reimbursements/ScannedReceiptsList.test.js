@@ -305,6 +305,47 @@ describe("ScannedReceiptsList — Required Field Highlighting", () => {
     });
   });
 
+  describe("Order Items required only for non-transport categories", () => {
+    const categories = [
+      { id: 1, name: "Meals" },
+      { id: 2, name: "Transportation" },
+    ];
+
+    function orderItemsLabel(wrapper) {
+      return wrapper
+        .findAll(".input-label")
+        .find((w) => w.text().includes("Order Items"));
+    }
+
+    it("marks Order Items optional with an empty-state note for Transportation", () => {
+      const wrapper = mount(ScannedReceiptsList, {
+        props: {
+          receipts: [{ ...baseReceipt, categoryId: 2, items: [] }],
+          categories,
+        },
+      });
+
+      const label = orderItemsLabel(wrapper);
+      expect(label.text()).toContain("(optional)");
+      expect(label.text()).not.toContain("*");
+      expect(wrapper.text()).toContain("No line items");
+    });
+
+    it("keeps the required asterisk and no empty-state note for Meals", () => {
+      const wrapper = mount(ScannedReceiptsList, {
+        props: {
+          receipts: [{ ...baseReceipt, categoryId: 1, items: [] }],
+          categories,
+        },
+      });
+
+      const label = orderItemsLabel(wrapper);
+      expect(label.text()).toContain("*");
+      expect(label.text()).not.toContain("(optional)");
+      expect(wrapper.text()).not.toContain("No line items");
+    });
+  });
+
   describe("Disabled fields and notes while OCR scan is in progress", () => {
     it("disables receipt fields and notes while isProcessing is true and displays processing label", async () => {
       const receipt = {

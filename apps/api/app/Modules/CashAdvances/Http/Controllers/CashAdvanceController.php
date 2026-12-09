@@ -14,6 +14,9 @@ use App\Modules\CashAdvances\Http\Requests\RejectCashAdvanceRequest;
 use App\Modules\CashAdvances\Http\Requests\DisburseCashAdvanceRequest;
 use App\Modules\CashAdvances\Http\Requests\RevertCashAdvanceRequest;
 use App\Modules\CashAdvances\Http\Requests\AcknowledgeCashAdvanceRequest;
+use App\Modules\CashAdvances\Http\Requests\UploadCashAdvanceProofRequest;
+use App\Modules\Reimbursements\Models\PayoutProof;
+use App\Modules\Reimbursements\Services\PayoutProofService;
 use App\Modules\Shared\Services\CashAdvanceEnrichmentService;
 use App\Modules\Shared\Services\PenaltySyncService;
 use Illuminate\Validation\ValidationException;
@@ -26,15 +29,18 @@ class CashAdvanceController extends Controller
     protected CashAdvanceService $service;
     protected CashAdvanceEnrichmentService $enrichmentService;
     protected PenaltySyncService $penaltySync;
+    protected PayoutProofService $payoutProofService;
 
     public function __construct(
         CashAdvanceService $service,
         CashAdvanceEnrichmentService $enrichmentService,
-        PenaltySyncService $penaltySync
+        PenaltySyncService $penaltySync,
+        PayoutProofService $payoutProofService
     ) {
         $this->service = $service;
         $this->enrichmentService = $enrichmentService;
         $this->penaltySync = $penaltySync;
+        $this->payoutProofService = $payoutProofService;
     }
 
     private const ADVANCE_WITH = [
@@ -43,6 +49,9 @@ class CashAdvanceController extends Controller
         'statusHistory.changedBy',
         'statusHistory.user',
         'disbursement.disbursedBy',
+        'latestPreGrantProof',
+        'activeDispute.initialProof',
+        'activeDispute.officialPdfProof',
         'penalties',
         'liquidations',
         'document',
@@ -235,6 +244,51 @@ class CashAdvanceController extends Controller
             ], 422);
         } catch (AuthorizationException $e) {
             return response()->json(['message' => $e->getMessage()], 403);
+        }
+    }
+
+    /**
+     * Finance uploads & strictly auto-verifies disbursement proof prior to disbursing a cash advance.
+     */
+    public function uploadPreGrantProof(UploadCashAdvanceProofRequest $request, $id)
+    {
+        try {
+            $advance = CashAdvance::findOrFail($id);
+
+            Gate::authorize('disburse', $advance);
+
+            $proof = $this->payoutProofService->submitCashAdvancePreGrantProof(
+                actor: $request->user(),
+                advance: $advance,
+                file: $request->file('proof'),
+                ipAddress: (string) $request->ip()
+            );
+
+            $message = match ($proof->content_match_status) {
+                PayoutProof::MATCH_PASSED => 'Disbursement proof verified cleanly. You may proceed to sign and disburse.',
+                PayoutProof::MATCH_FAILED_HARD => 'Proof failed strict auto-verification. Please upload a valid matching proof.',
+                default => 'Disbursement proof uploaded for automated verification.',
+            };
+
+            return response()->json([
+                'message' => $message,
+                'data' => [
+                    'proof' => $proof,
+                ],
+            ]);
+        } catch (AuthorizationException $e) {
+            return response()->json(['message' => $e->getMessage()], 403);
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException) {
+            return response()->json(['message' => 'Cash advance not found.'], 404);
+        } catch (ConflictHttpException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        } catch (ValidationException $e) {
+            return response()->json([
+                'message' => 'The given data was invalid.',
+                'errors' => $e->errors(),
+            ], 422);
+        } catch (\Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException $e) {
+            return response()->json(['message' => $e->getMessage()], 503);
         }
     }
 

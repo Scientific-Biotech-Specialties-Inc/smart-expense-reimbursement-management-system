@@ -95,7 +95,9 @@ class PenaltySettlementWorkflowTest extends TestCase
             'amount' => 5000.00,
             'outstanding_balance' => 5000.00 + ($days * 50.00),
             'expected_disbursement_date' => '2026-11-10',
-            'expected_liquidation_date' => '2026-11-20',
+            // Exactly $days past the 7-day grace period at the frozen test-now,
+            // so a penalty sync accrues nothing beyond the seeded rows.
+            'expected_liquidation_date' => Carbon::now()->subDays(7 + $days)->toDateString(),
             'status' => 'overdue',
         ]);
 
@@ -108,6 +110,21 @@ class PenaltySettlementWorkflowTest extends TestCase
         }
 
         return $advance;
+    }
+
+    private function createOverdueAdvanceWithoutPenalties(User $owner): CashAdvance
+    {
+        // Past the 7-day grace period relative to the frozen test-now (2026-12-09),
+        // but PenaltySyncService has not run yet, so no penalty rows exist.
+        return CashAdvance::create([
+            'user_id' => $owner->id,
+            'purpose' => 'Unsynced Overdue Field Work',
+            'amount' => 5000.00,
+            'outstanding_balance' => 5000.00,
+            'expected_disbursement_date' => '2026-11-10',
+            'expected_liquidation_date' => '2026-11-20',
+            'status' => 'signed',
+        ]);
     }
 
     private function makeCleanPng(string $label = 'clean'): UploadedFile
@@ -219,6 +236,37 @@ class PenaltySettlementWorkflowTest extends TestCase
         ], $this->authHeaders($this->employee));
 
         $rmbRes->assertStatus(201);
+    }
+
+    public function test_cash_advance_request_syncs_penalties_and_blocks_before_nightly_job(): void
+    {
+        $advance = $this->createOverdueAdvanceWithoutPenalties($this->employee);
+        $this->assertSame(0, PenaltyRecord::where('cash_advance_id', $advance->id)->count());
+
+        $caRes = $this->post('/api/cash-advances', [
+            'purpose' => 'Another Trip',
+            'amount' => 1000,
+            'expected_disbursement_date' => '2026-12-10',
+            'expected_liquidation_date' => '2026-12-20',
+            'payout_method' => 'Bank Transfer',
+            'payout_provider' => 'BDO',
+            'payout_account_number' => '1234567890',
+            'documents' => [UploadedFile::fake()->create('budget.pdf', 100, 'application/pdf')],
+        ], $this->authHeaders($this->employee));
+
+        $caRes->assertStatus(403)
+            ->assertJsonPath('code', 'MONETARY_PENALTY_HOLD_ACTIVE');
+        $this->assertGreaterThan(0, PenaltyRecord::where('cash_advance_id', $advance->id)->count());
+    }
+
+    public function test_employee_me_reports_monetary_hold_for_unsynced_overdue_advance(): void
+    {
+        $this->createOverdueAdvanceWithoutPenalties($this->employee);
+
+        $this->getJson('/api/penalties/me', $this->authHeaders($this->employee))
+            ->assertOk()
+            ->assertJsonPath('data.has_monetary_hold', true)
+            ->assertJsonPath('data.is_cash_advance_blocked', true);
     }
 
     public function test_upload_blocks_tampered_partial_and_duplicate_proofs(): void

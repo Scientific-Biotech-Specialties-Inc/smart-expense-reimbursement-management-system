@@ -56,6 +56,33 @@ describe("LiquidationReviewModal Header Chipsets", () => {
     expect(daysLeftBadge.element.nextElementSibling).toBe(statusBadge.element);
   });
 
+  it("renders the formatted Liquidation reference number in the header eyebrow", () => {
+    const wrapper = mount(LiquidationReviewModal, {
+      props: {
+        isOpen: true,
+        reviewingCase: {
+          id: "LIQ-042",
+          reference_no: "LIQ-2026-00042",
+          cashAdvanceAmount: 500,
+          requestorName: "Juan Dela Cruz",
+        },
+        reviewStatus: "pending",
+        reviewOutstandingBalance: 500,
+        getFileUrl: () => "",
+      },
+      global: {
+        stubs: {
+          UnifiedRoadmapStepper: true,
+          BaseReceiptImage: true,
+        },
+      },
+    });
+
+    expect(wrapper.find('[data-testid="liquidation-ref-number"]').text()).toBe(
+      "Liquidation Ref #LIQ-2026-00042",
+    );
+  });
+
   it("hides DaysLeftBadge when liquidated or under-review case has no penalties, and shows PENALTY when penalties exist", () => {
     const liquidatedWrapper = mount(LiquidationReviewModal, {
       props: {
@@ -377,14 +404,15 @@ describe("LiquidationReviewModal Header Chipsets", () => {
     expect(modal.props("fileUrl")).toBe("https://cdn.example.com/liquidations/report-202.pdf");
   });
 
-  it("displays penalty breakdown and computes roadmapOverpayment against penalty-inclusive balance", () => {
+  it("excludes penalty from Total Balance and computes roadmapOverpayment against principal balance", () => {
     const wrapper = mount(LiquidationReviewModal, {
       props: {
         isOpen: true,
         reviewingCase: {
           id: "LIQ-007",
           cashAdvanceAmount: 10000,
-          outstandingBalance: 10250,
+          // Parent supplies the principal-only balance (10,250 mixed − 250 penalty)
+          outstandingBalance: 10000,
           submittedReceiptTotal: 12500,
           dueDate: "2026-11-08",
           dateOfAdvances: "2026-11-01",
@@ -421,13 +449,15 @@ describe("LiquidationReviewModal Header Chipsets", () => {
     });
 
     const text = wrapper.text();
-    expect(text).toContain("Total Balance (incl. Penalty)");
-    expect(text).toContain("10,250.00");
+    expect(text).not.toContain("Total Balance (incl. Penalty)");
+    expect(text).toContain("Total Balance");
+    expect(text).not.toContain("10,250.00");
     expect(text).toContain("Overdue Penalty");
+    expect(text).toContain("paid separately");
     expect(text).toContain("250.00");
-    // 12,500 expenses - 10,250 balance = 2,250 overpayment (not 2,500)
+    // 12,500 expenses - 10,000 principal = 2,500 overpayment (penalty excluded)
     const stepper = wrapper.findComponent({ name: "UnifiedRoadmapStepper" });
-    expect(stepper.props("overpaymentAmount")).toBe(2250);
+    expect(stepper.props("overpaymentAmount")).toBe(2500);
   });
 
   it("enforces unified layout order (Roadmap -> Summary -> Notes -> Tabs), tab switching, empty states, and resets active tab on record change", async () => {

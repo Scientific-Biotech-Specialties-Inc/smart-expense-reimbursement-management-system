@@ -51,7 +51,8 @@ import {
   computePenaltyDaysPastGrace,
   isLiquidationOverdue,
   sumPenaltyRecords,
-  resolveAdvanceBalance,
+  resolveUnpaidPenalty,
+  resolvePrincipalBalance,
   isExpenseBelowBalance,
 } from "@/utils/liquidationPenalties";
 import { getFileUrl } from "@/utils/fileUtils";
@@ -272,8 +273,9 @@ const hasIncompleteReceiptFields = computed(() => {
   });
 });
 
+// Principal-only: receipts must cover the advance amount, never the penalty.
 const currentAdvanceBalance = computed(() =>
-  resolveAdvanceBalance(selectedAdvance.value),
+  resolvePrincipalBalance(selectedAdvance.value),
 );
 
 const isExpenseBelowRequiredBalance = computed(
@@ -557,12 +559,20 @@ const sourceCases = computed(() => {
         item.cash_advance?.penalties_total ??
         sumPenaltyRecords(penalties),
     );
-    const resolvedBalance = numberOrZero(
+    const penaltiesUnpaidTotal = resolveUnpaidPenalty({
+      ...item.cash_advance,
+      penalties,
+      penalties_total: penaltiesTotal,
+    });
+    const mixedBalance = numberOrZero(
       item.outstanding_balance ??
         item.cash_advance?.outstanding_balance ??
         item.cash_advance?.balance ??
         item.cash_advance?.amount,
     );
+    // Principal-only basis for status/overpayment math; penalty settles separately.
+    const resolvedBalance =
+      Math.round(Math.max(0, mixedBalance - penaltiesUnpaidTotal) * 100) / 100;
 
     const statusContext = {
       cashAdvanceAmount: Number(item.cash_advance?.amount || 0),
@@ -583,11 +593,13 @@ const sourceCases = computed(() => {
     return {
       id: `LIQ-${String(item.id).padStart(3, "0")}`,
       databaseId: item.id,
+      reference_no: item.reference_no || null,
       advanceId: `CA-${String(item.cash_advance_id).padStart(3, "0")}`,
       cashAdvanceId: item.cash_advance_id,
       cashAdvanceStatus: item.cash_advance?.status || null,
       penalties,
       penaltiesTotal,
+      penaltiesUnpaidTotal,
       purpose:
         item.purpose ||
         item.cash_advance?.purpose ||
@@ -1193,6 +1205,7 @@ async function submitLiquidation() {
         : "Liquidation settlement submitted successfully!",
       type: "success",
     });
+    handleReloadConsole();
   }
 }
 
@@ -1315,6 +1328,7 @@ function handleEditLiquidation(row) {
       outstanding_balance: row.outstandingBalance,
       penalties: row.penalties || [],
       penalties_total: row.penaltiesTotal || 0,
+      penalties_unpaid_total: row.penaltiesUnpaidTotal || 0,
       dueDate: row.dueDate,
       status: row.cashAdvanceStatus || row.status,
       audit_trail: row.audit_trail || [],
@@ -2148,6 +2162,17 @@ onMounted(async () => {
               <ArrowLeft class="h-4 w-4" />
             </button>
             <div class="min-w-0">
+              <p
+                v-if="settlementModalStep === 'form' && existingLiquidation"
+                data-testid="liquidation-ref-number"
+                class="text-[11px] text-slate-400 uppercase tracking-wide mb-1"
+              >
+                Liquidation Ref #{{
+                  existingLiquidation.reference_no ||
+                  existingLiquidation.referenceNumber ||
+                  existingLiquidation.id
+                }}
+              </p>
               <h2 class="text-base font-bold font-heading text-slate-800">
                 {{
                   settlementModalStep === "select"

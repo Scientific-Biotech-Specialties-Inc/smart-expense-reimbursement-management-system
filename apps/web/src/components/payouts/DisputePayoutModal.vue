@@ -2,6 +2,7 @@
 import { ref, computed, watch, onBeforeUnmount } from "vue";
 import { getActivePinia } from "pinia";
 import { useReimbursementStore } from "@/stores/reimbursement";
+import { useCashAdvanceStore } from "@/stores/cashAdvance";
 import { useToast } from "@/composables/useToast";
 import BaseModal from "@/components/base/BaseModal.vue";
 import BaseButton from "@/components/base/BaseButton.vue";
@@ -10,6 +11,7 @@ import { formatAmount } from "@/utils/formatters";
 import { AlertTriangle, FileText, X } from "lucide-vue-next";
 
 const reimbursementStore = getActivePinia() ? useReimbursementStore() : null;
+const cashAdvanceStore = getActivePinia() ? useCashAdvanceStore() : null;
 const { addToast } = useToast();
 
 const REASON_OPTIONS = [
@@ -26,6 +28,10 @@ const props = defineProps({
   record: {
     type: Object,
     default: null,
+  },
+  isCashAdvance: {
+    type: Boolean,
+    default: false,
   },
 });
 
@@ -196,20 +202,26 @@ async function handleSubmit() {
     actualAmountTouched.value = true;
   }
   if (!canSubmit.value || !props.record) return;
-  const reimbursementId = props.record.rawId ?? props.record.id;
-  if (!reimbursementStore?.openPayoutDispute || !reimbursementId) return;
+  const recordId = props.record.rawId ?? props.record.id;
+  if (!recordId) return;
+  if (props.isCashAdvance && !cashAdvanceStore?.openCashAdvanceDispute) return;
+  if (!props.isCashAdvance && !reimbursementStore?.openPayoutDispute) return;
 
   isSubmitting.value = true;
   submitError.value = "";
   try {
-    const dispute = await reimbursementStore.openPayoutDispute(reimbursementId, {
+    const disputePayload = {
       file: selectedFile.value,
       reasonCategory: reasonCategory.value,
       actualAmountReceived: isWrongAmount.value
         ? String(actualAmountReceived.value).trim()
         : null,
       reason: reason.value.trim(),
-    });
+    };
+    const dispute =
+      props.isCashAdvance && cashAdvanceStore?.openCashAdvanceDispute
+        ? await cashAdvanceStore.openCashAdvanceDispute(recordId, disputePayload)
+        : await reimbursementStore.openPayoutDispute(recordId, disputePayload);
     emit("submitted", dispute);
     emit("close");
   } catch (e) {

@@ -131,7 +131,7 @@ class CashAdvancePayoutDisbursementTest extends TestCase
 
         $response->assertJsonPath('data.payout.cash_advance_id', $advance->id);
         $response->assertJsonPath('data.payout.approved_by', 'Approver Admin');
-        $response->assertJsonPath('data.payout.granted_by', 'Cashier Jane');
+        $response->assertJsonPath('data.payout.granted_by', $this->approver->name);
         $response->assertJsonPath('data.payout.payout_method', 'Other');
         $response->assertJsonPath('data.payout.payout_method_other', 'GCash Corporate');
         $response->assertJsonPath('data.payout.amount', '5000.00');
@@ -145,7 +145,7 @@ class CashAdvancePayoutDisbursementTest extends TestCase
         $this->assertDatabaseHas('cash_advance_disbursements', [
             'cash_advance_id' => $advance->id,
             'disbursed_by_id' => $this->approver->id,
-            'granted_by' => 'Cashier Jane',
+            'granted_by' => $this->approver->name,
             'channel' => 'GCash Corporate',
             'payout_method' => 'Other',
             'payout_method_other' => 'GCash Corporate',
@@ -161,7 +161,7 @@ class CashAdvancePayoutDisbursementTest extends TestCase
         $this->assertNotNull($auditLog);
         $this->assertSame('Other', $auditLog->after_state['payout_method'] ?? null);
         $this->assertSame('GCash Corporate', $auditLog->after_state['payout_method_other'] ?? null);
-        $this->assertSame('Cashier Jane', $auditLog->after_state['granted_by'] ?? null);
+        $this->assertSame($this->approver->name, $auditLog->after_state['granted_by'] ?? null);
 
         // Verify GET /api/cash-advances returns synthesized payout + audit trail
         $listResponse = $this->withHeaders(['Authorization' => 'Bearer ' . $this->employeeToken()])
@@ -169,7 +169,7 @@ class CashAdvancePayoutDisbursementTest extends TestCase
 
         $listResponse->assertOk();
         $listResponse->assertJsonPath('0.id', $advance->id);
-        $listResponse->assertJsonPath('0.payout.granted_by', 'Cashier Jane');
+        $listResponse->assertJsonPath('0.payout.granted_by', $this->approver->name);
         $listResponse->assertJsonPath('0.payout.payout_method', 'Other');
         $listResponse->assertJsonPath('0.payout.payout_method_other', 'GCash Corporate');
         $listResponse->assertJsonPath('0.payout.granter_signature', $signature);
@@ -257,7 +257,8 @@ class CashAdvancePayoutDisbursementTest extends TestCase
                 'granter_signature' => 'data:image/png;base64,granterSig',
                 'password' => 'password',
             ]);
-        $missingRef->assertStatus(422)->assertJsonValidationErrors(['reference']);
+        // Bank Transfer requires a verified proof (payout_proof_id) instead of a typed reference
+        $missingRef->assertStatus(422)->assertJsonValidationErrors(['payout_proof_id']);
 
         // Unsupported payout_method
         $badMethod = $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
@@ -286,7 +287,7 @@ class CashAdvancePayoutDisbursementTest extends TestCase
         $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
             ->postJson("/api/cash-advances/{$advance->id}/disburse", [
                 'granted_by' => 'Cashier Jane',
-                'payout_method' => 'E-wallet',
+                'payout_method' => 'Card',
                 'reference' => 'EWALLET-REF-001',
                 'granter_signature' => $granterSig,
                 'password' => 'password',
@@ -345,10 +346,10 @@ class CashAdvancePayoutDisbursementTest extends TestCase
             ])
             ->assertStatus(403);
 
-        // First disburse succeeds, second returns 409 Conflict
+        // First disburse succeeds, second returns 409 Conflict (Card keeps the reference path)
         $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
             ->postJson("/api/cash-advances/{$empAdvance->id}/disburse", [
-                'payout_method' => 'Bank Transfer',
+                'payout_method' => 'Card',
                 'reference' => 'REF-FIRST-001',
                 'granter_signature' => 'data:image/png;base64,sig',
                 'password' => 'password',
@@ -357,7 +358,7 @@ class CashAdvancePayoutDisbursementTest extends TestCase
 
         $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
             ->postJson("/api/cash-advances/{$empAdvance->id}/disburse", [
-                'payout_method' => 'Bank Transfer',
+                'payout_method' => 'Card',
                 'reference' => 'REF-SECOND-001',
                 'granter_signature' => 'data:image/png;base64,sig',
                 'password' => 'password',

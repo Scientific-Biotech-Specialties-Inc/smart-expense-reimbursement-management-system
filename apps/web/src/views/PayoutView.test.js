@@ -768,7 +768,7 @@ describe("PayoutView (G2-048 to G2-052)", () => {
       authState.isAdmin = false;
       const empWrapper = mount(PayoutView);
       const empTable = empWrapper.find("table");
-      expect(empTable.classes()).toContain("min-w-[990px]");
+      expect(empTable.classes()).toContain("min-w-[900px]");
       expect(empWrapper.findAll("thead th").map((th) => th.text().trim())).not.toContain(
         "Payout Method",
       );
@@ -776,7 +776,7 @@ describe("PayoutView (G2-048 to G2-052)", () => {
       authState.isAdmin = true;
       const adminWrapper = mount(PayoutView);
       const adminTable = adminWrapper.find("table");
-      expect(adminTable.classes()).toContain("min-w-[1150px]");
+      expect(adminTable.classes()).toContain("min-w-[960px]");
 
       const headers = adminWrapper.findAll("thead th");
       expect(headers).toHaveLength(7);
@@ -789,9 +789,9 @@ describe("PayoutView (G2-048 to G2-052)", () => {
         "Category",
         "Action",
       ]);
-      expect(headers[2].classes()).toContain("w-[164px]");
+      expect(headers[2].classes()).toContain("w-[140px]");
       expect(headers[2].classes()).toContain("whitespace-normal");
-      expect(headers[6].classes()).toContain("w-[112px]");
+      expect(headers[6].classes()).toContain("w-[100px]");
       expect(headers[6].classes()).not.toContain("sticky");
 
       const firstRowCells = adminWrapper.find("tbody tr").findAll("td");

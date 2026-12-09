@@ -31,6 +31,9 @@ describe("GrantPayoutModal — 3-Step Payout Flow (G2-043 to G2-046)", () => {
     expect(text).toContain("Oct 1, 2026");
     expect(text).toContain("Oct 5, 2026");
     expect(wrapper.find('[data-testid="grant-payout-stepper"]').exists()).toBe(true);
+    // Granted by is read-only next to Approved by (authenticated granter), never an editable input.
+    expect(wrapper.find('[data-testid="grant-granted-by-input"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="grant-granted-by-value"]').text()).toContain("Admin John");
     expect(wrapper.find("select#payout-method-select").exists()).toBe(false);
     expect(wrapper.find("input#payout-method-other-input").exists()).toBe(false);
     expect(wrapper.find('[data-testid="grant-step1-next-btn"]').attributes("disabled")).toBeUndefined();
@@ -52,6 +55,8 @@ describe("GrantPayoutModal — 3-Step Payout Flow (G2-043 to G2-046)", () => {
     });
 
     expect(wrapper.find('[data-testid="requested-payout-summary"]').text()).toContain("Other (Direct Bank Wire)");
+    // No redundant ****last4 on the summary line: Finance sees the full number in the copy box below.
+    expect(wrapper.find('[data-testid="requested-payout-summary"]').text()).not.toContain("UnionBank · ****4455");
 
     // Step 1 -> Step 2
     await wrapper.find('[data-testid="grant-step1-next-btn"]').trigger("click");

@@ -42,8 +42,8 @@ const monetaryPaidTotal = computed(
 const overdueRequests = computed(
   () => penaltyStore.overdueMonetaryPenalties?.overdue_requests ?? [],
 );
-const overdueRequestsCount = computed(
-  () => penaltyStore.overdueMonetaryPenalties?.overdue_requests_count ?? overdueRequests.value.length,
+const totalStrikesCount = computed(
+  () => activeStrikesCount.value + (penaltyStore.historyStrikes?.length ?? 0),
 );
 const monetaryRecords = computed(
   () => penaltyStore.overdueMonetaryPenalties?.records ?? [],
@@ -64,9 +64,9 @@ const summaryKpis = computed(() => [
     sub: "Verified & offset settlements",
   },
   {
-    label: "Total Overdue Request",
-    value: overdueRequestsCount.value,
-    sub: "Cash advances with overdue charges",
+    label: "Total Strike Count",
+    value: totalStrikesCount.value,
+    sub: "Active and cleared strikes on record",
   },
   {
     label: "Total Unsettled Amount",
