@@ -84,6 +84,7 @@ const password = ref("");
 const localPayout = ref(null);
 const localPreGrantProof = ref(null);
 const selectedProofFile = ref(null);
+const proofInputKey = ref(0);
 const proofFileError = ref("");
 const proofSubmitError = ref("");
 const isProofSubmitting = ref(false);
@@ -386,11 +387,15 @@ function handleClose() {
   emit("close");
 }
 
-function handleProofFileChange(event) {
+async function handleProofFileChange(event) {
   const file = event?.target?.files?.[0] || null;
   selectedProofFile.value = file;
   proofSubmitError.value = "";
   proofFileError.value = file ? validatePayoutProofFile(file) || "" : "";
+  // Step 2 auto-scans on selection; the legacy post-grant flow still uploads via its button.
+  if (file && !proofFileError.value && !isProofStep.value) {
+    await handlePreGrantUploadProof();
+  }
 }
 
 async function handlePreGrantUploadProof() {
@@ -406,9 +411,13 @@ async function handlePreGrantUploadProof() {
     if (result?.proof) {
       localPreGrantProof.value = result.proof;
       selectedProofFile.value = null;
+      proofInputKey.value += 1;
     }
   } catch (e) {
     proofSubmitError.value = e.message || "Failed to verify disbursement proof.";
+    // Clear + remount the picker so re-selecting the same file re-triggers the scan.
+    selectedProofFile.value = null;
+    proofInputKey.value += 1;
   } finally {
     isProofSubmitting.value = false;
   }
@@ -935,11 +944,13 @@ function handleConfirm() {
                       </span>
                       <span class="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm">Browse</span>
                       <input
+                        :key="proofInputKey"
                         id="payout-proof-file-input"
                         data-testid="payout-proof-file-input"
                         type="file"
                         accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
                         class="sr-only"
+                        :disabled="isProofSubmitting"
                         aria-describedby="payout-proof-file-error"
                         @change="handleProofFileChange"
                       />
@@ -952,19 +963,6 @@ function handleConfirm() {
                   <p v-if="proofSubmitError" class="text-xs text-red-600" role="alert">
                     {{ proofSubmitError }}
                   </p>
-
-                  <div class="flex justify-end">
-                    <BaseButton
-                      data-testid="upload-payout-proof-btn"
-                      variant="secondary"
-                      class="min-h-[44px]"
-                      :loading="isProofSubmitting"
-                      :disabled="!selectedProofFile || Boolean(proofFileError) || isProofSubmitting"
-                      @click="handlePreGrantUploadProof"
-                    >
-                      {{ isProofSubmitting ? "Verifying..." : (isPreGrantRejected ? "Re-upload & Verify Proof" : "Upload & Verify Proof") }}
-                    </BaseButton>
-                  </div>
                 </template>
               </template>
 

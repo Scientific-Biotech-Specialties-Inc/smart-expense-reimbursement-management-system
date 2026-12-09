@@ -65,14 +65,11 @@ describe("GrantPayoutModal — Proof Upload, Verifying & Override Flow", () => {
     Object.defineProperty(fileInput.element, "files", { value: [badFile], configurable: true });
     await fileInput.trigger("change");
     await nextTick();
-    // Dashed Select-file picker shows the chosen filename in place of the format hint.
-    expect(wrapper.text()).toContain("bad-proof.pdf");
+    await nextTick();
+
+    // Selection auto-uploads for verification — no Upload & Verify button in Step 2.
+    expect(wrapper.find('[data-testid="upload-payout-proof-btn"]').exists()).toBe(false);
     expect(wrapper.text()).toContain("Browse");
-
-    await wrapper.find('[data-testid="upload-payout-proof-btn"]').trigger("click");
-    await nextTick();
-    await nextTick();
-
     expect(uploadPreGrantSpy).toHaveBeenCalledWith(101, badFile);
     expect(wrapper.find('[data-testid="pregrant-rejected-alert"]').text()).toContain("0.65");
     expect(wrapper.find('[data-testid="submit-override-btn"]').exists()).toBe(false);
@@ -98,9 +95,6 @@ describe("GrantPayoutModal — Proof Upload, Verifying & Override Flow", () => {
     const goodFile = new File(["%PDF-1.4"], "good-proof.pdf", { type: "application/pdf" });
     Object.defineProperty(goodInput.element, "files", { value: [goodFile], configurable: true });
     await goodInput.trigger("change");
-    await nextTick();
-
-    await wrapper.find('[data-testid="upload-payout-proof-btn"]').trigger("click");
     await nextTick();
     await nextTick();
 
@@ -184,6 +178,8 @@ describe("GrantPayoutModal — Proof Upload, Verifying & Override Flow", () => {
     Object.defineProperty(fileInput.element, "files", { value: [file] });
     await fileInput.trigger("change");
     await nextTick();
+    // Legacy post-grant picker shows the chosen filename before its manual upload.
+    expect(wrapper.text()).toContain("receipt.pdf");
 
     const uploadBtn = wrapper.find('[data-testid="upload-payout-proof-btn"]');
     expect(uploadBtn.attributes("disabled")).toBeUndefined();
