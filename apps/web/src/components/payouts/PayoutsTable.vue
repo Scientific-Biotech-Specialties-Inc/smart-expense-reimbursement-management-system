@@ -47,7 +47,7 @@ const hasEmployeeColumn = computed(() =>
   ),
 );
 const tableMinWidth = computed(() =>
-  hasEmployeeColumn.value ? "min-w-[1150px]" : "min-w-[990px]",
+  hasEmployeeColumn.value ? "min-w-[960px]" : "min-w-[900px]",
 );
 
 function isSorted(column) {
