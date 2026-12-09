@@ -157,7 +157,7 @@ vi.mock("vue-router", () => ({
   useRouter: () => ({ push: vi.fn(), back: vi.fn(), replace: vi.fn() }),
 }));
 
-describe("LiquidationsView — Penalty-inclusive balance & status", () => {
+describe("LiquidationsView — Principal-only balance & status (penalty excluded)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -180,27 +180,30 @@ describe("LiquidationsView — Penalty-inclusive balance & status", () => {
     });
   }
 
-  it("treats receipts equal to requested amount (10,000) as Incomplete/Overdue when balance with penalty is 10,250", () => {
+  it("treats receipts equal to requested amount (10,000) as Liquidated; penalty-inclusive 10,250 is overpayment", () => {
     const wrapper = mountView();
     const row = wrapper.vm.sourceCases[0];
 
     expect(row.cashAdvanceAmount).toBe(10000);
-    expect(row.outstandingBalance).toBe(10250);
+    // Principal-only: 10,250 mixed − 250 unpaid penalty. Penalty settles separately.
+    expect(row.outstandingBalance).toBe(10000);
     expect(row.penaltiesTotal).toBe(250);
-    expect(wrapper.vm.calculateLiquidationStatus(row, 10000)).toBe("Overdue");
-    expect(wrapper.vm.calculateLiquidationStatus(row, 10250)).toBe("Liquidated");
+    expect(row.penaltiesUnpaidTotal).toBe(250);
+    expect(wrapper.vm.calculateLiquidationStatus(row, 9999)).toBe("Overdue");
+    expect(wrapper.vm.calculateLiquidationStatus(row, 10000)).toBe("Liquidated");
+    expect(wrapper.vm.calculateLiquidationStatus(row, 10250)).toBe("Overpayment");
     expect(wrapper.vm.calculateLiquidationStatus(row, 12500)).toBe("Overpayment");
   });
 
-  it("computes variance and overpaymentAmount in composer using penalty-inclusive balance", () => {
+  it("computes variance and overpaymentAmount in composer using principal-only balance", () => {
     const wrapper = mountView();
     wrapper.vm.selectAdvance(mockItems[0]);
 
-    // 10,250 balance - 10,000 receipts = 250 shortfall
-    expect(wrapper.vm.variance).toBe(250);
-    expect(wrapper.vm.liquidationOutstandingBalance).toBe(250);
+    // 10,000 principal - 10,000 receipts = 0; the 250 penalty is not owed via receipts
+    expect(wrapper.vm.variance).toBe(0);
+    expect(wrapper.vm.liquidationOutstandingBalance).toBe(0);
     expect(wrapper.vm.overpaymentAmount).toBe(0);
-    expect(wrapper.vm.liquidationStatus).toBe("Incomplete");
+    expect(wrapper.vm.liquidationStatus).toBe("Liquidated");
   });
 
   it("preserves audit_trail on mapped sourceCases rows for LiquidationReviewModal", () => {

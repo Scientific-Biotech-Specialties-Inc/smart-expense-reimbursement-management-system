@@ -82,6 +82,21 @@ class OverdueCashAdvanceSeeder extends Seeder
             reference: 'SEED-OVD-EMP-002'
         );
 
+        // 4. Penalty-separation fixture: pending liquidation whose receipts cover
+        // the principal (9,500) exactly; the 500 overdue penalty (10 days x 50)
+        // must be excluded from the liquidation computation in the UI/API.
+        $this->seedOverdueAdvanceWithOverpayment(
+            user: $employee,
+            approver: $admin,
+            purpose: '[Penalty Test] Quarterly Lab Supplies Cash Advance',
+            advanceAmount: 9500.00,
+            expenseAmount: 9500.00,
+            overdueDays: 10,
+            reference: 'SEED-PEN-TEST-001',
+            invoiceNumber: 'INV-PEN-TEST-001',
+            categoryId: $categoryId
+        );
+
         $this->command?->info('Successfully seeded overdue cash advances with overpayment for both employee and admin.');
     }
 

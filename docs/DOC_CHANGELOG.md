@@ -25,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased] - Dec 9, 2026
 
 ### Changed
+- **Liquidation Excludes Overdue Penalty from Receipt Computation (`docs/SERMS.md`, `docs/PRD.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
+  - Updated `docs/SERMS.md` (§4.2 Advance Liquidation & Variance, §5 currency/total-expense guard) and `docs/PRD.md` (Cash Advance & Liquidation Lifecycle, Liquidation & Settlement) to replace the penalty-inclusive `total_expense_amount >= outstanding_balance` invariant with principal-only enforcement (`>= outstanding_balance − unpaid penalty`): overdue penalties are excluded from liquidation math, displayed as a separate informational line in the Settlement Summary / Review modal, remain outstanding after liquidation approval, and stay payable via direct penalty settlement / reimbursement offset. This reverses the earlier penalty-inclusive enforcement recorded below (Dec 2026 grace-period reconciliation).
 - **Admin "Revert to Disbursed" Fallback Sync (`docs/SERMS.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
   - Updated `docs/SERMS.md` (§4.2, §6.11) to document `POST /api/reimbursements/{id}/payout/revert-to-disbursed` (`confirmed -> disbursed` on dispute-closed payouts with `10–255` char reason + password re-verification), fresh 3-business-day clock, and `PAYOUT_REVERTED_TO_DISBURSED` audit logging.
 - **Structured "Funds Not Received" Dispute Modal & Trigger Fix Sync (`docs/SERMS.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**

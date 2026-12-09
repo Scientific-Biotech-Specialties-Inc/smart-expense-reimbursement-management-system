@@ -51,7 +51,8 @@ import {
   computePenaltyDaysPastGrace,
   isLiquidationOverdue,
   sumPenaltyRecords,
-  resolveAdvanceBalance,
+  resolveUnpaidPenalty,
+  resolvePrincipalBalance,
   isExpenseBelowBalance,
 } from "@/utils/liquidationPenalties";
 import { getFileUrl } from "@/utils/fileUtils";
@@ -272,8 +273,9 @@ const hasIncompleteReceiptFields = computed(() => {
   });
 });
 
+// Principal-only: receipts must cover the advance amount, never the penalty.
 const currentAdvanceBalance = computed(() =>
-  resolveAdvanceBalance(selectedAdvance.value),
+  resolvePrincipalBalance(selectedAdvance.value),
 );
 
 const isExpenseBelowRequiredBalance = computed(
@@ -557,12 +559,20 @@ const sourceCases = computed(() => {
         item.cash_advance?.penalties_total ??
         sumPenaltyRecords(penalties),
     );
-    const resolvedBalance = numberOrZero(
+    const penaltiesUnpaidTotal = resolveUnpaidPenalty({
+      ...item.cash_advance,
+      penalties,
+      penalties_total: penaltiesTotal,
+    });
+    const mixedBalance = numberOrZero(
       item.outstanding_balance ??
         item.cash_advance?.outstanding_balance ??
         item.cash_advance?.balance ??
         item.cash_advance?.amount,
     );
+    // Principal-only basis for status/overpayment math; penalty settles separately.
+    const resolvedBalance =
+      Math.round(Math.max(0, mixedBalance - penaltiesUnpaidTotal) * 100) / 100;
 
     const statusContext = {
       cashAdvanceAmount: Number(item.cash_advance?.amount || 0),
@@ -588,6 +598,7 @@ const sourceCases = computed(() => {
       cashAdvanceStatus: item.cash_advance?.status || null,
       penalties,
       penaltiesTotal,
+      penaltiesUnpaidTotal,
       purpose:
         item.purpose ||
         item.cash_advance?.purpose ||
@@ -1315,6 +1326,7 @@ function handleEditLiquidation(row) {
       outstanding_balance: row.outstandingBalance,
       penalties: row.penalties || [],
       penalties_total: row.penaltiesTotal || 0,
+      penalties_unpaid_total: row.penaltiesUnpaidTotal || 0,
       dueDate: row.dueDate,
       status: row.cashAdvanceStatus || row.status,
       audit_trail: row.audit_trail || [],

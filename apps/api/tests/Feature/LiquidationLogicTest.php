@@ -6,6 +6,7 @@ use Tests\TestCase;
 use App\Modules\Users\Models\User;
 use App\Modules\CashAdvances\Models\CashAdvance;
 use App\Modules\Liquidations\Models\Liquidation;
+use App\Modules\Liquidations\Models\PenaltyRecord;
 use App\Modules\Reimbursements\Models\Receipt;
 use App\Modules\Reimbursements\Models\Reimbursement;
 use App\Modules\Ai\Contracts\AsyncOcrEngineInterface;
@@ -188,6 +189,121 @@ class LiquidationLogicTest extends TestCase
         $response->assertJsonValidationErrors(['total_expense_amount']);
         $this->assertEquals(5000.00, (float) $liquidation->fresh()->total_expense_amount);
         $this->assertEquals('revise', $liquidation->fresh()->status);
+    }
+
+    private function makeOverdueAdvanceWithPenalty(): CashAdvance
+    {
+        $advance = CashAdvance::create([
+            'user_id' => $this->employee->id,
+            'purpose' => '[Penalty Test] Quarterly Lab Supplies Cash Advance',
+            'amount' => 9500.00,
+            'outstanding_balance' => 10000.00,
+            'status' => 'signed',
+            'acknowledged_at' => Carbon::now()->subDays(20),
+            'expected_disbursement_date' => Carbon::now()->subDays(20),
+            'expected_liquidation_date' => Carbon::now()->subDays(17),
+        ]);
+
+        for ($day = 1; $day <= 10; $day++) {
+            PenaltyRecord::create([
+                'cash_advance_id' => $advance->id,
+                'days_overdue' => $day,
+                'penalty_amount' => 50.00,
+            ]);
+        }
+
+        return $advance;
+    }
+
+    public function test_submit_liquidation_excludes_overdue_penalty_from_required_balance(): void
+    {
+        $advance = $this->makeOverdueAdvanceWithPenalty();
+
+        $receipt = Receipt::create([
+            'uploaded_by' => $this->employee->id,
+            'file_path' => 'receipts/test_ocr.png',
+            'file_hash' => str_repeat('e', 64),
+            'file_type' => 'png',
+            'file_size_bytes' => 512,
+            'vendor_name' => 'Lab Supplier',
+            'total_amount' => 9500.00,
+        ]);
+
+        $token = $this->generateMockToken([
+            'email' => $this->employee->email,
+            'role' => $this->employee->role,
+            'first_name' => 'John',
+            'last_name' => 'Employee',
+        ]);
+
+        $response = $this->withHeaders([
+            'Authorization' => 'Bearer ' . $token,
+        ])->postJson('/api/liquidations', [
+            'cash_advance_id' => $advance->id,
+            'receipts' => [
+                [
+                    'id' => $receipt->id,
+                    'vendor_name' => 'Lab Supplier',
+                    'transaction_date' => '2026-06-12',
+                    'total_amount' => 9500.00,
+                    'event_type' => 'Lab Supplies',
+                ]
+            ],
+            'total_expense_amount' => 9500.00,
+        ]);
+
+        $response->assertStatus(210);
+        $this->assertDatabaseHas('liquidations', [
+            'cash_advance_id' => $advance->id,
+            'status' => 'pending',
+            'total_expense_amount' => 9500.00,
+        ]);
+    }
+
+    public function test_audit_approval_over_principal_leaves_unpaid_penalty_outstanding(): void
+    {
+        Http::fake([
+            '*/api/verify-password' => Http::response(['valid' => true], 200),
+        ]);
+
+        $advance = $this->makeOverdueAdvanceWithPenalty();
+        $advance->update(['status' => 'under-review']);
+
+        $liquidation = Liquidation::create([
+            'cash_advance_id' => $advance->id,
+            'user_id' => $this->employee->id,
+            'status' => 'pending',
+            'reimbursement_ids' => [99],
+            'total_expense_amount' => 9800.00,
+            'outstanding_balance' => 10000.00,
+        ]);
+
+        $token = $this->generateMockToken([
+            'email' => $this->admin->email,
+            'role' => $this->admin->role,
+            'first_name' => 'Jane',
+            'last_name' => 'Admin',
+            'department' => 'accounting',
+        ]);
+
+        $response = $this->withHeaders([
+            'Authorization' => 'Bearer ' . $token,
+        ])->postJson("/api/liquidations/{$liquidation->id}/audit", [
+            'status' => 'approved',
+            'password' => 'supersecret',
+        ]);
+
+        $response->assertStatus(200);
+
+        $advance->refresh();
+        $this->assertEquals('liquidated', $advance->status);
+        // The ₱300 overpayment must not eat into the ₱500 penalty, which remains separately payable.
+        $this->assertEquals(500.00, (float) $advance->outstanding_balance);
+        $this->assertEquals(
+            500.00,
+            app(\App\Modules\Shared\Services\PenaltyPaymentService::class)
+                ->getUnpaidPenaltiesForUser($this->employee->id)['total_unpaid']
+        );
     }
 
     public function test_audit_liquidation_approval_on_full_payment_sets_advance_to_liquidated(): void

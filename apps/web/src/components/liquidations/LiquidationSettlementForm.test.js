@@ -503,7 +503,7 @@ describe("LiquidationSettlementForm — Receipt Grid vs Form List", () => {
     expect(wrapper.emitted("file-cleared")).toBeTruthy();
   });
 
-  it("displays Requested Amount + Overdue Penalty = Total Balance breakdown in Settlement Summary when penalties exist", () => {
+  it("excludes Overdue Penalty from Total Balance in Settlement Summary and shows it as paid separately", () => {
     const wrapper = mount(LiquidationSettlementForm, {
       props: {
         selectedAdvance: {
@@ -524,9 +524,9 @@ describe("LiquidationSettlementForm — Receipt Grid vs Form List", () => {
         },
         receipts: [],
         totalExpenseAmount: 10000,
-        variance: 250,
-        liquidationStatus: "Incomplete",
-        liquidationOutstandingBalance: 250,
+        variance: 0,
+        liquidationStatus: "Liquidated",
+        liquidationOutstandingBalance: 0,
         overpaymentAmount: 0,
       },
       global: {
@@ -545,11 +545,12 @@ describe("LiquidationSettlementForm — Receipt Grid vs Form List", () => {
     expect(summary.text()).toContain("Requested Amount");
     expect(summary.text()).toContain("10,000.00");
     expect(summary.text()).toContain("Overdue Penalty");
+    expect(summary.text()).toContain("paid separately");
     expect(summary.text()).toContain("250.00");
     expect(summary.text()).toContain("Total Balance");
-    expect(summary.text()).toContain("10,250.00");
+    // Penalty-inclusive 10,250 must never appear as (or inside) the total
+    expect(summary.text()).not.toContain("10,250.00");
     expect(summary.text()).toContain("Outstanding Balance");
-    expect(summary.text()).toContain("250.00");
   });
 
   it("disables Step 9 File Reimbursement while drafting, under revision, or rejected, with submit-first helper text", async () => {
