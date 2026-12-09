@@ -24,7 +24,7 @@ export const CHANNEL_TO_METHOD = {
  * @param {object | null | undefined} record
  * @returns {string}
  */
-export function formatRequestedPayoutSummary(record) {
+export function formatRequestedPayoutSummary(record, options = {}) {
   if (!record) return "";
   const rawMethod =
     record.payout_method ||
@@ -39,7 +39,10 @@ export function formatRequestedPayoutSummary(record) {
     rawMethod === "Other" && record.payout_method_other
       ? `Other (${record.payout_method_other})`
       : rawMethod;
-  const masked = record.payout_account_last4 ? `****${record.payout_account_last4}` : "";
+  const masked =
+    options.includeMasked === false || !record.payout_account_last4
+      ? ""
+      : `****${record.payout_account_last4}`;
   const base = [methodLabel, record.payout_provider, masked].filter(Boolean).join(" · ");
   return record.use_profile_default ? `${base} (Profile Default)` : base;
 }
