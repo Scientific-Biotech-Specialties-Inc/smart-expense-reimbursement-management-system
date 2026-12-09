@@ -9,6 +9,7 @@ use App\Modules\Penalties\Models\CompanyPaymentAccount;
 use App\Modules\Penalties\Models\PenaltyPayment;
 use App\Modules\Penalties\Models\PenaltySettlement;
 use App\Modules\Shared\Services\PenaltyPaymentService;
+use App\Modules\Shared\Services\PenaltySyncService;
 use App\Modules\Notifications\Services\NotificationService;
 use App\Modules\Penalties\Exceptions\PenaltyHoldException;
 use App\Modules\Penalties\Models\PenaltyStrike;
@@ -463,6 +464,9 @@ class PenaltyStrikeService
      */
     public function assertUserCanRequestCashAdvance(int $userId): void
     {
+        // Accrue any past-grace penalties first so this hold cannot be bypassed
+        // before the nightly penalties:calculate run.
+        app(PenaltySyncService::class)->syncPendingOverdueAdvances($userId);
         $this->assertUserNotPenalized($userId);
 
         $unpaidSummary = app(PenaltyPaymentService::class)->getUnpaidPenaltiesForUser($userId, false);
@@ -501,6 +505,7 @@ class PenaltyStrikeService
      */
     public function getEmployeeSummary(User $user): array
     {
+        app(PenaltySyncService::class)->syncPendingOverdueAdvances((int) $user->id);
         $this->syncUserStrikes((int) $user->id);
 
         $activeStrikes = PenaltyStrike::where('user_id', $user->id)

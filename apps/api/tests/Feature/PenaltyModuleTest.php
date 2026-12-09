@@ -138,7 +138,9 @@ class PenaltyModuleTest extends TestCase
             'outstanding_balance' => 1550.00,
             'status' => 'overdue',
             'expected_disbursement_date' => Carbon::now()->subDays(15)->toDateString(),
-            'expected_liquidation_date' => Carbon::now()->addDays(5)->toDateString(),
+            // 8 days ago = exactly 1 penalty day past the 7-day grace period,
+            // matching the seeded PenaltyRecord below (sync on /penalties/me keeps it).
+            'expected_liquidation_date' => Carbon::now()->subDays(8)->toDateString(),
             'acknowledged_at' => Carbon::now()->subDays(14),
         ]);
 
