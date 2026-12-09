@@ -666,11 +666,13 @@ onMounted(async () => {
         location: r.location || "",
         items:
           r.items ||
-          getItems(r.category || "Expense").map((name) => ({
-            name,
-            qty: 1,
-            price: 0,
-          })),
+          (/transport/i.test(r.category || "")
+            ? []
+            : getItems(r.category || "Expense").map((name) => ({
+                name,
+                qty: 1,
+                price: 0,
+              }))),
       }));
     } catch {
       localReceipts.value = [];

@@ -144,6 +144,36 @@ describe("mapReceiptToReimbursement", () => {
     expect(mapped.eventType).toBe("");
     expect(mapped.subtotal).toBe("0.00");
   });
+
+  it("leaves items empty for Transportation receipts with no line items", () => {
+    const mapped = mapReceiptToReimbursement({
+      id: "RCPT-2026-012",
+      dbId: 12,
+      vendorName: "Grab",
+      date: "2026-06-03",
+      amount: 500,
+      category: "Transportation",
+      items: [],
+    });
+
+    expect(mapped.items).toEqual([]);
+  });
+
+  it("falls back to a single total item for non-transport receipts with no line items", () => {
+    const mapped = mapReceiptToReimbursement({
+      id: "RCPT-2026-013",
+      dbId: 13,
+      vendorName: "Cafe",
+      date: "2026-06-04",
+      amount: 500,
+      category: "Meals",
+      items: [],
+    });
+
+    expect(mapped.items).toEqual([
+      { name: "Receipt total", qty: 1, price: 500 },
+    ]);
+  });
 });
 
 describe("canForwardLiquidationOverpayment", () => {

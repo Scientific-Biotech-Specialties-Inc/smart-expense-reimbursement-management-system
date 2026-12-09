@@ -145,6 +145,10 @@ function normalizeItems(receipt) {
     }
   }
 
+  if (/transport/i.test(receipt.category || "")) {
+    return [];
+  }
+
   const fallbackName =
     cleanName(receipt.fileName || "") ||
     getItems(receipt.category || "Food & Dining")[0] ||

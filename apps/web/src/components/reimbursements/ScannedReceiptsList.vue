@@ -71,6 +71,13 @@ function getCategoryOptions() {
   return props.categories;
 }
 
+function isTransportCategory(receipt) {
+  const category = props.categories.find(
+    (cat) => String(cat.id) === String(receipt.categoryId),
+  );
+  return /transport/i.test(category?.name || receipt.category || "");
+}
+
 function syncCategoryName(receipt) {
   const category = props.categories.find(
     (cat) => String(cat.id) === String(receipt.categoryId),
@@ -470,7 +477,13 @@ function removeReceiptItem(receipt, index) {
             <!-- Order Items -->
             <div class="input-wrapper">
               <label class="input-label"
-                >Order Items <span class="text-danger">*</span></label
+                >Order Items
+                <span
+                  v-if="isTransportCategory(receipt)"
+                  class="text-slate-400 font-normal"
+                  >(optional)</span
+                >
+                <span v-else class="text-danger">*</span></label
               >
               <div
                 class="border border-slate-100 rounded-lg overflow-x-auto shadow-sm bg-white"
@@ -491,6 +504,19 @@ function removeReceiptItem(receipt, index) {
                     </tr>
                   </thead>
                   <tbody class="text-sm divide-y divide-slate-50">
+                    <tr
+                      v-if="
+                        isTransportCategory(receipt) &&
+                        !(receipt.items || []).length
+                      "
+                    >
+                      <td
+                        :colspan="disabled ? 3 : 4"
+                        class="px-4 py-3 text-xs text-slate-500"
+                      >
+                        No line items — normal for transport receipts (taxi, Grab, tolls).
+                      </td>
+                    </tr>
                     <tr
                       v-for="(item, itemIdx) in (receipt.items || [])"
                       :key="itemIdx"
