@@ -838,6 +838,16 @@ describe("CashAdvanceDetailsModal — GrantPayoutModal Disbursement Flow", () =>
       ...approvedAdvance,
       status: "disbursed",
     });
+    store.uploadPreGrantProof = vi.fn().mockResolvedValue({
+      proof: {
+        id: 303,
+        payout_id: null,
+        cash_advance_id: 61,
+        content_match_status: "passed",
+        reference_number: "EW-PROOF-61",
+        extracted_fields_json: { amount: 7500, reference_number: "EW-PROOF-61", account_last4: "4321" },
+      },
+    });
 
     const wrapper = mount(CashAdvanceDetailsModal, {
       props: {
@@ -872,11 +882,18 @@ describe("CashAdvanceDetailsModal — GrantPayoutModal Disbursement Flow", () =>
     expect(text).toContain("E-wallet");
     expect(wrapper.find("select#payout-method-select").exists()).toBe(false);
 
-    // Step 1 -> Step 2 (Reference Number)
+    // Step 1 -> Step 2 (Proof upload for E-wallet, parity with reimbursements)
     await wrapper.find('[data-testid="grant-step1-next-btn"]').trigger("click");
     await nextTick();
 
-    await wrapper.find('[data-testid="payout-reference-input"]').setValue("EW-REF-61");
+    const proofInput = wrapper.find('[data-testid="payout-proof-file-input"]');
+    const proofFile = new File(["%PDF-1.4"], "ca-proof.pdf", { type: "application/pdf" });
+    Object.defineProperty(proofInput.element, "files", { value: [proofFile], configurable: true });
+    await proofInput.trigger("change");
+    await nextTick();
+    await nextTick();
+    expect(store.uploadPreGrantProof).toHaveBeenCalledWith(61, proofFile);
+
     await wrapper.find('[data-testid="grant-step2-next-btn"]').trigger("click");
     await nextTick();
 
@@ -898,8 +915,7 @@ describe("CashAdvanceDetailsModal — GrantPayoutModal Disbursement Flow", () =>
       granted_by: "Admin User",
       payout_method: "E-wallet",
       payout_method_other: null,
-      reference: "EW-REF-61",
-      reference_number: "EW-REF-61",
+      payout_proof_id: 303,
       granter_signature: "data:image/png;base64,granterSig61",
       password: "secret123",
     });

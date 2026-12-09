@@ -10,6 +10,7 @@ Route::middleware(['auth.external', 'throttle:serms-api'])->group(function () {
     Route::get('/{id}/document', [CashAdvanceController::class, 'document']);
     Route::post('/{id}/approve', [CashAdvanceController::class, 'approve'])->middleware('throttle:serms-password');
     Route::post('/{id}/reject', [CashAdvanceController::class, 'reject'])->middleware('throttle:serms-password');
+    Route::post('/{id}/payout/pre-grant-proof', [CashAdvanceController::class, 'uploadPreGrantProof'])->whereNumber('id');
     Route::post('/{id}/disburse', [CashAdvanceController::class, 'disburse'])->middleware('throttle:serms-password');
     Route::post('/{id}/revert', [CashAdvanceController::class, 'revert'])->middleware('throttle:serms-password');
     Route::post('/{id}/acknowledge', [CashAdvanceController::class, 'acknowledge']);

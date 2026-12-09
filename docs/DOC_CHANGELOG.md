@@ -25,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased] - Dec 9, 2026
 
 ### Changed
+- **Cash Advance Pre-Grant Proof Sync (`docs/SERMS.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
+  - Updated `docs/SERMS.md` (§4.2, §6.11) to document `POST /api/cash-advances/{id}/payout/pre-grant-proof` strict verification parity for `Bank Transfer`/`E-wallet` cash advances (`payout_proofs.cash_advance_id` + `cash_advance_disbursements.payout_proof_id`, reference taken from the verified proof), with `Card`/`Visa`/`Other` keeping reference-only disbursement and no masked-copy/dispute flow for cash advances.
 - **Read-Only `Granted by` in `GrantPayoutModal.vue` (`docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
   - Removed the editable Granted by input; granter now displays read-only beside Approved by from the authenticated user, and the grant/disburse services derive `granted_by` server-side from the session.
 - **Liquidation Excludes Overdue Penalty from Receipt Computation (`docs/SERMS.md`, `docs/PRD.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**

@@ -91,6 +91,7 @@ class PayoutProof extends Model
 
     protected $fillable = [
         'reimbursement_id',
+        'cash_advance_id',
         'payout_id',
         'uploaded_by',
         'uploader_role',
@@ -111,6 +112,7 @@ class PayoutProof extends Model
 
     protected $casts = [
         'reimbursement_id' => 'integer',
+        'cash_advance_id' => 'integer',
         'payout_id' => 'integer',
         'uploaded_by' => 'integer',
         'override_by' => 'integer',
@@ -188,6 +190,11 @@ class PayoutProof extends Model
     public function reimbursement(): BelongsTo
     {
         return $this->belongsTo(Reimbursement::class, 'reimbursement_id');
+    }
+
+    public function cashAdvance(): BelongsTo
+    {
+        return $this->belongsTo(\App\Modules\CashAdvances\Models\CashAdvance::class, 'cash_advance_id');
     }
 
     public function payout(): BelongsTo

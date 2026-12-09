@@ -2,6 +2,7 @@
 
 namespace App\Modules\Reimbursements\Services;
 
+use App\Modules\CashAdvances\Models\CashAdvance;
 use App\Modules\Reimbursements\Models\Payout;
 use App\Modules\Reimbursements\Models\PayoutProof;
 use App\Modules\Reimbursements\Models\Reimbursement;
@@ -26,7 +27,7 @@ class ProofContentMatcher
     public function match(
         array $extracted,
         Payout $payout,
-        Reimbursement $reimbursement,
+        Reimbursement|CashAdvance $reimbursement,
         bool $referenceExists,
         ?float $expectedAmountOverride = null
     ): array {
@@ -149,7 +150,7 @@ class ProofContentMatcher
     private function checkTransferDate(
         array $extracted,
         Payout $payout,
-        Reimbursement $reimbursement,
+        Reimbursement|CashAdvance $reimbursement,
         array &$hardErrors,
         array &$softFlags
     ): void {
@@ -182,7 +183,7 @@ class ProofContentMatcher
 
             if ($isBeforeApproval) {
                 $hardErrors[] = sprintf(
-                    'Transfer date (%s) is earlier than reimbursement approval date (%s).',
+                    'Transfer date (%s) is earlier than approval date (%s).',
                     $transferDt->format('M j, Y'),
                     $approvedCarbon->format('M j, Y')
                 );
@@ -206,11 +207,14 @@ class ProofContentMatcher
      * @param array<string, mixed> $extracted
      * @param array<int, string> $softFlags
      */
-    private function checkRecipientName(array $extracted, Reimbursement $reimbursement, array &$softFlags): void
+    private function checkRecipientName(array $extracted, Reimbursement|CashAdvance $reimbursement, array &$softFlags): void
     {
         $expectedName = trim((string) ($reimbursement->payout_account_name ?? ''));
         if ($expectedName === '' && !empty($reimbursement->payout_account_last4)) {
-            $expectedName = trim((string) ($reimbursement->submitted_by_name ?: ($reimbursement->user?->name ?? '')));
+            $fallbackName = $reimbursement instanceof Reimbursement
+                ? ($reimbursement->submitted_by_name ?: ($reimbursement->user?->name ?? ''))
+                : ($reimbursement->requester?->name ?? '');
+            $expectedName = trim((string) $fallbackName);
         }
         if ($expectedName === '') {
             $softFlags[] = 'Expected payout account holder name is missing on reimbursement snapshot; Finance review required.';
@@ -244,7 +248,7 @@ class ProofContentMatcher
      * @param array<string, mixed> $extracted
      * @param array<int, string> $softFlags
      */
-    private function checkAccountLast4(array $extracted, Reimbursement $reimbursement, array &$softFlags): void
+    private function checkAccountLast4(array $extracted, Reimbursement|CashAdvance $reimbursement, array &$softFlags): void
     {
         $expectedLast4 = preg_replace('/\D/', '', (string) ($reimbursement->payout_account_last4 ?? '')) ?? '';
         if ($expectedLast4 === '') {

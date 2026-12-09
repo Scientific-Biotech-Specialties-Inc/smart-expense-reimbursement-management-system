@@ -246,6 +246,34 @@ export const useCashAdvanceStore = defineStore("cashAdvance", () => {
     }
   }
 
+  async function uploadPreGrantProof(id, file) {
+    try {
+      const formData = new FormData();
+      formData.append("proof", file);
+      const response = await apiFetch(`/api/serms/cash-advances/${id}/payout/pre-grant-proof`, {
+        method: "POST",
+        body: formData,
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(
+          payload.errors?.proof?.[0] || payload.message || "Failed to verify disbursement proof",
+        );
+      }
+      const data = payload?.data ?? payload;
+      if (data?.proof) {
+        const index = items.value.findIndex((i) => i.id == id);
+        if (index !== -1) {
+          items.value[index] = { ...items.value[index], latest_pre_grant_proof: data.proof };
+        }
+      }
+      return data;
+    } catch (err) {
+      console.error("Failed to verify cash advance disbursement proof", err);
+      throw err;
+    }
+  }
+
   async function disburseRequest(id, payload, password) {
     // Support both legacy { channel, reference } and GrantPayoutModal payloads:
     // - disburseRequest(id, { channel, reference }, password)
@@ -260,6 +288,7 @@ export const useCashAdvanceStore = defineStore("cashAdvance", () => {
         "granted_by",
         "payout_method",
         "payout_method_other",
+        "payout_proof_id",
         "granter_signature",
       ]) {
         if (payload[key] !== undefined) {
@@ -284,6 +313,7 @@ export const useCashAdvanceStore = defineStore("cashAdvance", () => {
         const errorData = await response.json().catch(() => ({}));
         const errMsg =
           errorData.errors?.password?.[0] ||
+          errorData.errors?.payout_proof_id?.[0] ||
           errorData.errors?.granter_signature?.[0] ||
           errorData.errors?.payout_method_other?.[0] ||
           errorData.errors?.payout_method?.[0] ||
@@ -440,6 +470,7 @@ export const useCashAdvanceStore = defineStore("cashAdvance", () => {
     fetchDocument,
     approveRequest,
     rejectRequest,
+    uploadPreGrantProof,
     disburseRequest,
     revertRequest,
     acknowledgeRequest,

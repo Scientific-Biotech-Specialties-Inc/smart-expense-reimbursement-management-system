@@ -257,7 +257,8 @@ class CashAdvancePayoutDisbursementTest extends TestCase
                 'granter_signature' => 'data:image/png;base64,granterSig',
                 'password' => 'password',
             ]);
-        $missingRef->assertStatus(422)->assertJsonValidationErrors(['reference']);
+        // Bank Transfer requires a verified proof (payout_proof_id) instead of a typed reference
+        $missingRef->assertStatus(422)->assertJsonValidationErrors(['payout_proof_id']);
 
         // Unsupported payout_method
         $badMethod = $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
@@ -286,7 +287,7 @@ class CashAdvancePayoutDisbursementTest extends TestCase
         $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
             ->postJson("/api/cash-advances/{$advance->id}/disburse", [
                 'granted_by' => 'Cashier Jane',
-                'payout_method' => 'E-wallet',
+                'payout_method' => 'Card',
                 'reference' => 'EWALLET-REF-001',
                 'granter_signature' => $granterSig,
                 'password' => 'password',
@@ -345,10 +346,10 @@ class CashAdvancePayoutDisbursementTest extends TestCase
             ])
             ->assertStatus(403);
 
-        // First disburse succeeds, second returns 409 Conflict
+        // First disburse succeeds, second returns 409 Conflict (Card keeps the reference path)
         $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
             ->postJson("/api/cash-advances/{$empAdvance->id}/disburse", [
-                'payout_method' => 'Bank Transfer',
+                'payout_method' => 'Card',
                 'reference' => 'REF-FIRST-001',
                 'granter_signature' => 'data:image/png;base64,sig',
                 'password' => 'password',
@@ -357,7 +358,7 @@ class CashAdvancePayoutDisbursementTest extends TestCase
 
         $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
             ->postJson("/api/cash-advances/{$empAdvance->id}/disburse", [
-                'payout_method' => 'Bank Transfer',
+                'payout_method' => 'Card',
                 'reference' => 'REF-SECOND-001',
                 'granter_signature' => 'data:image/png;base64,sig',
                 'password' => 'password',

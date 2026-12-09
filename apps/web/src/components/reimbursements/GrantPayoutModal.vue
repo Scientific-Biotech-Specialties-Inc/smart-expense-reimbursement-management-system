@@ -3,6 +3,7 @@ import { ref, computed, watch, onBeforeUnmount } from "vue";
 import { getActivePinia } from "pinia";
 import { useAuthStore } from "@/stores/auth";
 import { useReimbursementStore } from "@/stores/reimbursement";
+import { useCashAdvanceStore } from "@/stores/cashAdvance";
 import BaseButton from "@/components/base/BaseButton.vue";
 import BasePaymentProofWizardModal from "@/components/base/BasePaymentProofWizardModal.vue";
 import BaseSignaturePad from "@/components/base/BaseSignaturePad.vue";
@@ -23,6 +24,7 @@ import {
 
 const auth = getActivePinia() ? useAuthStore() : null;
 const reimbursementStore = getActivePinia() ? useReimbursementStore() : null;
+const cashAdvanceStore = getActivePinia() ? useCashAdvanceStore() : null;
 
 const props = defineProps({
   isOpen: {
@@ -200,7 +202,7 @@ const isFullPenaltyOffset = computed(
 );
 
 const requiresProofForSelectedMethod = computed(() => {
-  if (isCashAdvanceContext.value || isFullPenaltyOffset.value || estimatedNetPayout.value <= 0) {
+  if (isFullPenaltyOffset.value || estimatedNetPayout.value <= 0) {
     return false;
   }
   const raw =
@@ -212,7 +214,6 @@ const requiresProofForSelectedMethod = computed(() => {
 
 const requiresReferenceInput = computed(() => {
   if (isFullPenaltyOffset.value) return false;
-  if (isCashAdvanceContext.value) return true;
   return ["card", "visa", "other"].includes(
     String(payoutMethod.value || "").trim().toLowerCase(),
   );
@@ -320,7 +321,7 @@ watch(
   ],
   ([open, legacyProofMode, legacyStatus, preStatus, recordId]) => {
     stopPolling();
-    if (!open || !recordId || !reimbursementStore?.fetchOne) return;
+    if (!open || !recordId || (!reimbursementStore?.fetchOne && !cashAdvanceStore?.fetchRequest)) return;
 
     const shouldPollLegacy = legacyProofMode && legacyStatus === "verifying";
     const shouldPollPreGrant = !legacyProofMode && preStatus === "pending";
@@ -328,7 +329,10 @@ watch(
     if (shouldPollLegacy || shouldPollPreGrant) {
       pollTimer = setInterval(async () => {
         try {
-          const fresh = await reimbursementStore.fetchOne(recordId, { silent: true });
+          const fresh =
+            isCashAdvanceContext.value && cashAdvanceStore?.fetchRequest
+              ? await cashAdvanceStore.fetchRequest(recordId)
+              : await reimbursementStore.fetchOne(recordId, { silent: true });
           if (shouldPollLegacy && fresh?.payout) {
             localPayout.value = fresh.payout;
             if (fresh.payout.status !== "verifying") {
@@ -400,14 +404,27 @@ async function handleProofFileChange(event) {
 
 async function handlePreGrantUploadProof() {
   if (!selectedProofFile.value || proofFileError.value || isProofSubmitting.value) return;
-  if (!reimbursementStore?.uploadPreGrantProof || !props.record?.id) return;
+  if (!props.record?.id) return;
+  if (
+    !isCashAdvanceContext.value &&
+    !reimbursementStore?.uploadPreGrantProof
+  )
+    return;
+  if (isCashAdvanceContext.value && !cashAdvanceStore?.uploadPreGrantProof)
+    return;
   isProofSubmitting.value = true;
   proofSubmitError.value = "";
   try {
-    const result = await reimbursementStore.uploadPreGrantProof(
-      props.record.id,
-      selectedProofFile.value,
-    );
+    const result =
+      isCashAdvanceContext.value && cashAdvanceStore?.uploadPreGrantProof
+        ? await cashAdvanceStore.uploadPreGrantProof(
+            props.record.id,
+            selectedProofFile.value,
+          )
+        : await reimbursementStore.uploadPreGrantProof(
+            props.record.id,
+            selectedProofFile.value,
+          );
     if (result?.proof) {
       localPreGrantProof.value = result.proof;
       selectedProofFile.value = null;
@@ -966,7 +983,7 @@ function handleConfirm() {
                 </template>
               </template>
 
-              <!-- Branch B: Reference Number (Card / Visa / Other / Cash Advance) -->
+              <!-- Branch B: Reference Number (Card / Visa / Other) -->
               <div v-else-if="requiresReferenceInput" class="input-wrapper space-y-1">
                 <label for="payout-reference-number-input" class="input-label mb-1 block">
                   Reference Number <span class="text-danger">*</span>
