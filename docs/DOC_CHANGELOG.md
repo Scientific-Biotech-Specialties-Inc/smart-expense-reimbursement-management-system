@@ -25,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased] - Dec 9, 2026
 
 ### Changed
+- **Penalties Page Separated Tables (`apps/web`, `docs/SERMS.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
+  - Restructured employee `PenaltiesView.vue` (`/penalties`) into two separate standard list-page tables (client-side over `GET /api/penalties/me`, no backend change): Overdue Liquidation Charges now use the other-pages table design with `BaseUtilityToolbar` (search by reference/purpose, settlement-status filter, sort by unsettled/days overdue/accrued) and `BasePagination` (10/page), and Active Strikes + Cleared Strike History are merged into one Penalty Strikes table switched by `BaseFilterTabs` (`Active`/`Cleared`) with its own search, source-module filter, issued-date sort, and pagination. Daily-records fallback and Verified Overdue Settlements tables restyled to match. Covered by `PenaltiesView.test.js` Vitest (search/filter/pagination/tab-switch cases).
 - **Cash Advance Funds Not Received Dispute Sync (`docs/SERMS.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
   - Updated `docs/SERMS.md` (§4.2, §6.11, audit events) to document the Cash Advance dispute mirror on `payout_disputes.cash_advance_id` (`POST /api/cash-advances/{id}/payout/dispute`, `cash_advances.status` gains `disputed`, Official PDF Gate, segregation of duties, re-disbursement updating the existing disbursement row, `CASH_ADVANCE_DISPUTE_*` audit actions), superseding the earlier "no dispute flow" note for cash advances.
 - **Cash Advance Pre-Grant Proof Sync (`docs/SERMS.md`, `docs/CHANGELOG.md`, `docs/DOC_CHANGELOG.md`):**
