@@ -21,6 +21,7 @@ import {
   Wallet,
   CheckCircle2,
   Clock,
+  AlertTriangle,
 } from "lucide-vue-next";
 
 const store = useReimbursementStore();
@@ -31,7 +32,12 @@ const { addToast } = useToast();
 
 const isLoading = computed(() => store.isLoading || cashAdvanceStore.isLoading);
 
-const statusFilters = ["All", "Acknowledged", "Awaiting Acknowledgement"];
+const statusFilters = [
+  "All",
+  "Acknowledged",
+  "Awaiting Acknowledgement",
+  "Disputed",
+];
 
 const employeePayoutColumns = [
   { key: "description", sortKey: "description", label: "Description" },
@@ -139,7 +145,12 @@ const payoutKpis = computed(() => {
     0,
   );
   const acknowledgedCount = allGranted.filter((item) => item.acknowledged).length;
-  const awaitingCount = allGranted.length - acknowledgedCount;
+  const disputedCount = allGranted.filter(
+    (item) => item.acknowledgementStatus === "disputed",
+  ).length;
+  // Disputed payouts are paused under Finance review, not awaiting a signature.
+  const awaitingCount =
+    allGranted.length - acknowledgedCount - disputedCount;
 
   if (auth.isAdmin) {
     return [
@@ -169,6 +180,15 @@ const payoutKpis = computed(() => {
         iconBg: "bg-amber-500/10",
         iconColor: "text-amber-500",
         accent: "bg-amber-500",
+      },
+      {
+        label: "Disputed",
+        value: disputedCount,
+        sub: "Funds not received under review",
+        icon: AlertTriangle,
+        iconBg: "bg-red-500/10",
+        iconColor: "text-red-500",
+        accent: "bg-red-500",
       },
     ];
   }
@@ -209,6 +229,15 @@ const payoutKpis = computed(() => {
       iconBg: "bg-amber-500/10",
       iconColor: "text-amber-500",
       accent: "bg-amber-500",
+    },
+    {
+      label: "Disputed",
+      value: disputedCount,
+      sub: "Funds not received under review",
+      icon: AlertTriangle,
+      iconBg: "bg-red-500/10",
+      iconColor: "text-red-500",
+      accent: "bg-red-500",
     },
   ];
 });
@@ -406,9 +435,9 @@ onMounted(async () => {
     <!-- KPI Cards -->
     <BaseKpiGrid
       :kpis="payoutKpis"
-      :gridClasses="auth.isAdmin ? 'grid-cols-1 sm:grid-cols-3 gap-4' : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4'"
+      :gridClasses="auth.isAdmin ? 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4' : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4'"
       :isLoading="isLoading"
-      :skeletonCount="auth.isAdmin ? 3 : 4"
+      :skeletonCount="auth.isAdmin ? 4 : 5"
     />
 
     <!-- Search & Filter Toolbar -->

@@ -1,4 +1,7 @@
-import { normalizeStatus } from "@/composables/reimbursements/useReimbursementFilters";
+import {
+  normalizeStatus,
+  hasActiveDispute,
+} from "@/composables/reimbursements/useReimbursementFilters";
 import { isPayoutAcknowledged } from "@/composables/payouts/usePayoutFilters";
 
 function normalizeIndicatorStatus(value) {
@@ -49,6 +52,8 @@ export function getRequiredActionLabel(row, type, context = {}) {
   if (type === "payout") {
     if (isAdmin) return null;
     const ackStatus = normalizeIndicatorStatus(row.acknowledgementStatus);
+    // Disputed payouts are paused under Finance review; signing is not next.
+    if (ackStatus === "disputed" || hasActiveDispute(row)) return null;
     if (ackStatus === "acknowledged") return null;
     if (ackStatus === "awaiting-acknowledgement" || !isPayoutAcknowledged(row)) {
       return "Sign to acknowledge payout";
@@ -58,6 +63,7 @@ export function getRequiredActionLabel(row, type, context = {}) {
 
   if (type === "reimbursement") {
     const status = normalizeStatus(row.displayStatus ?? row.status);
+    if (isOwner && hasActiveDispute(row)) return null;
     if (isOwner) {
       if (status === "revise") return "Edit & resubmit request";
       if (status === "granted" && !isPayoutAcknowledged(row)) {

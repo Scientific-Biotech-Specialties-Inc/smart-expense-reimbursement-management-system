@@ -22,8 +22,27 @@ export function statusLabel(status) {
     granted: "Granted",
     processing: "Processing",
     revise: "Needs Revision",
+    disputed: "Disputed",
   };
   return labels[normalizeStatus(status)] || "Pending";
+}
+
+/**
+ * True while a Funds Not Received dispute is active on the row.
+ * Reimbursement parent status stays 'granted' in the backend, so the
+ * dispute state lives on the nested payout (status / active_dispute);
+ * cash advances carry it on their own status / active_dispute.
+ */
+export function hasActiveDispute(item) {
+  const payout = item?.payout || {};
+  return Boolean(
+    item?.active_dispute ||
+      item?.activeDispute ||
+      payout.active_dispute ||
+      payout.activeDispute ||
+      String(item?.status || "").toLowerCase() === "disputed" ||
+      String(payout.status || "").toLowerCase() === "disputed",
+  );
 }
 
 function getSortValue(row, key) {
@@ -73,8 +92,12 @@ export function useReimbursementFilters(store) {
       quantityReport: 1,
       dateSubmitted: item.date || item.submitted_at || item.created_at,
       submittedBy: item.user?.name || item.submitted_by_name || "Employee",
-      displayStatus: normalizeStatus(item.status),
-      displayStatusLabel: statusLabel(item.status),
+      displayStatus: hasActiveDispute(item)
+        ? "disputed"
+        : normalizeStatus(item.status),
+      displayStatusLabel: hasActiveDispute(item)
+        ? "Disputed"
+        : statusLabel(item.status),
       fastTrackEligible: Boolean(item.fast_track_eligible),
       vendorAuditRequired: Boolean(item.vendor_audit_required),
       unverifiedVendors: Array.isArray(item.unverified_vendors)
