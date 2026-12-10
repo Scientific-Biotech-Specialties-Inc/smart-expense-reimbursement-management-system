@@ -183,7 +183,8 @@ const penaltyDeductionBreakdown = computed(() => {
       deduction: deducted,
       net,
       unpaidTotal: 0,
-      remainingAfter: 0,
+      remainingAfter:
+        rec.remaining_penalty_after ?? rec.payout?.remaining_penalty_after ?? null,
       allocations: Array.isArray(rec.penalty_settlements)
         ? rec.penalty_settlements
         : [],

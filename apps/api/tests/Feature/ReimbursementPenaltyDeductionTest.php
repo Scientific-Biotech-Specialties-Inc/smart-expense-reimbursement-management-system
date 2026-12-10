@@ -124,7 +124,8 @@ class ReimbursementPenaltyDeductionTest extends TestCase
             ->assertJsonPath('data.payout.amount', '800.00')
             ->assertJsonPath('data.payout.gross_amount', '1000.00')
             ->assertJsonPath('data.payout.penalty_deduction_amount', '200.00')
-            ->assertJsonPath('data.payout.payout_method', 'Card');
+            ->assertJsonPath('data.payout.payout_method', 'Card')
+            ->assertJsonPath('data.remaining_penalty_after', 0);
 
         // Cash advance outstanding balance reduced by penalty only (5200 -> 5000)
         $advance->refresh();
@@ -183,7 +184,13 @@ class ReimbursementPenaltyDeductionTest extends TestCase
             ->assertJsonPath('data.penalty_deduction_amount', '300.00')
             ->assertJsonPath('data.net_payout_amount', '0.00')
             ->assertJsonPath('data.payout.amount', '0.00')
-            ->assertJsonPath('data.payout.payout_method', 'Penalty Offset');
+            ->assertJsonPath('data.payout.payout_method', 'Penalty Offset')
+            ->assertJsonPath('data.remaining_penalty_after', 200);
+
+        // Granted detail fetch reports the overdue balance left after the deduction
+        $this->withHeaders($this->authHeaders($admin))->getJson("/api/reimbursements/{$firstClaim->id}")
+            ->assertOk()
+            ->assertJsonPath('remaining_penalty_after', 200);
 
         // Employee can still sign/acknowledge the PHP 0.00 Penalty Offset payout
         $ackRes = $this->withHeaders($this->authHeaders($employee))->postJson("/api/reimbursements/{$firstClaim->id}/acknowledge", [
