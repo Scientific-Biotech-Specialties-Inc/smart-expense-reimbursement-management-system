@@ -521,22 +521,20 @@ function formatPaymentMethod(payment) {
           </div>
 
           <div v-else class="mt-4 overflow-x-auto rounded-xl border border-slate-200">
-            <table data-testid="active-strikes-table" class="w-full min-w-[920px] text-left border-collapse">
+            <table data-testid="active-strikes-table" class="w-full min-w-[620px] text-left border-collapse">
               <thead>
                 <tr class="border-b border-slate-200 bg-slate-50">
-                  <th class="px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Strike</th>
-                  <th class="px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Reference</th>
-                  <th class="px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Reason</th>
-                  <th class="px-5 py-4 text-center text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Status</th>
-                  <th class="px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Issued</th>
-                  <th class="px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Cleared</th>
-                  <th class="px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Issued By</th>
-                  <th class="px-5 py-4 text-center text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Action</th>
+                  <th class="w-[18%] px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Strike</th>
+                  <th class="w-[15%] px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Reference</th>
+                  <th class="w-[30%] px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Reason</th>
+                  <th class="w-[12%] px-5 py-4 text-center text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Status</th>
+                  <th class="w-[13%] px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Issued</th>
+                  <th class="w-[12%] px-5 py-4 text-center text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Action</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100">
                 <tr v-if="paginatedStrikes.length === 0">
-                  <td colspan="8" class="px-5 py-8 text-center text-sm text-slate-500">
+                  <td colspan="6" class="px-5 py-8 text-center text-sm text-slate-500">
                     No strikes match your search or filters.
                   </td>
                 </tr>
@@ -545,22 +543,35 @@ function formatPaymentMethod(payment) {
                   :key="`${strikesTab}-${strike.id}`"
                   class="transition-colors duration-200 ease-out hover:bg-slate-50/80"
                 >
-                  <td class="px-5 py-5">
-                    <span class="block text-sm font-bold text-slate-800">
+                  <td class="px-5 py-5 max-w-0">
+                    <span
+                      class="block truncate text-sm font-bold text-slate-800"
+                      :title="formatTriggerType(strike.trigger_type)"
+                    >
                       {{ formatTriggerType(strike.trigger_type) }}
                     </span>
                   </td>
-                  <td class="px-5 py-5">
-                    <span class="block text-sm font-semibold text-slate-800 tabular-nums">
+                  <td class="px-5 py-5 max-w-[150px] sm:max-w-[180px]">
+                    <span
+                      class="block truncate text-sm font-semibold text-slate-800 tabular-nums"
+                      :title="strike.source_reference || undefined"
+                    >
                       {{ strike.source_reference || "—" }}
                     </span>
-                    <span class="mt-0.5 block text-xs text-slate-500">
+                    <span
+                      class="mt-0.5 block truncate text-xs text-slate-500"
+                      :title="formatSourceModule(strike.source_module)"
+                    >
                       {{ formatSourceModule(strike.source_module) }}
                     </span>
                   </td>
-                  <td class="px-5 py-5 max-w-[320px]">
-                    <p class="text-sm text-slate-700">{{ strike.reason }}</p>
-                    <p v-if="strike.resolution_note" class="mt-0.5 text-xs text-slate-500">
+                  <td class="px-5 py-5 max-w-0">
+                    <p class="block truncate text-sm text-slate-700" :title="strike.reason">{{ strike.reason }}</p>
+                    <p
+                      v-if="strike.resolution_note"
+                      class="mt-0.5 block truncate text-xs text-slate-500"
+                      :title="strike.resolution_note"
+                    >
                       Resolution note: {{ strike.resolution_note }}
                     </p>
                   </td>
@@ -569,12 +580,6 @@ function formatPaymentMethod(payment) {
                   </td>
                   <td class="px-5 py-5 text-sm whitespace-nowrap text-slate-600">
                     {{ formatMediumDate(strike.created_at) }}
-                  </td>
-                  <td class="px-5 py-5 text-sm whitespace-nowrap text-slate-600">
-                    {{ strike.resolved_at ? formatMediumDate(strike.resolved_at) : "—" }}
-                  </td>
-                  <td class="px-5 py-5 text-sm text-slate-600">
-                    {{ strike.issued_by_name || "—" }}
                   </td>
                   <td class="px-5 py-5 text-center">
                     <ActionDropdownMenu
