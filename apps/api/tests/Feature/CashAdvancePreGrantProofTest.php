@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Modules\CashAdvances\Jobs\GenerateCashAdvanceMaskedProofJob;
 use App\Modules\CashAdvances\Models\CashAdvance;
 use App\Modules\Reimbursements\Jobs\DispatchPayoutProofToAiService;
+use App\Modules\Shared\Services\ReportGeneratorService;
 use App\Modules\Reimbursements\Models\PayoutProof;
 use App\Modules\Users\Models\User;
 use Carbon\Carbon;
@@ -258,5 +260,123 @@ class CashAdvancePreGrantProofTest extends TestCase
             'reference_number' => 'CARD-REF-777',
             'payout_proof_id' => null,
         ]);
+    }
+
+    private function employeeToken(): string
+    {
+        return $this->generateMockToken([
+            'email' => $this->employee->email,
+            'role' => $this->employee->role,
+            'department' => $this->employee->department,
+            'first_name' => 'John',
+            'last_name' => 'Employee',
+        ]);
+    }
+
+    private function uploadPassingProof(CashAdvance $advance, string $ref): PayoutProof
+    {
+        $validPdf = $this->buildNativePdf($this->buildBankTransferPdfStream(
+            ref: $ref,
+            amount: 'PHP 5,000.00',
+            recipient: $this->employee->name,
+            last4: '9012',
+            date: now()->setTimezone('Asia/Manila')->format('M j, Y')
+        ));
+
+        $res = $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
+            ->post("/api/cash-advances/{$advance->id}/payout/pre-grant-proof", [
+                'proof' => UploadedFile::fake()->createWithContent('transfer.pdf', $validPdf),
+            ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('data.proof.content_match_status', PayoutProof::MATCH_PASSED);
+
+        return PayoutProof::findOrFail((int) $res->json('data.proof.id'));
+    }
+
+    private function disburseWithProof(CashAdvance $advance, int $proofId): void
+    {
+        $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
+            ->postJson("/api/cash-advances/{$advance->id}/disburse", [
+                'payout_method' => 'Bank Transfer',
+                'payout_proof_id' => $proofId,
+                'granter_signature' => 'data:image/png;base64,sig',
+                'password' => 'password',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'disbursed');
+    }
+
+    public function test_passed_cash_advance_proof_generates_masked_copy_and_role_scoped_proof_url(): void
+    {
+        Queue::fake();
+        Storage::fake('supabase');
+
+        $advance = $this->makeApprovedBankAdvance();
+        $proof = $this->uploadPassingProof($advance, 'CA-MASK-001');
+
+        Queue::assertPushed(GenerateCashAdvanceMaskedProofJob::class);
+
+        (new GenerateCashAdvanceMaskedProofJob($proof->id))
+            ->handle(app(ReportGeneratorService::class));
+
+        $proof->refresh();
+        $this->assertNotEmpty($proof->masked_file_path);
+        $this->assertTrue(Storage::disk('supabase')->exists($proof->masked_file_path));
+
+        $this->disburseWithProof($advance, $proof->id);
+
+        $empRes = $this->withHeaders(['Authorization' => 'Bearer ' . $this->employeeToken()])
+            ->getJson("/api/cash-advances/{$advance->id}/payout/proof-url")
+            ->assertOk()
+            ->assertJsonPath('data.visibility', 'masked')
+            ->assertJsonPath('data.proof_id', $proof->id);
+        $this->assertStringContainsString('payout-proofs/masked-ca/', $empRes->json('data.url'));
+
+        $finRes = $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
+            ->getJson("/api/cash-advances/{$advance->id}/payout/proof-url")
+            ->assertOk()
+            ->assertJsonPath('data.visibility', 'raw');
+        $this->assertStringContainsString('payout-proofs/pre-grant/cash-advance/', $finRes->json('data.url'));
+
+        $other = User::create([
+            'name' => 'Other Employee',
+            'email' => 'other.employee@example.com',
+            'role' => 'employee',
+            'grade' => 'L2',
+            'department' => 'Sales',
+        ]);
+        $otherToken = $this->generateMockToken([
+            'email' => $other->email,
+            'role' => 'employee',
+            'department' => 'Sales',
+            'first_name' => 'Other',
+            'last_name' => 'Employee',
+        ]);
+        $this->withHeaders(['Authorization' => 'Bearer ' . $otherToken])
+            ->getJson("/api/cash-advances/{$advance->id}/payout/proof-url")
+            ->assertStatus(403);
+    }
+
+    public function test_cash_advance_proof_url_employee_gets_404_until_masked_copy_exists(): void
+    {
+        Queue::fake();
+        Storage::fake('supabase');
+
+        $advance = $this->makeApprovedBankAdvance();
+        $proof = $this->uploadPassingProof($advance, 'CA-MASK-002');
+
+        // Masked job was pushed but never ran (Queue::fake), so no masked copy yet.
+        $this->assertEmpty($proof->fresh()->masked_file_path);
+
+        $this->disburseWithProof($advance, $proof->id);
+
+        $this->withHeaders(['Authorization' => 'Bearer ' . $this->employeeToken()])
+            ->getJson("/api/cash-advances/{$advance->id}/payout/proof-url")
+            ->assertStatus(404);
+
+        $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
+            ->getJson("/api/cash-advances/{$advance->id}/payout/proof-url")
+            ->assertOk()
+            ->assertJsonPath('data.visibility', 'raw');
     }
 }

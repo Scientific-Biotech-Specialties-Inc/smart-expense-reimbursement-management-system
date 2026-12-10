@@ -301,18 +301,19 @@ describe("PayoutView (G2-048 to G2-052)", () => {
     expect(text).not.toContain("#105");
   });
 
-  it("displays the 4 KPI summary cards accurately for the employee's granted payouts", () => {
+  it("displays the 5 KPI summary cards accurately for the employee's granted payouts", () => {
     const wrapper = mount(PayoutView);
     const kpiGrid = wrapper.findComponent(BaseKpiGrid);
     expect(kpiGrid.exists()).toBe(true);
 
     const kpis = kpiGrid.props("kpis");
-    expect(kpis).toHaveLength(4);
+    expect(kpis).toHaveLength(5);
     expect(kpis[0]).toMatchObject({ label: "Total Payouts", value: 2 });
     expect(kpis[1].label).toBe("Total Amount Received");
     expect(kpis[1].value).toContain("4,000.50");
     expect(kpis[2]).toMatchObject({ label: "Acknowledged", value: 1 });
     expect(kpis[3]).toMatchObject({ label: "Awaiting Acknowledgement", value: 1 });
+    expect(kpis[4]).toMatchObject({ label: "Disputed", value: 0 });
   });
 
   it("filters payouts by search query and acknowledgement status (G2-048 Task 3)", async () => {
@@ -323,6 +324,7 @@ describe("PayoutView (G2-048 to G2-052)", () => {
       "All",
       "Acknowledged",
       "Awaiting Acknowledgement",
+      "Disputed",
     ]);
 
     // Filter by Acknowledged
@@ -343,6 +345,99 @@ describe("PayoutView (G2-048 to G2-052)", () => {
     await nextTick();
     expect(wrapper.findComponent(PayoutsTable).props("rows")).toHaveLength(1);
     expect(wrapper.findComponent(PayoutsTable).props("rows")[0].id).toBe(101);
+  });
+
+  it("shows Disputed badge/KPI/filter for disputed reimbursement and cash advance payouts, excluding them from Awaiting", async () => {
+    const disputedReimbursement = {
+      id: 106,
+      user_id: "user-1",
+      submitted_by_name: "Employee One",
+      description: "Disputed Travel",
+      amount: "700.00",
+      currency: "PHP",
+      status: "granted",
+      date: "2026-10-06",
+      created_at: "2026-10-06T08:00:00Z",
+      updated_at: "2026-10-14T10:00:00Z",
+      payout: {
+        id: 6,
+        reimbursement_id: 106,
+        request_date: "2026-10-06",
+        approved_at: "2026-10-08T14:00:00Z",
+        granted_at: "2026-10-14T10:00:00Z",
+        approved_by: "Finance Manager",
+        granted_by: "Cashier Jane",
+        payout_method: "E-wallet",
+        amount: "700.00",
+        granter_signature: "data:image/png;base64,granterSig106",
+        employee_signature: null,
+        acknowledged_at: null,
+        status: "disputed",
+        active_dispute: { id: 55, status: "awaiting_official_pdf" },
+      },
+    };
+    const disputedCashAdvance = {
+      id: 205,
+      user_id: "user-1",
+      requester: { id: "user-1", name: "Employee One" },
+      purpose: "Disputed CA Trip",
+      amount: "900.00",
+      currency: "PHP",
+      status: "disputed",
+      date: "2026-10-07",
+      active_dispute: { id: 56, status: "open" },
+      disbursement: {
+        disbursement_date: "2026-10-15",
+        created_at: "2026-10-15T11:00:00Z",
+        payout_method: "E-wallet",
+        granted_by: "Cashier Maya",
+      },
+      payout: {
+        id: 12,
+        cash_advance_id: 205,
+        amount: "900.00",
+        granted_at: "2026-10-15T11:00:00Z",
+        employee_signature: null,
+        acknowledged_at: null,
+      },
+    };
+
+    mockItems.push(disputedReimbursement);
+    mockCashAdvanceItems.push(disputedCashAdvance);
+    try {
+      const wrapper = mount(PayoutView);
+      const table = wrapper.findComponent(PayoutsTable);
+      const rows = table.props("rows");
+
+      const row106 = rows.find((r) => r.id === 106);
+      const row205 = rows.find((r) => r.id === 205 && r.type === "cash_advance");
+      expect(row106.acknowledgementStatus).toBe("disputed");
+      expect(row106.acknowledgementLabel).toBe("Disputed");
+      expect(row205.acknowledgementStatus).toBe("disputed");
+      expect(wrapper.text()).toContain("Disputed");
+
+      // Employee own rows: 101 Acknowledged, 102 Awaiting, 106 + 205 Disputed.
+      // Disputed rows must not inflate the Awaiting count.
+      const kpis = wrapper.findComponent(BaseKpiGrid).props("kpis");
+      expect(kpis).toHaveLength(5);
+      expect(kpis[0]).toMatchObject({ label: "Total Payouts", value: 4 });
+      expect(kpis[2]).toMatchObject({ label: "Acknowledged", value: 1 });
+      expect(kpis[3]).toMatchObject({ label: "Awaiting Acknowledgement", value: 1 });
+      expect(kpis[4]).toMatchObject({ label: "Disputed", value: 2 });
+
+      // Disputed filter isolates exactly the disputed rows.
+      const toolbar = wrapper.findComponent(BaseUtilityToolbar);
+      await toolbar.vm.$emit("update:statusValue", "Disputed");
+      await nextTick();
+      const filtered = wrapper.findComponent(PayoutsTable).props("rows");
+      expect(filtered).toHaveLength(2);
+      expect(filtered.map((r) => r.id).sort()).toEqual([106, 205]);
+    } finally {
+      const idx = mockItems.findIndex((i) => i.id === 106);
+      if (idx >= 0) mockItems.splice(idx, 1);
+      const caIdx = mockCashAdvanceItems.findIndex((i) => i.id === 205);
+      if (caIdx >= 0) mockCashAdvanceItems.splice(caIdx, 1);
+    }
   });
 
   it("opens the PayoutDetailsModal with full payout details and granter signature on View action (G2-049)", async () => {
@@ -425,19 +520,20 @@ describe("PayoutView (G2-048 to G2-052)", () => {
     expect(empSigImg.attributes("src")).toBe("data:image/png;base64,empSig101");
   });
 
-  it("renders Admin Payout view with 3 KPI cards, Employee column, and all granted payouts (G2-051)", async () => {
+  it("renders Admin Payout view with 4 KPI cards, Employee column, and all granted payouts (G2-051)", async () => {
     authState.isAdmin = true;
     authState.user = { id: "admin-1", name: "Admin Manager" };
     const wrapper = mount(PayoutView);
 
-    // 3 KPI cards for admin: Total Payouts, Total Amount Released, Awaiting Acknowledgement
+    // 4 KPI cards for admin: Total Payouts, Total Amount Released, Awaiting Acknowledgement, Disputed
     const kpiGrid = wrapper.findComponent(BaseKpiGrid);
     const kpis = kpiGrid.props("kpis");
-    expect(kpis).toHaveLength(3);
+    expect(kpis).toHaveLength(4);
     expect(kpis[0]).toMatchObject({ label: "Total Payouts", value: 3 });
     expect(kpis[1].label).toBe("Total Amount Released");
     expect(kpis[1].value).toContain("9,000.50"); // 1500 + 2500.50 + 5000
     expect(kpis[2]).toMatchObject({ label: "Awaiting Acknowledgement", value: 2 });
+    expect(kpis[3]).toMatchObject({ label: "Disputed", value: 0 });
 
     // Table has Employee column and lists all 3 granted payouts
     const table = wrapper.findComponent(PayoutsTable);
@@ -541,6 +637,7 @@ describe("PayoutView (G2-048 to G2-052)", () => {
       expect(kpis[1].value).toContain("8,200.50"); // 1500 + 2500.50 + 3000 + 1200
       expect(kpis[2]).toMatchObject({ label: "Acknowledged", value: 2 });
       expect(kpis[3]).toMatchObject({ label: "Awaiting Acknowledgement", value: 2 });
+      expect(kpis[4]).toMatchObject({ label: "Disputed", value: 0 });
     });
 
     it("renders Type column and filters by Type (Reimbursement vs Cash Advance) and search query", async () => {
@@ -663,6 +760,7 @@ describe("PayoutView (G2-048 to G2-052)", () => {
       expect(kpis[0]).toMatchObject({ label: "Total Payouts", value: 6 });
       expect(kpis[1].value).toContain("17,700.50"); // 9000.50 + 3000 + 1200 + 4500
       expect(kpis[2]).toMatchObject({ label: "Awaiting Acknowledgement", value: 4 }); // 102, 105, 201, 204
+      expect(kpis[3]).toMatchObject({ label: "Disputed", value: 0 });
 
       const row204 = rows.find((r) => r.id === 204 && r.type === "cash_advance");
       expect(row204).toBeDefined();

@@ -70,6 +70,7 @@ services:
       - AI_SERVICE_API_KEY=${AI_SERVICE_API_KEY:-ocr-callback-key-change-me}
       - AI_SERVICE_CALLBACK_BASE_URL=http://serms_api:8000
       - AI_SERVICE_TIMEOUT=10
+      - AI_SERVICE_OCR_QUEUE_CONNECTION=database
       - CMS_CONTRACT_URL=${CMS_CONTRACT_URL:-http://contract-management:8000/api}
       - CMS_VENDOR_URL=${CMS_VENDOR_URL:-http://vendor-management:8000/api}
       - INTERNAL_SERVICE_SECRET=${INTERNAL_SERVICE_SECRET:-}
@@ -136,6 +137,7 @@ services:
       - AI_SERVICE_API_KEY=${AI_SERVICE_API_KEY:-ocr-callback-key-change-me}
       - AI_SERVICE_CALLBACK_BASE_URL=http://serms_api:8000
       - AI_SERVICE_TIMEOUT=10
+      - AI_SERVICE_OCR_QUEUE_CONNECTION=database
       - CMS_CONTRACT_URL=${CMS_CONTRACT_URL:-http://contract-management:8000/api}
       - CMS_VENDOR_URL=${CMS_VENDOR_URL:-http://vendor-management:8000/api}
       - INTERNAL_SERVICE_SECRET=${INTERNAL_SERVICE_SECRET:-}

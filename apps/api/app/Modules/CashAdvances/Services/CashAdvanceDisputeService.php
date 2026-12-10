@@ -750,6 +750,8 @@ class CashAdvanceDisputeService
                     $redisbursementProofId = (int) $proof->id;
 
                     if ($preparedProof['content_match_status'] === PayoutProof::MATCH_PASSED) {
+                        $redisburseProofId = (int) $proof->id;
+                        DB::afterCommit(static fn () => \App\Modules\CashAdvances\Jobs\GenerateCashAdvanceMaskedProofJob::dispatch($redisburseProofId));
                         $this->applyRedisburseToDisbursement($lockedAdvance, $lockedDisbursement, $proof, (int) $actor->id, $now);
                         $lockedAdvance->update(['status' => 'disbursed']);
                         $this->recordStatusHistory($lockedAdvance, 'disputed', 'disbursed', (int) $actor->id);

@@ -10,6 +10,9 @@ import GrantPayoutModal from "@/components/reimbursements/GrantPayoutModal.vue";
 import DecisionConfirmationModal from "@/components/base/DecisionConfirmationModal.vue";
 import { useCashAdvanceStore } from "@/stores/cashAdvance";
 import { useToast } from "@/composables/useToast";
+import BaseButton from "@/components/base/BaseButton.vue";
+import ImagePreviewModal from "@/components/base/ImagePreviewModal.vue";
+import { ShieldAlert } from "lucide-vue-next";
 
 const mockExportReport = vi.fn(() => Promise.resolve(true));
 vi.mock("@/composables/useReportExport", () => ({
@@ -941,7 +944,16 @@ describe("CashAdvanceDetailsModal — GrantPayoutModal Disbursement Flow", () =>
       status: "disputed",
       active_dispute: { id: 9, status: "open" },
     });
-    expect(adminWrapper.find('[data-testid="review-cash-advance-dispute-btn"]').exists()).toBe(true);
+    const reviewBtn = adminWrapper.find('[data-testid="review-cash-advance-dispute-btn"]');
+    expect(reviewBtn.exists()).toBe(true);
+
+    // Same design as reimbursement/payout Review Dispute buttons: primary + ShieldAlert.
+    const reviewButton = adminWrapper
+      .findAllComponents(BaseButton)
+      .find((c) => c.attributes("data-testid") === "review-cash-advance-dispute-btn");
+    expect(reviewButton).toBeDefined();
+    expect(reviewButton.props("variant")).toBe("primary");
+    expect(reviewBtn.findComponent(ShieldAlert).exists()).toBe(true);
 
     mockAuth.isAdmin = false;
     mockAuth.user = { id: 10, name: "Jane Doe" };
@@ -951,6 +963,97 @@ describe("CashAdvanceDetailsModal — GrantPayoutModal Disbursement Flow", () =>
       active_dispute: { id: 9, status: "awaiting_official_pdf" },
     });
     expect(empWrapper.find('[data-testid="upload-cash-advance-official-pdf-btn"]').exists()).toBe(true);
+  });
+
+  it("shows Proof of Payment tab for admins when a disbursement proof exists and opens the PDF via View Proof", async () => {
+    mockAuth.isAdmin = true;
+    mockAuth.user = { id: 99, name: "Admin User" };
+    const store = useCashAdvanceStore();
+    store.fetchPayoutProofUrl = vi.fn().mockResolvedValue({
+      url: "https://example.test/ca-proof.pdf",
+      mime_type: "application/pdf",
+    });
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+
+    try {
+      const wrapper = mountWithStubs({
+        ...approvedAdvance,
+        status: "disbursed",
+        disbursement: {
+          channel: "Bank Transfer",
+          payout_method: "Bank Transfer",
+          reference_number: "SEED-CA-PROOF-1",
+          disbursement_date: "2026-12-10",
+        },
+        latest_pre_grant_proof: {
+          id: 32,
+          proof_stage: "disbursement",
+          reference_number: "SEED-CA-PROOF-1",
+          mime_type: "application/pdf",
+          created_at: "2026-12-10T09:00:00Z",
+        },
+      });
+
+      const tab = wrapper.find('[data-testid="modal-tab-proof"]');
+      expect(tab.exists()).toBe(true);
+      expect(tab.text()).toContain("Proof of Payment");
+
+      await tab.trigger("click");
+      const panel = wrapper.find('[data-testid="proof-of-payment-panel"]');
+      expect(panel.exists()).toBe(true);
+      expect(panel.text()).toContain("SEED-CA-PROOF-1");
+      expect(panel.text()).toContain("Raw");
+
+      await wrapper.find('[data-testid="view-cash-advance-proof-btn"]').trigger("click");
+      expect(store.fetchPayoutProofUrl).toHaveBeenCalledWith(61);
+      expect(openSpy).toHaveBeenCalledWith(
+        "https://example.test/ca-proof.pdf",
+        "_blank",
+        "noopener,noreferrer",
+      );
+    } finally {
+      openSpy.mockRestore();
+    }
+  });
+
+  it("shows Proof of Payment tab to the employee owner as Masked Copy and previews image proofs", async () => {
+    mockAuth.isAdmin = false;
+    mockAuth.user = { id: 10, name: "Juan Dela Cruz" };
+    const store = useCashAdvanceStore();
+    store.fetchPayoutProofUrl = vi.fn().mockResolvedValue({
+      url: "https://example.test/ca-proof.png",
+      mime_type: "image/png",
+    });
+
+    const wrapper = mountWithStubs({
+      ...approvedAdvance,
+      status: "disbursed",
+      latest_pre_grant_proof: {
+        id: 32,
+        proof_stage: "disbursement",
+        reference_number: "SEED-CA-PROOF-1",
+        mime_type: "image/png",
+        created_at: "2026-12-10T09:00:00Z",
+      },
+    });
+
+    await wrapper.find('[data-testid="modal-tab-proof"]').trigger("click");
+    const panel = wrapper.find('[data-testid="proof-of-payment-panel"]');
+    expect(panel.text()).toContain("Masked Copy");
+
+    await wrapper.find('[data-testid="view-cash-advance-proof-btn"]').trigger("click");
+    expect(store.fetchPayoutProofUrl).toHaveBeenCalledWith(61);
+    expect(wrapper.findComponent(ImagePreviewModal).props("src")).toBe(
+      "https://example.test/ca-proof.png",
+    );
+  });
+
+  it("hides Proof of Payment tab when no disbursement proof exists", () => {
+    mockAuth.isAdmin = true;
+    mockAuth.user = { id: 99, name: "Admin User" };
+
+    const wrapper = mountWithStubs({ ...approvedAdvance, status: "disbursed" });
+    expect(wrapper.find('[data-testid="modal-tab-proof"]').exists()).toBe(false);
   });
 
   it("submits payout payload via store.disburseRequest, shows success toast, closes modals on confirm", async () => {

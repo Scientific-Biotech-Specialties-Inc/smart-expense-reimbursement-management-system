@@ -25,7 +25,7 @@ const props = defineProps({
   },
   remainingPenaltyAfter: {
     type: Number,
-    default: 0,
+    default: null,
   },
   allocations: {
     type: Array,
@@ -46,8 +46,18 @@ const safeDeduction = computed(() => Math.max(0, Number(props.deductionAmount) |
 const safeNet = computed(() => Math.max(0, Number(props.netPayoutAmount) || 0));
 const safeUnpaid = computed(() => Math.max(0, Number(props.unpaidPenaltyTotal) || 0));
 const safeRemainingAfter = computed(() =>
-  Math.max(0, Number(props.remainingPenaltyAfter) || 0),
+  props.remainingPenaltyAfter === null || props.remainingPenaltyAfter === undefined
+    ? null
+    : Math.max(0, Number(props.remainingPenaltyAfter) || 0),
 );
+
+// Overdue left = unpaid overdue charges minus what this reimbursement deducts (never below 0).
+const overdueLeft = computed(() => {
+  if (safeUnpaid.value > 0) {
+    return Math.round(Math.max(0, safeUnpaid.value - safeDeduction.value) * 100) / 100;
+  }
+  return safeRemainingAfter.value;
+});
 
 const shouldRender = computed(
   () => safeDeduction.value > 0 || (!props.isLocked && safeUnpaid.value > 0),
@@ -117,11 +127,26 @@ const isFullOffset = computed(
           {{ formatAmount(safeNet, currency) }}
         </dd>
       </div>
+
+      <div
+        v-if="overdueLeft !== null"
+        class="flex items-baseline justify-between gap-4"
+        data-testid="penalty-overdue-left"
+      >
+        <dt class="text-slate-600">Overdue left</dt>
+        <dd
+          class="font-medium"
+          :class="overdueLeft > 0 ? 'text-rose-700' : 'text-emerald-700'"
+          data-testid="penalty-overdue-left-amount"
+        >
+          {{ formatAmount(overdueLeft, currency) }}
+        </dd>
+      </div>
     </dl>
 
-    <!-- Applied Cash Advances & Carry-Forward -->
+    <!-- Applied Cash Advances -->
     <div
-      v-if="allocations.length > 0 || (!isLocked && safeRemainingAfter > 0)"
+      v-if="allocations.length > 0"
       class="rounded-lg bg-slate-50 px-4 py-3 space-y-2 text-xs tabular-nums"
     >
       <div
@@ -145,14 +170,6 @@ const isFullOffset = computed(
         </div>
       </div>
 
-      <p
-        v-if="!isLocked && safeRemainingAfter > 0"
-        data-testid="penalty-remaining-note"
-        class="text-slate-500"
-        :class="allocations.length > 0 ? 'pt-2 border-t border-slate-200/80' : ''"
-      >
-        {{ formatAmount(safeRemainingAfter, currency) }} penalty balance remains after this payout
-      </p>
     </div>
   </section>
 </template>

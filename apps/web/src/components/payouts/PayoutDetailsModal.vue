@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { getActivePinia } from "pinia";
 import { useAuthStore } from "@/stores/auth";
 import { useReimbursementStore } from "@/stores/reimbursement";
+import { useCashAdvanceStore } from "@/stores/cashAdvance";
 import { useToast } from "@/composables/useToast";
 import { formatAmount, formatDate } from "@/utils/formatters";
 import { validatePayoutProofFile } from "@/utils/fileUtils";
@@ -29,6 +30,7 @@ import { X, PenTool, CheckCircle2, FileText, AlertTriangle, ShieldAlert, RotateC
 
 const auth = getActivePinia() ? useAuthStore() : null;
 const reimbursementStore = getActivePinia() ? useReimbursementStore() : null;
+const cashAdvanceStore = getActivePinia() ? useCashAdvanceStore() : null;
 const { addToast } = useToast();
 
 const props = defineProps({
@@ -265,6 +267,15 @@ const payoutGrossAmount = computed(() =>
   ),
 );
 
+const payoutRemainingPenalty = computed(() => {
+  const raw =
+    props.record?.remaining_penalty_after ??
+    props.record?.payout?.remaining_penalty_after ??
+    props.record?.remainingPenaltyAfter ??
+    null;
+  return raw === null || raw === undefined ? null : Math.max(0, Number(raw) || 0);
+});
+
 const payoutPenaltySettlements = computed(() =>
   Array.isArray(props.record?.penaltySettlements)
     ? props.record.penaltySettlements
@@ -305,11 +316,13 @@ function handleConfirmReceipt() {
 
 async function handleViewProof() {
   const recordId = props.record?.rawId ?? props.record?.id;
-  if (!recordId || !reimbursementStore?.fetchPayoutProofUrl || isProofLoading.value) return;
+  const proofStore =
+    props.record?.type === "cash_advance" ? cashAdvanceStore : reimbursementStore;
+  if (!recordId || !proofStore?.fetchPayoutProofUrl || isProofLoading.value) return;
   isProofLoading.value = true;
   proofLoadError.value = "";
   try {
-    const payload = await reimbursementStore.fetchPayoutProofUrl(recordId);
+    const payload = await proofStore.fetchPayoutProofUrl(recordId);
     const url = payload?.url;
     const mime = String(payload?.mime_type || "").toLowerCase();
     if (!url) throw new Error("Proof URL unavailable.");
@@ -709,6 +722,7 @@ async function handleUploadOfficialPdf() {
               :gross-amount="payoutGrossAmount"
               :deduction-amount="payoutPenaltyDeduction"
               :net-payout-amount="Number(record.amount || 0)"
+              :remaining-penalty-after="payoutRemainingPenalty"
               :allocations="payoutPenaltySettlements"
               :currency="record.currency || 'PHP'"
               :is-locked="true"

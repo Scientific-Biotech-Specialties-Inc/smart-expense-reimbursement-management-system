@@ -19,6 +19,9 @@ import { useReportExport } from "@/composables/useReportExport";
 import { useHorizontalScroll } from "@/composables/useHorizontalScroll";
 import { useToast } from "@/composables/useToast";
 import { downloadSbsiReportPdf } from "@/utils/sbsiPdfGenerator";
+import { getActivePinia } from "pinia";
+import { useReimbursementStore } from "@/stores/reimbursement";
+import ImagePreviewModal from "@/components/base/ImagePreviewModal.vue";
 import {
   CA_SIGNING_GRACE_DAYS,
   computeSigningDeadline,
@@ -35,6 +38,7 @@ import {
   Pencil,
   RotateCcw,
   XCircle,
+  ShieldAlert,
   ShieldCheck,
 } from "lucide-vue-next";
 
@@ -58,12 +62,18 @@ const emit = defineEmits([
   "revert",
   "edit",
   "open-payout",
+  "review-dispute",
 ]);
 
 const auth = useAuthStore();
+const reimbursementStore = getActivePinia() ? useReimbursementStore() : null;
 const { isExporting, exportReport } = useReportExport();
 const { addToast } = useToast();
 const previewReportOpen = ref(false);
+const isProofLoading = ref(false);
+const proofLoadError = ref("");
+const previewImageUrl = ref("");
+const isPreviewOpen = ref(false);
 
 const isOwnSubmission = computed(() => {
   const currentUserId = auth.user?.id;
@@ -173,7 +183,8 @@ const penaltyDeductionBreakdown = computed(() => {
       deduction: deducted,
       net,
       unpaidTotal: 0,
-      remainingAfter: 0,
+      remainingAfter:
+        rec.remaining_penalty_after ?? rec.payout?.remaining_penalty_after ?? null,
       allocations: Array.isArray(rec.penalty_settlements)
         ? rec.penalty_settlements
         : [],
@@ -216,6 +227,17 @@ const canAcknowledgeFromCurrentView = computed(() =>
     isGrantedStatus.value &&
     !isPayoutAcknowledged(props.viewingRecord),
   ),
+);
+
+const activeDispute = computed(
+  () =>
+    props.viewingRecord?.payout?.active_dispute ||
+    props.viewingRecord?.payout?.activeDispute ||
+    null,
+);
+
+const canReviewDispute = computed(() =>
+  Boolean(auth.isAdmin && activeDispute.value?.id),
 );
 
 const isAwaitingSignature = computed(() =>
@@ -281,20 +303,58 @@ watch(
 
 const activeReceiptItems = computed(() => props.viewingRecord?.receipts || []);
 
-const modalTabs = computed(() => [
-  {
-    key: "receipts",
-    label: "Receipts",
-    count: activeReceiptItems.value.length,
-  },
-  { key: "report", label: "Report Attachment" },
-  { key: "signatures", label: "Signatures" },
-  {
-    key: "audit",
-    label: "Audit Trail",
-    count: (props.viewingRecord?.audit_trail || []).length,
-  },
-]);
+const disbursementProof = computed(
+  () =>
+    props.viewingRecord?.payout?.latest_disbursement_proof ||
+    props.viewingRecord?.payout?.latestDisbursementProof ||
+    null,
+);
+
+async function handleViewProof() {
+  const recordId = props.viewingRecord?.id;
+  if (!recordId || !reimbursementStore?.fetchPayoutProofUrl || isProofLoading.value) return;
+  isProofLoading.value = true;
+  proofLoadError.value = "";
+  try {
+    const payload = await reimbursementStore.fetchPayoutProofUrl(recordId);
+    const url = payload?.url;
+    const mime = String(payload?.mime_type || "").toLowerCase();
+    if (!url) throw new Error("Proof URL unavailable.");
+    if (mime.startsWith("image/")) {
+      previewImageUrl.value = url;
+      isPreviewOpen.value = true;
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  } catch (e) {
+    proofLoadError.value = e.message || "Unable to load disbursement proof.";
+  } finally {
+    isProofLoading.value = false;
+  }
+}
+
+const modalTabs = computed(() => {
+  const tabs = [
+    {
+      key: "receipts",
+      label: "Receipts",
+      count: activeReceiptItems.value.length,
+    },
+    { key: "report", label: "Report Attachment" },
+  ];
+  if (disbursementProof.value) {
+    tabs.push({ key: "proof", label: "Proof of Payment" });
+  }
+  tabs.push(
+    { key: "signatures", label: "Signatures" },
+    {
+      key: "audit",
+      label: "Audit Trail",
+      count: (props.viewingRecord?.audit_trail || []).length,
+    },
+  );
+  return tabs;
+});
 
 const hasReportAttachment = computed(() =>
   Boolean(
@@ -1178,6 +1238,74 @@ const adminFooterActions = computed(() => [
                 </div>
               </div>
 
+              <!-- Panel: Proof of Payment -->
+              <div
+                v-else-if="activeTab === 'proof' && disbursementProof"
+                data-testid="proof-of-payment-panel"
+                class="rounded-xl border border-slate-200 bg-slate-50/50 p-4"
+              >
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div
+                      class="h-9 w-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0"
+                    >
+                      <FileText class="w-4 h-4" />
+                    </div>
+                    <div class="min-w-0">
+                      <p class="text-sm font-medium text-slate-800">
+                        Disbursement Proof ({{ auth.isAdmin ? "Raw" : "Masked Copy" }})
+                      </p>
+                      <p class="text-xs text-slate-500">
+                        {{ disbursementProof.proof_stage === "redisbursement" ? "Re-disbursement" : "Disbursement" }}
+                        <template v-if="disbursementProof.reference_number">
+                          · {{ disbursementProof.reference_number }}
+                        </template>
+                      </p>
+                    </div>
+                  </div>
+                  <BaseButton
+                    data-testid="view-proof-of-payment-btn"
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    :loading="isProofLoading"
+                    @click="handleViewProof"
+                  >
+                    <Eye class="w-3.5 h-3.5" />
+                    <span>View Proof</span>
+                  </BaseButton>
+                </div>
+                <dl class="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
+                  <div>
+                    <dt class="text-[11px] uppercase tracking-wide text-slate-400">Amount</dt>
+                    <dd class="font-medium text-slate-800">
+                      {{ formatAmount(viewingRecord.payout?.amount ?? viewingRecord.amount, viewingRecord.currency || "PHP") }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt class="text-[11px] uppercase tracking-wide text-slate-400">Payout Method</dt>
+                    <dd class="font-medium text-slate-800">
+                      {{ viewingRecord.payout?.payout_method || "—" }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt class="text-[11px] uppercase tracking-wide text-slate-400">Date Uploaded</dt>
+                    <dd class="font-medium text-slate-800">
+                      {{ disbursementProof.created_at ? formatDate(disbursementProof.created_at) : "—" }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt class="text-[11px] uppercase tracking-wide text-slate-400">Reference No.</dt>
+                    <dd class="font-medium text-slate-800">
+                      {{ disbursementProof.reference_number || "—" }}
+                    </dd>
+                  </div>
+                </dl>
+                <p v-if="proofLoadError" class="mt-3 text-xs text-red-600" role="alert">
+                  {{ proofLoadError }}
+                </p>
+              </div>
+
               <!-- Panel: Signatures -->
               <div
                 v-else-if="activeTab === 'signatures'"
@@ -1334,9 +1462,29 @@ const adminFooterActions = computed(() => [
           </button>
         </footer>
 
+        <!-- Footer Actions (Admin: Disputed → Review Dispute) -->
+        <footer
+          v-if="viewingRecord && canReviewDispute"
+          class="px-6 py-4 border-t border-slate-100 shrink-0 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p class="text-sm text-slate-600 text-center sm:text-left">
+            Funds not received dispute is under Finance review.
+          </p>
+          <BaseButton
+            data-testid="review-dispute-btn"
+            variant="primary"
+            type="button"
+            class="sm:w-auto"
+            @click="emit('review-dispute', activeDispute.id)"
+          >
+            <ShieldAlert class="w-4 h-4" />
+            <span>Review Dispute</span>
+          </BaseButton>
+        </footer>
+
         <!-- Footer Actions (Owner: Granted → Acknowledge Payout) -->
         <footer
-          v-if="viewingRecord && canAcknowledgeFromCurrentView"
+          v-if="viewingRecord && canAcknowledgeFromCurrentView && !activeDispute"
           data-testid="reimbursement-acknowledge-footer"
           class="px-6 py-4 border-t border-slate-100 shrink-0 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
         >
@@ -1357,6 +1505,12 @@ const adminFooterActions = computed(() => [
       </div>
     </div>
   </Transition>
+
+  <ImagePreviewModal
+    v-model="isPreviewOpen"
+    :src="previewImageUrl"
+    title="Proof of Payment"
+  />
 
   <SbsiReportPreviewModal
     v-if="viewingRecord"

@@ -114,14 +114,13 @@ class ReimbursementService
             })
             ->values();
 
-        $pendingUserIds = $reimbursements
-            ->filter(fn (Reimbursement $r) => $r->status !== 'granted')
+        $userIds = $reimbursements
             ->pluck('user_id')
             ->unique()
             ->values()
             ->all();
 
-        $unpaidByUser = app(PenaltyPaymentService::class)->getUnpaidPenaltyTotalsByUser($pendingUserIds);
+        $unpaidByUser = app(PenaltyPaymentService::class)->getUnpaidPenaltyTotalsByUser($userIds);
 
         foreach ($reimbursements as $reimbursement) {
             $this->attachPenaltyDetails($reimbursement, false, $unpaidByUser);
@@ -167,6 +166,18 @@ class ReimbursementService
                 'created_at' => $p->created_at?->toIso8601String(),
             ])->values()->all());
             $reimbursement->setAttribute('penalty_deduction_preview', null);
+
+            // Live overdue balance left after this deduction. Detail fetches run
+            // one aggregate query; the list path reuses its bulk unpaid map.
+            if ($includeAllocations) {
+                $remaining = app(PenaltyPaymentService::class)
+                    ->getUnpaidPenaltyTotalsByUser([(int) $reimbursement->user_id])[(int) $reimbursement->user_id] ?? 0.0;
+                $reimbursement->setAttribute('remaining_penalty_after', round((float) $remaining, 2));
+            } elseif ($unpaidByUser !== null) {
+                $remaining = $unpaidByUser[(int) $reimbursement->user_id] ?? 0.0;
+                $reimbursement->setAttribute('remaining_penalty_after', round((float) $remaining, 2));
+            }
+
             return;
         }
 

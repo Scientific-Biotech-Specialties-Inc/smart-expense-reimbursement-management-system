@@ -5,7 +5,16 @@ import ReimbursementDetailsModal from "./ReimbursementDetailsModal.vue";
 import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
 import DaysLeftBadge from "@/components/base/DaysLeftBadge.vue";
 import SbsiReportPreviewModal from "@/components/base/SbsiReportPreviewModal.vue";
+import ImagePreviewModal from "@/components/base/ImagePreviewModal.vue";
 import * as pdfGen from "@/utils/sbsiPdfGenerator";
+import { createPinia, setActivePinia } from "pinia";
+
+const mockFetchPayoutProofUrl = vi.fn();
+vi.mock("@/stores/reimbursement", () => ({
+  useReimbursementStore: () => ({
+    fetchPayoutProofUrl: mockFetchPayoutProofUrl,
+  }),
+}));
 
 const authState = {
   isAdmin: true,
@@ -1063,5 +1072,200 @@ describe("ReimbursementDetailsModal — Edit & Resubmit button for revised reimb
       });
       expect(pending.findComponent(DaysLeftBadge).exists()).toBe(false);
     });
+  });
+});
+
+describe("ReimbursementDetailsModal — Review Dispute footer button", () => {
+  const mountDetails = (viewingRecord) =>
+    mount(ReimbursementDetailsModal, {
+      props: { viewingRecord, modalLoading: false },
+      global: {
+        stubs: {
+          StatusBadge: true,
+          BaseReceiptImage: true,
+        },
+      },
+    });
+
+  const disputedRecord = {
+    id: 220,
+    user_id: 10,
+    status: "granted",
+    description: "Disputed travel claim",
+    amount: 1800,
+    receipts: [],
+    payout: {
+      id: 21,
+      status: "disputed",
+      payout_method: "E-wallet",
+      granted_at: "2026-11-20T00:00:00Z",
+      employee_signature: null,
+      acknowledged_at: null,
+      active_dispute: { id: 33, status: "awaiting_official_pdf" },
+    },
+  };
+
+  it("shows Review Dispute in the footer for admins while a dispute is active and emits review-dispute with the dispute id", async () => {
+    authState.isAdmin = true;
+    authState.user = { id: "admin-1", name: "Admin User" };
+
+    const wrapper = mountDetails(disputedRecord);
+    const btn = wrapper.find('[data-testid="review-dispute-btn"]');
+    expect(btn.exists()).toBe(true);
+    expect(btn.text()).toContain("Review Dispute");
+
+    await btn.trigger("click");
+    expect(wrapper.emitted("review-dispute")?.[0]).toEqual([33]);
+  });
+
+  it("hides Review Dispute for employees and for admins when no dispute is active", () => {
+    authState.isAdmin = false;
+    authState.user = { id: 10, name: "Juan Dela Cruz" };
+    const employeeWrapper = mountDetails(disputedRecord);
+    expect(
+      employeeWrapper.find('[data-testid="review-dispute-btn"]').exists(),
+    ).toBe(false);
+
+    authState.isAdmin = true;
+    authState.user = { id: "admin-1", name: "Admin User" };
+    const noDisputeWrapper = mountDetails({
+      ...disputedRecord,
+      payout: { ...disputedRecord.payout, status: "disbursed", active_dispute: undefined },
+    });
+    expect(
+      noDisputeWrapper.find('[data-testid="review-dispute-btn"]').exists(),
+    ).toBe(false);
+  });
+
+  it("hides the Acknowledge footer while the payout is disputed", () => {
+    authState.isAdmin = false;
+    authState.user = { id: 10, name: "Juan Dela Cruz" };
+
+    const wrapper = mountDetails(disputedRecord);
+    expect(
+      wrapper.find('[data-testid="open-payout-acknowledge-btn"]').exists(),
+    ).toBe(false);
+  });
+});
+
+describe("ReimbursementDetailsModal — Proof of Payment tab", () => {
+  const mountDetails = (viewingRecord) =>
+    mount(ReimbursementDetailsModal, {
+      props: { viewingRecord, modalLoading: false },
+      global: {
+        stubs: {
+          StatusBadge: true,
+          BaseReceiptImage: true,
+        },
+      },
+    });
+
+  const grantedWithProof = {
+    id: 230,
+    user_id: 10,
+    status: "granted",
+    description: "Disbursed claim",
+    amount: 5000,
+    currency: "PHP",
+    receipts: [],
+    payout: {
+      id: 31,
+      status: "disbursed",
+      payout_method: "E-wallet",
+      amount: 5000,
+      granted_at: "2026-11-20T00:00:00Z",
+      employee_signature: null,
+      acknowledged_at: null,
+      latest_disbursement_proof: {
+        id: 77,
+        proof_stage: "disbursement",
+        reference_number: "REF-2026-001",
+        mime_type: "application/pdf",
+        created_at: "2026-11-20T09:00:00Z",
+      },
+    },
+  };
+
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    mockFetchPayoutProofUrl.mockReset();
+  });
+
+  it("shows the Proof of Payment tab for admins when a disbursement proof exists and opens the PDF via View Proof", async () => {
+    authState.isAdmin = true;
+    authState.user = { id: "admin-1", name: "Admin User" };
+    mockFetchPayoutProofUrl.mockResolvedValue({
+      url: "https://example.test/proof.pdf",
+      mime_type: "application/pdf",
+    });
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+
+    try {
+      const wrapper = mountDetails(grantedWithProof);
+      const tab = wrapper.find('[data-testid="modal-tab-proof"]');
+      expect(tab.exists()).toBe(true);
+      expect(tab.text()).toContain("Proof of Payment");
+
+      await tab.trigger("click");
+      const panel = wrapper.find('[data-testid="proof-of-payment-panel"]');
+      expect(panel.exists()).toBe(true);
+      expect(panel.text()).toContain("REF-2026-001");
+      expect(panel.text()).toContain("Raw");
+
+      await wrapper
+        .find('[data-testid="view-proof-of-payment-btn"]')
+        .trigger("click");
+      expect(mockFetchPayoutProofUrl).toHaveBeenCalledWith(230);
+      expect(openSpy).toHaveBeenCalledWith(
+        "https://example.test/proof.pdf",
+        "_blank",
+        "noopener,noreferrer",
+      );
+    } finally {
+      openSpy.mockRestore();
+    }
+  });
+
+  it("shows the Proof of Payment tab to the employee owner as Masked Copy and previews image proofs", async () => {
+    authState.isAdmin = false;
+    authState.user = { id: 10, name: "Juan Dela Cruz" };
+    mockFetchPayoutProofUrl.mockResolvedValue({
+      url: "https://example.test/proof.png",
+      mime_type: "image/png",
+    });
+
+    const wrapper = mountDetails({
+      ...grantedWithProof,
+      payout: {
+        ...grantedWithProof.payout,
+        latest_disbursement_proof: {
+          ...grantedWithProof.payout.latest_disbursement_proof,
+          mime_type: "image/png",
+        },
+      },
+    });
+
+    await wrapper.find('[data-testid="modal-tab-proof"]').trigger("click");
+    const panel = wrapper.find('[data-testid="proof-of-payment-panel"]');
+    expect(panel.text()).toContain("Masked Copy");
+
+    await wrapper
+      .find('[data-testid="view-proof-of-payment-btn"]')
+      .trigger("click");
+    expect(mockFetchPayoutProofUrl).toHaveBeenCalledWith(230);
+    expect(
+      wrapper.findComponent(ImagePreviewModal).props("src"),
+    ).toBe("https://example.test/proof.png");
+  });
+
+  it("hides the Proof of Payment tab when no disbursement proof exists", () => {
+    authState.isAdmin = true;
+    authState.user = { id: "admin-1", name: "Admin User" };
+
+    const wrapper = mountDetails({
+      ...grantedWithProof,
+      payout: { ...grantedWithProof.payout, latest_disbursement_proof: undefined },
+    });
+    expect(wrapper.find('[data-testid="modal-tab-proof"]').exists()).toBe(false);
   });
 });

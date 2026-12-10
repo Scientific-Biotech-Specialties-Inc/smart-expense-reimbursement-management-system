@@ -1,11 +1,14 @@
 <script setup>
-import { ref, computed, onMounted } from "vue";
-import { useRouter } from "vue-router";
+import { ref, computed, onMounted, watch } from "vue";
+import { useRouter, useRoute } from "vue-router";
 import { usePenaltyStore } from "@/stores/penalty";
-import PenaltyStatusBanner from "@/components/penalties/PenaltyStatusBanner.vue";
+import BaseUtilityToolbar from "@/components/base/BaseUtilityToolbar.vue";
+import BaseFilterTabs from "@/components/base/BaseFilterTabs.vue";
+import BasePagination from "@/components/base/BasePagination.vue";
+import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
 import PenaltySettlementModal from "@/components/penalties/PenaltySettlementModal.vue";
+import PenaltyStrikeDetailsModal from "@/components/penalties/PenaltyStrikeDetailsModal.vue";
 import BaseKpiGrid from "@/components/base/BaseKpiGrid.vue";
-import BaseButton from "@/components/base/BaseButton.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
 import SkeletonLoader from "@/components/base/SkeletonLoader.vue";
 import {
@@ -14,22 +17,41 @@ import {
   formatSourceModule,
   formatTriggerType,
 } from "@/utils/penaltyFormatters";
-import { ArrowRight, CheckCircle2, CreditCard, RotateCcw } from "lucide-vue-next";
+import { ArrowRight, CheckCircle2, CreditCard, Eye, RotateCcw } from "lucide-vue-next";
 
 const router = useRouter();
+const route = useRoute();
 const penaltyStore = usePenaltyStore();
 
 const settlingItem = ref(null);
 const settlementModalOpen = ref(false);
+const viewingStrike = ref(null);
 
-onMounted(() => {
-  penaltyStore.fetchMyPenalties().catch(() => {});
+onMounted(async () => {
+  await penaltyStore.fetchMyPenalties().catch(() => {});
+  const settleAdvanceId = route.query.settle_cash_advance_id;
+  if (
+    settleAdvanceId === undefined ||
+    settleAdvanceId === null ||
+    settleAdvanceId === ""
+  ) {
+    return;
+  }
+  router.replace({ name: "Penalties", query: {} });
+  const item = (
+    penaltyStore.overdueMonetaryPenalties?.overdue_requests || []
+  ).find(
+    (request) => String(request.cash_advance_id) === String(settleAdvanceId),
+  );
+  if (
+    item &&
+    Number(item.unpaid_penalty) > 0 &&
+    item.settlement_status !== "pending_verification"
+  ) {
+    await openSettleModal(item);
+  }
 });
 
-const activeStrikesCount = computed(() => Number(penaltyStore.activeStrikesCount ?? 0));
-const standing = computed(
-  () => penaltyStore.standing || (activeStrikesCount.value >= 1 ? "penalized" : "clear"),
-);
 const monetaryTotal = computed(
   () => penaltyStore.overdueMonetaryPenalties?.unpaid_total ?? penaltyStore.overdueMonetaryPenalties?.total_amount ?? 0,
 );
@@ -42,15 +64,122 @@ const monetaryPaidTotal = computed(
 const overdueRequests = computed(
   () => penaltyStore.overdueMonetaryPenalties?.overdue_requests ?? [],
 );
-const totalStrikesCount = computed(
-  () => activeStrikesCount.value + (penaltyStore.historyStrikes?.length ?? 0),
-);
 const monetaryRecords = computed(
   () => penaltyStore.overdueMonetaryPenalties?.records ?? [],
 );
 const monetaryPayments = computed(
   () => penaltyStore.overdueMonetaryPenalties?.payments ?? [],
 );
+
+// --- Table search / filter / sort / pagination (client-side, other-pages pattern) ---
+const PAGE_SIZE = 10;
+
+const CHARGE_STATUS_OPTIONS = ["All", "Unsettled", "Pending Verification", "Rejected", "Settled"];
+const CHARGE_STATUS_FILTER = {
+  All: null,
+  Unsettled: "unsettled",
+  "Pending Verification": "pending_verification",
+  Rejected: "rejected",
+  Settled: "settled",
+};
+const CHARGE_SORT_OPTIONS = [
+  { value: "unsettled-desc", label: "Highest unsettled" },
+  { value: "days-desc", label: "Most days overdue" },
+  { value: "accrued-desc", label: "Highest accrued" },
+];
+
+const STRIKE_TABS = ["Active", "History"];
+const STRIKE_SOURCE_OPTIONS = ["All", "Cash Advance", "Reimbursement"];
+const STRIKE_SOURCE_FILTER = {
+  All: null,
+  "Cash Advance": "cash_advance",
+  Reimbursement: "reimbursement",
+};
+const STRIKE_SORT_OPTIONS = [
+  { value: "newest", label: "Newest issued" },
+  { value: "oldest", label: "Oldest issued" },
+];
+
+const chargesSearch = ref("");
+const chargesStatus = ref("All");
+const chargesSort = ref("");
+const chargesPage = ref(1);
+
+const strikesTab = ref("Active");
+const strikesSearch = ref("");
+const strikesSource = ref("All");
+const strikesSort = ref("");
+const strikesPage = ref(1);
+
+watch([chargesSearch, chargesStatus, chargesSort], () => {
+  chargesPage.value = 1;
+});
+watch([strikesTab, strikesSearch, strikesSource, strikesSort], () => {
+  strikesPage.value = 1;
+});
+
+function matchesSearch(values, query) {
+  const q = String(query ?? "").trim().toLowerCase();
+  if (!q) return true;
+  return values.some((v) => String(v ?? "").toLowerCase().includes(q));
+}
+
+function pageSlice(rows, page) {
+  return rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+}
+
+const filteredCharges = computed(() => {
+  const rawStatus = CHARGE_STATUS_FILTER[chargesStatus.value] ?? null;
+  const rows = overdueRequests.value.filter((item) => {
+    if (rawStatus && item.settlement_status !== rawStatus) return false;
+    return matchesSearch(
+      [item.reference_no, item.purpose, item.settlement_status],
+      chargesSearch.value,
+    );
+  });
+  if (chargesSort.value === "unsettled-desc") {
+    return [...rows].sort((a, b) => Number(b.unpaid_penalty || 0) - Number(a.unpaid_penalty || 0));
+  }
+  if (chargesSort.value === "days-desc") {
+    return [...rows].sort((a, b) => Number(b.days_overdue || 0) - Number(a.days_overdue || 0));
+  }
+  if (chargesSort.value === "accrued-desc") {
+    return [...rows].sort((a, b) => Number(b.accrued_penalty || 0) - Number(a.accrued_penalty || 0));
+  }
+  return rows;
+});
+const paginatedCharges = computed(() => pageSlice(filteredCharges.value, chargesPage.value));
+
+const tabStrikes = computed(() =>
+  strikesTab.value === "History"
+    ? (penaltyStore.historyStrikes ?? [])
+    : (penaltyStore.activeStrikes ?? []),
+);
+const filteredStrikes = computed(() => {
+  const rawModule = STRIKE_SOURCE_FILTER[strikesSource.value] ?? null;
+  const rows = tabStrikes.value.filter((strike) => {
+    if (rawModule && strike.source_module !== rawModule) return false;
+    return matchesSearch(
+      [
+        strike.source_reference,
+        strike.reason,
+        formatTriggerType(strike.trigger_type),
+        formatSourceModule(strike.source_module),
+        strike.issued_by_name,
+        strike.resolution_note,
+      ],
+      strikesSearch.value,
+    );
+  });
+  if (strikesSort.value === "newest") {
+    return [...rows].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  }
+  if (strikesSort.value === "oldest") {
+    return [...rows].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  }
+  return rows;
+});
+const paginatedStrikes = computed(() => pageSlice(filteredStrikes.value, strikesPage.value));
 
 const summaryKpis = computed(() => [
   {
@@ -64,11 +193,6 @@ const summaryKpis = computed(() => [
     sub: "Verified & offset settlements",
   },
   {
-    label: "Total Strike Count",
-    value: totalStrikesCount.value,
-    sub: "Active and cleared strikes on record",
-  },
-  {
     label: "Total Unsettled Amount",
     value: formatPhpAmount(monetaryTotal.value),
     sub: monetaryTotal.value > 0 ? "Cash Advance hold active" : "Balance cleared",
@@ -78,6 +202,29 @@ const summaryKpis = computed(() => [
 function goToRecord(path) {
   if (!path) return;
   router.push(path);
+}
+
+function getStrikeActions(strike) {
+  return [
+    {
+      label: "View",
+      icon: Eye,
+      handler: () => {
+        viewingStrike.value = strike;
+      },
+    },
+    {
+      label: "Go to Record",
+      icon: ArrowRight,
+      visible: Boolean(strike.redirect_path),
+      handler: () => goToRecord(strike.redirect_path),
+    },
+  ];
+}
+
+function handleStrikeGoToRecord(path) {
+  viewingStrike.value = null;
+  goToRecord(path);
 }
 
 async function openSettleModal(item) {
@@ -105,49 +252,17 @@ function formatPaymentMethod(payment) {
 
 <template>
   <div class="flex flex-col gap-6 font-sans">
-    <!-- Compliance Standing Header -->
-    <div class="card p-6">
-      <div class="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-3">
-            <h1 class="text-2xl font-bold leading-tight text-slate-800">
-              Compliance Standing
-            </h1>
-            <StatusBadge :status="standing" tier="medium" />
-          </div>
-          <p class="mt-1 text-sm text-slate-500 max-w-[65ch]">
-            Penalties (Active Strikes) apply to unsigned requests past 3 days. Overdue charges (PHP 50.00/day) apply to liquidations not settled on time.
-          </p>
-        </div>
-
-        <div class="flex items-center gap-6">
-          <div class="text-right">
-            <p class="text-xs font-semibold text-slate-500">Active Strikes</p>
-            <p
-              data-testid="standing-counter"
-              class="text-3xl font-bold text-slate-800 tabular-nums"
-            >
-              {{ activeStrikesCount }}
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-
     <!-- Loading Skeleton -->
     <div v-if="penaltyStore.isLoading && !penaltyStore.hasLoaded" class="card p-6">
       <SkeletonLoader variant="list" :rows="3" />
     </div>
 
     <template v-else>
-      <!-- Hold Banner when 1+ active strikes or unpaid monetary balance -->
-      <PenaltyStatusBanner />
-
-      <!-- 4-Metric Overdue Liquidation Summary Card -->
+      <!-- 3-Metric Overdue Liquidation Summary Card -->
       <BaseKpiGrid
         data-testid="overdue-summary-kpis"
         :kpis="summaryKpis"
-        grid-classes="grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
+        grid-classes="grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4"
         :is-loading="false"
       />
 
@@ -162,41 +277,43 @@ function formatPaymentMethod(payment) {
               Settle overdue cash advance penalty balances via Maya, GCash, or Bank Transfer (BDO / BPI).
             </p>
           </div>
-          <div class="text-right">
-            <span class="block text-xs font-medium text-slate-500">Unpaid Monetary Balance</span>
-            <span
-              data-testid="monetary-total"
-              class="text-lg font-bold text-slate-800 tabular-nums"
-            >
-              {{ formatPhpAmount(monetaryTotal) }}
-            </span>
-            <span
-              v-if="monetaryPaidTotal > 0"
-              data-testid="monetary-paid-breakdown"
-              class="block text-xs text-emerald-700 tabular-nums mt-0.5"
-            >
-              {{ formatPhpAmount(monetaryPaidTotal) }} settled (of {{ formatPhpAmount(monetaryAccruedTotal) }} accrued)
-            </span>
-          </div>
         </div>
 
         <!-- Per-Cash-Advance Overdue Requests Table -->
-        <div v-if="overdueRequests.length > 0" class="mt-4 overflow-x-auto">
-          <table data-testid="overdue-requests-table" class="table-base">
+        <div v-if="overdueRequests.length > 0" class="mt-4 flex flex-col gap-4">
+          <BaseUtilityToolbar
+            v-model:search="chargesSearch"
+            v-model:status-value="chargesStatus"
+            v-model:sort-value="chargesSort"
+            :statuses="CHARGE_STATUS_OPTIONS"
+            :sort-options="CHARGE_SORT_OPTIONS"
+            search-placeholder="Search charges by reference or purpose..."
+          />
+          <div class="overflow-x-auto rounded-xl border border-slate-200">
+          <table data-testid="overdue-requests-table" class="w-full min-w-[820px] text-left border-collapse">
             <thead>
-              <tr>
-                <th>Cash Advance Ref</th>
-                <th class="text-right">Days Overdue</th>
-                <th class="text-right">Accrued</th>
-                <th class="text-right">Paid</th>
-                <th class="text-right">Unsettled</th>
-                <th class="text-center">Status</th>
-                <th class="text-right">Action</th>
+              <tr class="border-b border-slate-200 bg-slate-50">
+                <th class="px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Cash Advance Ref</th>
+                <th class="px-5 py-4 text-right text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Days Overdue</th>
+                <th class="px-5 py-4 text-right text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Accrued</th>
+                <th class="px-5 py-4 text-right text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Paid</th>
+                <th class="px-5 py-4 text-right text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Unsettled</th>
+                <th class="px-5 py-4 text-center text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Status</th>
+                <th class="px-5 py-4 text-center text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Action</th>
               </tr>
             </thead>
-            <tbody>
-              <tr v-for="item in overdueRequests" :key="`ca-req-${item.cash_advance_id}`">
-                <td>
+            <tbody class="divide-y divide-slate-100">
+              <tr v-if="paginatedCharges.length === 0">
+                <td colspan="7" class="px-5 py-8 text-center text-sm text-slate-500">
+                  No overdue charges match your search or filters.
+                </td>
+              </tr>
+              <tr
+                v-for="item in paginatedCharges"
+                :key="`ca-req-${item.cash_advance_id}`"
+                class="transition-colors duration-200 ease-out hover:bg-slate-50/80"
+              >
+                <td class="px-5 py-5">
                   <button
                     type="button"
                     class="font-semibold text-slate-800 hover:text-primary hover:underline tabular-nums"
@@ -204,32 +321,31 @@ function formatPaymentMethod(payment) {
                   >
                     {{ item.reference_no }}
                   </button>
-                  <p v-if="item.purpose" class="text-xs text-slate-500 truncate max-w-[220px]">
+                  <p v-if="item.purpose" class="mt-0.5 text-xs text-slate-500 truncate max-w-[220px]" :title="item.purpose">
                     {{ item.purpose }}
                   </p>
                 </td>
-                <td class="text-right tabular-nums">{{ item.days_overdue }}</td>
-                <td class="text-right tabular-nums">{{ formatPhpAmount(item.accrued_penalty) }}</td>
-                <td class="text-right tabular-nums text-emerald-700">{{ formatPhpAmount(item.paid_penalty) }}</td>
-                <td class="text-right font-bold tabular-nums text-slate-900">
+                <td class="px-5 py-5 text-right text-sm tabular-nums text-slate-600">{{ item.days_overdue }}</td>
+                <td class="px-5 py-5 text-right text-sm tabular-nums text-slate-600">{{ formatPhpAmount(item.accrued_penalty) }}</td>
+                <td class="px-5 py-5 text-right text-sm tabular-nums text-emerald-700">{{ formatPhpAmount(item.paid_penalty) }}</td>
+                <td class="px-5 py-5 text-right text-sm font-bold tabular-nums text-slate-900">
                   {{ formatPhpAmount(item.unpaid_penalty) }}
                 </td>
-                <td class="text-center">
+                <td class="px-5 py-5 text-center">
                   <StatusBadge :status="item.settlement_status || 'unsettled'" tier="medium" />
                 </td>
-                <td class="text-right">
-                  <BaseButton
+                <td class="px-5 py-5 text-center">
+                  <ActionDropdownMenu
                     v-if="item.unpaid_penalty > 0 && item.settlement_status !== 'pending_verification'"
-                    :data-testid="`settle-btn-${item.cash_advance_id}`"
-                    variant="primary"
-                    size="sm"
-                    class="min-h-[40px]"
-                    @click="openSettleModal(item)"
-                  >
-                    <RotateCcw v-if="item.settlement_status === 'rejected'" class="h-3.5 w-3.5" aria-hidden="true" />
-                    <CreditCard v-else class="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{{ item.settlement_status === "rejected" ? "Re-upload Proof" : "Settle" }}</span>
-                  </BaseButton>
+                    :actions="[
+                      {
+                        label: item.settlement_status === 'rejected' ? 'Re-upload Proof' : 'Settle',
+                        icon: item.settlement_status === 'rejected' ? RotateCcw : CreditCard,
+                        handler: () => openSettleModal(item),
+                      },
+                    ]"
+                    align="end"
+                  />
                   <span
                     v-else-if="item.settlement_status === 'pending_verification'"
                     class="text-xs font-medium text-amber-700"
@@ -241,6 +357,15 @@ function formatPaymentMethod(payment) {
               </tr>
             </tbody>
           </table>
+          </div>
+          <BasePagination
+            v-if="filteredCharges.length > PAGE_SIZE"
+            v-model:page="chargesPage"
+            :page-size="PAGE_SIZE"
+            :total="filteredCharges.length"
+            label="charges"
+            class="overflow-hidden rounded-xl border border-slate-200"
+          />
         </div>
 
         <!-- Fallback/Daily Ledger Records when present -->
@@ -248,26 +373,30 @@ function formatPaymentMethod(payment) {
           No overdue monetary penalty charges recorded.
         </p>
 
-        <div v-else class="mt-4 overflow-x-auto">
-          <table class="table-base">
+        <div v-else class="mt-4 overflow-x-auto rounded-xl border border-slate-200">
+          <table class="w-full min-w-[640px] text-left border-collapse">
             <thead>
-              <tr>
-                <th>Cash Advance Ref</th>
-                <th class="text-right">Days Overdue</th>
-                <th class="text-right">Penalty Amount</th>
-                <th>Recorded Date</th>
+              <tr class="border-b border-slate-200 bg-slate-50">
+                <th class="px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Cash Advance Ref</th>
+                <th class="px-5 py-4 text-right text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Days Overdue</th>
+                <th class="px-5 py-4 text-right text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Penalty Amount</th>
+                <th class="px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Recorded Date</th>
               </tr>
             </thead>
-            <tbody>
-              <tr v-for="record in monetaryRecords" :key="record.id">
-                <td class="font-semibold text-slate-800 tabular-nums">
+            <tbody class="divide-y divide-slate-100">
+              <tr
+                v-for="record in monetaryRecords"
+                :key="record.id"
+                class="transition-colors duration-200 ease-out hover:bg-slate-50/80"
+              >
+                <td class="px-5 py-5 text-sm font-semibold text-slate-800 tabular-nums">
                   {{ record.reference_no || `CA-${record.cash_advance_id}` }}
                 </td>
-                <td class="text-right tabular-nums">{{ record.days_overdue }}</td>
-                <td class="text-right font-semibold text-slate-800 tabular-nums">
+                <td class="px-5 py-5 text-right text-sm tabular-nums text-slate-600">{{ record.days_overdue }}</td>
+                <td class="px-5 py-5 text-right text-sm font-semibold tabular-nums text-slate-800">
                   {{ formatPhpAmount(record.penalty_amount) }}
                 </td>
-                <td>{{ formatMediumDate(record.created_at) }}</td>
+                <td class="px-5 py-5 text-sm text-slate-600">{{ formatMediumDate(record.created_at) }}</td>
               </tr>
             </tbody>
           </table>
@@ -285,26 +414,30 @@ function formatPaymentMethod(payment) {
           <p class="text-xs text-slate-500 mt-0.5">
             Append-only ledger of verified overdue payments and automatic reimbursement offsets.
           </p>
-          <div class="mt-3 overflow-x-auto">
-            <table class="table-base">
+          <div class="mt-3 overflow-x-auto rounded-xl border border-slate-200">
+            <table class="w-full min-w-[720px] text-left border-collapse">
               <thead>
-                <tr>
-                  <th>Cash Advance Ref</th>
-                  <th>Channel / Source</th>
-                  <th>Reference</th>
-                  <th class="text-right">Amount Settled</th>
-                  <th>Settled Date</th>
+                <tr class="border-b border-slate-200 bg-slate-50">
+                  <th class="px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Cash Advance Ref</th>
+                  <th class="px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Channel / Source</th>
+                  <th class="px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Reference</th>
+                  <th class="px-5 py-4 text-right text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Amount Settled</th>
+                  <th class="px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Settled Date</th>
                 </tr>
               </thead>
-              <tbody>
-                <tr v-for="payment in monetaryPayments" :key="`pay-${payment.id}`">
-                  <td class="font-semibold text-slate-800 tabular-nums">
+              <tbody class="divide-y divide-slate-100">
+                <tr
+                  v-for="payment in monetaryPayments"
+                  :key="`pay-${payment.id}`"
+                  class="transition-colors duration-200 ease-out hover:bg-slate-50/80"
+                >
+                  <td class="px-5 py-5 text-sm font-semibold text-slate-800 tabular-nums">
                     {{ payment.cash_advance_reference_no || `CA-${payment.cash_advance_id}` }}
                   </td>
-                  <td class="text-xs font-medium text-slate-700">
+                  <td class="px-5 py-5 text-sm font-medium text-slate-700">
                     {{ formatPaymentMethod(payment) }}
                   </td>
-                  <td>
+                  <td class="px-5 py-5 text-sm">
                     <button
                       v-if="payment.reimbursement_redirect_path"
                       type="button"
@@ -318,10 +451,10 @@ function formatPaymentMethod(payment) {
                     </span>
                     <span v-else class="text-slate-500">—</span>
                   </td>
-                  <td class="text-right font-semibold text-emerald-700 tabular-nums">
+                  <td class="px-5 py-5 text-right text-sm font-semibold text-emerald-700 tabular-nums">
                     {{ formatPhpAmount(payment.amount) }}
                   </td>
-                  <td>{{ formatMediumDate(payment.payment_date || payment.created_at) }}</td>
+                  <td class="px-5 py-5 text-sm text-slate-600">{{ formatMediumDate(payment.payment_date || payment.created_at) }}</td>
                 </tr>
               </tbody>
             </table>
@@ -329,107 +462,144 @@ function formatPaymentMethod(payment) {
         </div>
       </section>
 
-      <!-- Active Strikes Section -->
-      <section class="card p-6" aria-labelledby="active-strikes-heading">
-        <div class="flex items-center justify-between border-b border-slate-200 pb-3">
-          <h2 id="active-strikes-heading" class="text-lg font-bold text-slate-800">
-            Active Strikes
-          </h2>
+      <!-- Penalty Strikes (Active / History tabs) -->
+      <section class="card p-6" aria-labelledby="penalty-strikes-heading">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+          <div>
+            <h2 id="penalty-strikes-heading" class="text-lg font-bold text-slate-800">
+              Penalty Strikes
+            </h2>
+            <p class="text-xs text-slate-500">
+              Unsigned payout strikes, automatically cleared upon payout signature.
+            </p>
+          </div>
           <span class="text-sm font-semibold text-slate-600 tabular-nums">
-            {{ penaltyStore.activeStrikes.length }} active
+            {{ penaltyStore.activeStrikes.length }} active · {{ penaltyStore.historyStrikes?.length ?? 0 }} cleared
           </span>
         </div>
 
-        <div
-          v-if="penaltyStore.activeStrikes.length === 0"
-          class="flex items-center gap-3 py-6 text-sm text-slate-600"
-        >
-          <CheckCircle2 class="h-5 w-5 text-emerald-600 flex-shrink-0" aria-hidden="true" />
-          <span>No active strikes recorded. Your account is clear for submissions.</span>
-        </div>
-
-        <ul v-else class="divide-y divide-slate-200">
-          <li
-            v-for="strike in penaltyStore.activeStrikes"
-            :key="strike.id"
-            class="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
+          <BaseUtilityToolbar
+            class="mt-4"
+            v-model:search="strikesSearch"
+            v-model:sort-value="strikesSort"
+            :sort-options="STRIKE_SORT_OPTIONS"
+            search-placeholder="Search strikes by reference, reason, or trigger..."
           >
-            <div class="min-w-0 space-y-1">
-              <div class="flex flex-wrap items-center gap-2.5">
-                <span class="text-sm font-bold text-slate-800">
-                  {{ formatTriggerType(strike.trigger_type) }}
-                </span>
-                <StatusBadge :status="strike.status" tier="low" />
-              </div>
-              <p class="text-sm text-slate-700">{{ strike.reason }}</p>
-              <p class="text-xs text-slate-500">
-                <span>{{ formatSourceModule(strike.source_module) }}</span>
-                <span v-if="strike.source_reference" class="tabular-nums">
-                  ({{ strike.source_reference }})
-                </span>
-                <span class="mx-1.5">|</span>
-                <span>Issued {{ formatMediumDate(strike.created_at) }}</span>
-                <span v-if="strike.issued_by_name">
-                  by {{ strike.issued_by_name }}
-                </span>
+            <template #extra-filters>
+              <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Source module
               </p>
-            </div>
+              <div class="mt-2 flex flex-wrap gap-1.5">
+                <button
+                  v-for="option in STRIKE_SOURCE_OPTIONS"
+                  :key="option"
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  :class="strikesSource === option ? 'bg-primary text-white border-primary' : ''"
+                  @click="strikesSource = option"
+                >
+                  {{ option }}
+                </button>
+              </div>
+            </template>
+            <template #actions>
+              <BaseFilterTabs v-model="strikesTab" :tabs="STRIKE_TABS" />
+            </template>
+          </BaseUtilityToolbar>
 
-            <div v-if="strike.redirect_path" class="flex-shrink-0">
-              <BaseButton
-                variant="secondary"
-                size="sm"
-                @click="goToRecord(strike.redirect_path)"
-              >
-                <span>Go to Record</span>
-                <ArrowRight class="h-3.5 w-3.5" aria-hidden="true" />
-              </BaseButton>
-            </div>
-          </li>
-        </ul>
-      </section>
-
-      <!-- Cleared & Historical Strikes -->
-      <section class="card p-6" aria-labelledby="resolved-history-heading">
-        <div class="border-b border-slate-200 pb-3">
-          <h2 id="resolved-history-heading" class="text-lg font-bold text-slate-800">
-            Cleared Strike History
-          </h2>
-          <p class="text-xs text-slate-500">
-            Append-only archive of strikes automatically cleared upon payout signature.
-          </p>
-        </div>
-
-        <div
-          v-if="penaltyStore.historyStrikes.length === 0"
-          class="py-5 text-sm text-slate-600"
-        >
-          No cleared strikes on record yet.
-        </div>
-
-        <div v-else class="divide-y divide-slate-200">
           <div
-            v-for="strike in penaltyStore.historyStrikes"
-            :key="`hist-strike-${strike.id}`"
-            class="py-4 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between"
+            v-if="tabStrikes.length === 0"
+            class="flex items-center gap-3 py-6 text-sm text-slate-600"
           >
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="text-sm font-semibold text-slate-800">
-                  {{ formatTriggerType(strike.trigger_type) }}
-                </span>
-                <StatusBadge :status="strike.status" tier="medium" />
-              </div>
-              <p class="text-sm text-slate-600 mt-0.5">{{ strike.reason }}</p>
-              <p v-if="strike.resolution_note" class="text-xs text-slate-500 mt-0.5">
-                Resolution note: {{ strike.resolution_note }}
-              </p>
-            </div>
-            <div class="text-xs text-slate-500 sm:text-right flex-shrink-0">
-              <div>Cleared {{ formatMediumDate(strike.resolved_at || strike.created_at) }}</div>
-            </div>
+            <CheckCircle2
+              v-if="strikesTab === 'Active'"
+              class="h-5 w-5 text-emerald-600 flex-shrink-0"
+              aria-hidden="true"
+            />
+            <span v-if="strikesTab === 'Active'">No active strikes recorded. Your account is clear for submissions.</span>
+            <span v-else>No cleared strikes on record yet.</span>
           </div>
-        </div>
+
+          <div v-else class="mt-4 overflow-x-auto rounded-xl border border-slate-200">
+            <table data-testid="active-strikes-table" class="w-full min-w-[620px] text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 bg-slate-50">
+                  <th class="w-[18%] px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Strike</th>
+                  <th class="w-[15%] px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Reference</th>
+                  <th class="w-[30%] px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Reason</th>
+                  <th class="w-[12%] px-5 py-4 text-center text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Status</th>
+                  <th class="w-[13%] px-5 py-4 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Issued</th>
+                  <th class="w-[12%] px-5 py-4 text-center text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Action</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <tr v-if="paginatedStrikes.length === 0">
+                  <td colspan="6" class="px-5 py-8 text-center text-sm text-slate-500">
+                    No strikes match your search or filters.
+                  </td>
+                </tr>
+                <tr
+                  v-for="strike in paginatedStrikes"
+                  :key="`${strikesTab}-${strike.id}`"
+                  class="transition-colors duration-200 ease-out hover:bg-slate-50/80"
+                >
+                  <td class="px-5 py-5 max-w-0">
+                    <span
+                      class="block truncate text-sm font-bold text-slate-800"
+                      :title="formatTriggerType(strike.trigger_type)"
+                    >
+                      {{ formatTriggerType(strike.trigger_type) }}
+                    </span>
+                  </td>
+                  <td class="px-5 py-5 max-w-[150px] sm:max-w-[180px]">
+                    <span
+                      class="block truncate text-sm font-semibold text-slate-800 tabular-nums"
+                      :title="strike.source_reference || undefined"
+                    >
+                      {{ strike.source_reference || "—" }}
+                    </span>
+                    <span
+                      class="mt-0.5 block truncate text-xs text-slate-500"
+                      :title="formatSourceModule(strike.source_module)"
+                    >
+                      {{ formatSourceModule(strike.source_module) }}
+                    </span>
+                  </td>
+                  <td class="px-5 py-5 max-w-0">
+                    <p class="block truncate text-sm text-slate-700" :title="strike.reason">{{ strike.reason }}</p>
+                    <p
+                      v-if="strike.resolution_note"
+                      class="mt-0.5 block truncate text-xs text-slate-500"
+                      :title="strike.resolution_note"
+                    >
+                      Resolution note: {{ strike.resolution_note }}
+                    </p>
+                  </td>
+                  <td class="px-5 py-5 text-center">
+                    <StatusBadge :status="strike.status" tier="low" />
+                  </td>
+                  <td class="px-5 py-5 text-sm whitespace-nowrap text-slate-600">
+                    {{ formatMediumDate(strike.created_at) }}
+                  </td>
+                  <td class="px-5 py-5 text-center">
+                    <ActionDropdownMenu
+                      :actions="getStrikeActions(strike)"
+                      align="end"
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <BasePagination
+            v-if="filteredStrikes.length > PAGE_SIZE"
+            v-model:page="strikesPage"
+            :page-size="PAGE_SIZE"
+            :total="filteredStrikes.length"
+            label="strikes"
+            class="mt-4 overflow-hidden rounded-xl border border-slate-200"
+          />
       </section>
     </template>
 
@@ -439,6 +609,13 @@ function formatPaymentMethod(payment) {
       :overdue-item="settlingItem"
       :channels="penaltyStore.paymentChannels"
       @close="closeSettleModal"
+    />
+
+    <PenaltyStrikeDetailsModal
+      :is-open="!!viewingStrike"
+      :strike="viewingStrike"
+      @close="viewingStrike = null"
+      @go-to-record="handleStrikeGoToRecord"
     />
   </div>
 </template>

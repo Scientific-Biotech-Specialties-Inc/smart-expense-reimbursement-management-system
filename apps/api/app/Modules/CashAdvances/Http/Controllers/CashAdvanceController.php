@@ -23,6 +23,8 @@ use Illuminate\Validation\ValidationException;
 use Illuminate\Auth\Access\AuthorizationException;
 use App\Modules\AuditLogs\Services\AuditLogService;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 
 class CashAdvanceController extends Controller
 {
@@ -288,6 +290,58 @@ class CashAdvanceController extends Controller
                 'errors' => $e->errors(),
             ], 422);
         } catch (\Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException $e) {
+            return response()->json(['message' => $e->getMessage()], 503);
+        }
+    }
+
+    /**
+     * Resolve a role-scoped signed proof URL (masked copy for employees, raw file for Finance/Admin).
+     */
+    public function proofUrl(Request $request, int $id)
+    {
+        try {
+            $advance = CashAdvance::with(['disbursement.payoutProof', 'latestPreGrantProof'])->findOrFail($id);
+            $canManage = $request->user()?->can('serms.cash_advances.manage') ?? false;
+
+            if (! $canManage && (int) $advance->user_id !== (int) $request->user()?->id) {
+                throw new AuthorizationException('Forbidden. You do not have permission to view this payout proof.');
+            }
+
+            $proof = $advance->disbursement?->payoutProof ?? $advance->latestPreGrantProof;
+
+            if (! $proof) {
+                throw new NotFoundHttpException('Disbursement proof not found for this cash advance.');
+            }
+
+            $url = $this->payoutProofService->getSignedProofUrl($proof, $request->user(), $canManage);
+
+            $resolvedMimeType = $proof->mime_type;
+            if (! $canManage && is_string($proof->masked_file_path)) {
+                $maskedExt = strtolower(pathinfo($proof->masked_file_path, PATHINFO_EXTENSION));
+                $resolvedMimeType = match ($maskedExt) {
+                    'pdf' => 'application/pdf',
+                    'png' => 'image/png',
+                    'jpg', 'jpeg' => 'image/jpeg',
+                    default => $proof->mime_type,
+                };
+            }
+
+            return response()->json([
+                'data' => [
+                    'proof_id' => $proof->id,
+                    'cash_advance_id' => $advance->id,
+                    'proof_stage' => $proof->proof_stage,
+                    'mime_type' => $resolvedMimeType,
+                    'visibility' => $canManage ? 'raw' : 'masked',
+                    'url' => $url,
+                    'expires_in_minutes' => 15,
+                ],
+            ]);
+        } catch (AuthorizationException $e) {
+            return response()->json(['message' => $e->getMessage()], 403);
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException|NotFoundHttpException $e) {
+            return response()->json(['message' => $e->getMessage() ?: 'Disbursement proof not found.'], 404);
+        } catch (ServiceUnavailableHttpException $e) {
             return response()->json(['message' => $e->getMessage()], 503);
         }
     }

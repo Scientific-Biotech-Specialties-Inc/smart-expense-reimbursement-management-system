@@ -118,13 +118,22 @@ function getDisbursementBadge(row) {
       row.disbursement?.disbursement_date ||
       row.disbursement?.created_at;
     const disbursedFormatted = disbursedRaw ? formatDate(disbursedRaw) : null;
+    const disbursedTitle =
+      disbursedFormatted && disbursedFormatted !== "—"
+        ? `Disbursed on ${disbursedFormatted}`
+        : "Already disbursed";
+    // A disputed advance keeps its disbursement row; mirror the red Status badge instead of staying green "Disbursed".
+    if (status === "disputed") {
+      return {
+        label: "Disputed",
+        badgeClass: "bg-red-50 text-red-700 border border-red-300",
+        title: `${disbursedTitle} — now disputed`,
+      };
+    }
     return {
       label: "Disbursed",
       badgeClass: "bg-emerald-50 text-emerald-700 border border-emerald-300",
-      title:
-        disbursedFormatted && disbursedFormatted !== "—"
-          ? `Disbursed on ${disbursedFormatted}`
-          : "Already disbursed",
+      title: disbursedTitle,
     };
   }
 

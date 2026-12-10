@@ -298,6 +298,58 @@ describe("CashAdvanceTable Disbursement Column", () => {
     expect(trs[7].findAll("td")[2].text()).toBe("—");
   });
 
+  it("shows red Disputed disbursement badge for disputed advances, keeping the disbursed date in the tooltip", () => {
+    const wrapper = mount(CashAdvanceTable, {
+      props: {
+        rows: [
+          {
+            id: 20,
+            purpose: "Disputed Advance",
+            user: "Emp I",
+            amount: 5000,
+            requested: "Nov 12, 2026",
+            created_at: "2026-11-12T08:00:00Z",
+            expected_disbursement_date: "2026-11-20",
+            disbursement: { disbursement_date: "2026-11-20" },
+            dueDate: "Dec 02, 2026",
+            status: "disputed",
+          },
+          {
+            id: 21,
+            purpose: "Signed Advance",
+            user: "Emp J",
+            amount: 5500,
+            requested: "Nov 11, 2026",
+            created_at: "2026-11-11T08:00:00Z",
+            expected_disbursement_date: "2026-11-19",
+            disbursement: { disbursement_date: "2026-11-19" },
+            dueDate: "Dec 01, 2026",
+            status: "signed",
+          },
+        ],
+        isAdmin: false,
+        isLoading: false,
+      },
+    });
+
+    const badges = wrapper.findAll('[data-testid="disbursement-badge"]');
+    expect(badges.length).toBe(2);
+
+    // Disputed: red pill matching the adjacent Status badge, not green Disbursed
+    expect(badges[0].text()).toBe("Disputed");
+    expect(badges[0].classes()).toEqual(
+      expect.arrayContaining(["bg-red-50", "text-red-700", "border-red-300"]),
+    );
+    expect(badges[0].attributes("title")).toBe("Disbursed on Nov 20, 2026 — now disputed");
+
+    // Non-disputed disbursed-family statuses stay green Disbursed
+    expect(badges[1].text()).toBe("Disbursed");
+    expect(badges[1].classes()).toEqual(
+      expect.arrayContaining(["bg-emerald-50", "text-emerald-700", "border-emerald-300"]),
+    );
+    expect(badges[1].attributes("title")).toBe("Disbursed on Nov 19, 2026");
+  });
+
   it("sorts rows by expected disbursement date when clicking Disbursement header", async () => {
     const wrapper = mount(CashAdvanceTable, {
       props: { rows: sampleRows.slice(0, 4), isAdmin: false, isLoading: false },

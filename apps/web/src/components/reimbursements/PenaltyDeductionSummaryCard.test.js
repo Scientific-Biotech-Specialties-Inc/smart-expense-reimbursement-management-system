@@ -43,16 +43,34 @@ describe("PenaltyDeductionSummaryCard", () => {
     expect(wrapper.find('[data-testid="penalty-gross-amount"]').text()).toContain("300.00");
     expect(wrapper.find('[data-testid="penalty-deducted-amount"]').text()).toContain("300.00");
     expect(wrapper.find('[data-testid="penalty-net-amount"]').text()).toContain("0.00");
-    expect(wrapper.find('[data-testid="penalty-remaining-note"]').text()).toContain("200.00");
+    expect(wrapper.find('[data-testid="penalty-overdue-left"]').text()).toContain("Overdue left");
+    expect(wrapper.find('[data-testid="penalty-overdue-left-amount"]').text()).toContain("200.00");
     expect(wrapper.find('[data-testid="penalty-allocations-list"]').text()).toContain("CA-2026-00001");
   });
 
-  it("renders locked applied state without remaining carry-forward note", () => {
+  it("shows overdue left as PHP 0.00 when the deduction fully covers the unpaid penalty", () => {
+    const wrapper = mount(PenaltyDeductionSummaryCard, {
+      props: {
+        grossAmount: 1000,
+        deductionAmount: 500,
+        netPayoutAmount: 500,
+        unpaidPenaltyTotal: 500,
+        remainingPenaltyAfter: 0,
+        isLocked: false,
+      },
+    });
+
+    expect(wrapper.find('[data-testid="penalty-overdue-left-amount"]').text()).toContain("0.00");
+  });
+
+  it("renders locked applied state with overdue left remaining", () => {
     const wrapper = mount(PenaltyDeductionSummaryCard, {
       props: {
         grossAmount: 1000,
         deductionAmount: 200,
         netPayoutAmount: 800,
+        unpaidPenaltyTotal: 500,
+        remainingPenaltyAfter: 300,
         allocations: [
           {
             id: 7,
@@ -67,7 +85,7 @@ describe("PenaltyDeductionSummaryCard", () => {
 
     expect(wrapper.text()).toContain("Penalty deducted");
     expect(wrapper.find('[data-testid="penalty-offset-badge"]').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="penalty-remaining-note"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="penalty-overdue-left-amount"]').text()).toContain("300.00");
     expect(wrapper.find('[data-testid="penalty-net-amount"]').text()).toContain("800.00");
   });
 });

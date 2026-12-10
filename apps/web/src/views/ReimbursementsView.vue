@@ -49,8 +49,8 @@ const activeTab = ref("all");
 
 const statusFilters = computed(() =>
   auth.isAdmin
-    ? ["All", "Pending", "Revise", "Approved", "Rejected", "Granted"]
-    : ["All", "Pending", "Revise", "Approved", "Rejected", "Granted"],
+    ? ["All", "Pending", "Revise", "Approved", "Rejected", "Granted", "Disputed"]
+    : ["All", "Pending", "Revise", "Approved", "Rejected", "Granted", "Disputed"],
 );
 
 const employeeReimbursementColumns = [
@@ -692,6 +692,7 @@ onBeforeUnmount(() => {
       @revert="openRevertModal"
       @edit="handleEdit"
       @open-payout="openPayoutModal"
+      @review-dispute="handleReviewDispute"
     />
 
     <!-- Payout Details Modal (for signing reimbursement acknowledgement) -->

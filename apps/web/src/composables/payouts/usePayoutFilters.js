@@ -1,5 +1,8 @@
 import { ref, computed, watch } from "vue";
-import { normalizeStatus } from "@/composables/reimbursements/useReimbursementFilters";
+import {
+  normalizeStatus,
+  hasActiveDispute,
+} from "@/composables/reimbursements/useReimbursementFilters";
 
 const ELIGIBLE_CASH_ADVANCE_STATUSES = [
   "disbursed",
@@ -47,12 +50,14 @@ export function isPayoutAcknowledged(item) {
 }
 
 export function getAcknowledgementStatusKey(item) {
+  if (hasActiveDispute(item)) return "disputed";
   return isPayoutAcknowledged(item)
     ? "acknowledged"
     : "awaiting-acknowledgement";
 }
 
 export function getAcknowledgementStatusLabel(item) {
+  if (hasActiveDispute(item)) return "Disputed";
   return isPayoutAcknowledged(item)
     ? "Acknowledged"
     : "Awaiting Acknowledgement";
@@ -246,10 +251,11 @@ export function usePayoutFilters(store, auth, cashAdvanceStore = null) {
     }
 
     if (activeStatus.value !== "All") {
-      const targetKey =
-        activeStatus.value === "Acknowledged"
-          ? "acknowledged"
-          : "awaiting-acknowledgement";
+      const targetKey = {
+        Acknowledged: "acknowledged",
+        "Awaiting Acknowledgement": "awaiting-acknowledgement",
+        Disputed: "disputed",
+      }[activeStatus.value];
       rows = rows.filter((row) => row.acknowledgementStatus === targetKey);
     }
 
