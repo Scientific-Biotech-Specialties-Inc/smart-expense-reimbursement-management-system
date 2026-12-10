@@ -267,6 +267,15 @@ const payoutGrossAmount = computed(() =>
   ),
 );
 
+const payoutRemainingPenalty = computed(() => {
+  const raw =
+    props.record?.remaining_penalty_after ??
+    props.record?.payout?.remaining_penalty_after ??
+    props.record?.remainingPenaltyAfter ??
+    null;
+  return raw === null || raw === undefined ? null : Math.max(0, Number(raw) || 0);
+});
+
 const payoutPenaltySettlements = computed(() =>
   Array.isArray(props.record?.penaltySettlements)
     ? props.record.penaltySettlements
@@ -713,6 +722,7 @@ async function handleUploadOfficialPdf() {
               :gross-amount="payoutGrossAmount"
               :deduction-amount="payoutPenaltyDeduction"
               :net-payout-amount="Number(record.amount || 0)"
+              :remaining-penalty-after="payoutRemainingPenalty"
               :allocations="payoutPenaltySettlements"
               :currency="record.currency || 'PHP'"
               :is-locked="true"
