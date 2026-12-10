@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted } from "vue";
-import { useRouter } from "vue-router";
+import { useRouter, useRoute } from "vue-router";
 import { usePenaltyStore } from "@/stores/penalty";
 import PenaltyStatusBanner from "@/components/penalties/PenaltyStatusBanner.vue";
 import PenaltySettlementModal from "@/components/penalties/PenaltySettlementModal.vue";
@@ -17,13 +17,35 @@ import {
 import { ArrowRight, CheckCircle2, CreditCard, RotateCcw } from "lucide-vue-next";
 
 const router = useRouter();
+const route = useRoute();
 const penaltyStore = usePenaltyStore();
 
 const settlingItem = ref(null);
 const settlementModalOpen = ref(false);
 
-onMounted(() => {
-  penaltyStore.fetchMyPenalties().catch(() => {});
+onMounted(async () => {
+  await penaltyStore.fetchMyPenalties().catch(() => {});
+  const settleAdvanceId = route.query.settle_cash_advance_id;
+  if (
+    settleAdvanceId === undefined ||
+    settleAdvanceId === null ||
+    settleAdvanceId === ""
+  ) {
+    return;
+  }
+  router.replace({ name: "Penalties", query: {} });
+  const item = (
+    penaltyStore.overdueMonetaryPenalties?.overdue_requests || []
+  ).find(
+    (request) => String(request.cash_advance_id) === String(settleAdvanceId),
+  );
+  if (
+    item &&
+    Number(item.unpaid_penalty) > 0 &&
+    item.settlement_status !== "pending_verification"
+  ) {
+    await openSettleModal(item);
+  }
 });
 
 const activeStrikesCount = computed(() => Number(penaltyStore.activeStrikesCount ?? 0));
