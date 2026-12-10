@@ -46,6 +46,7 @@ export const usePenaltyStore = defineStore("penalty", () => {
   const isEmployeeDetailLoading = ref(false);
   const employeeDetailError = ref(null);
   let detailRequestSeq = 0;
+  let strikeTrailRequestSeq = 0;
 
   const isLoading = ref(false);
   const isAdminLoading = ref(false);
@@ -108,6 +109,21 @@ export const usePenaltyStore = defineStore("penalty", () => {
     } finally {
       isLoading.value = false;
     }
+  }
+
+  async function fetchMyStrikeAuditTrail(strikeId) {
+    const seq = ++strikeTrailRequestSeq;
+    const response = await apiFetch(
+      `/api/serms/penalties/me/strikes/${strikeId}/audit-trail`
+    );
+    if (!response.ok) {
+      const msg = await extractErrorMessage(response, "Failed to load strike audit trail.");
+      throw new Error(msg);
+    }
+    const json = await response.json();
+    const data = unwrapPayload(json);
+    if (seq !== strikeTrailRequestSeq) return null;
+    return Array.isArray(data) ? data : [];
   }
 
   async function fetchPaymentChannels() {
@@ -447,6 +463,7 @@ export const usePenaltyStore = defineStore("penalty", () => {
     error,
     hasLoaded,
     fetchMyPenalties,
+    fetchMyStrikeAuditTrail,
     fetchPaymentChannels,
     extractPenaltyProof,
     fetchPenaltySettlement,

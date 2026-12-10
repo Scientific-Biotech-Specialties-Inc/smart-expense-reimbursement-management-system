@@ -965,4 +965,51 @@ class PenaltyModuleTest extends TestCase
         $this->assertSame([], $response->json('data.overdue_monetary_penalties.records'));
         $this->assertSame([], $response->json('data.audit_trail'));
     }
+
+    public function test_my_strike_audit_trail_returns_own_entries_and_404_for_others(): void
+    {
+        [, $strike] = $this->createUnsignedAdvanceWithStrike($this->employee, 11);
+
+        \App\Modules\AuditLogs\Services\AuditLogService::log(
+            actorId: 0,
+            actorRole: 'system',
+            actionType: 'PENALTY_STRIKE_ISSUED',
+            entityType: 'penalty_strike',
+            entityId: (int) $strike->id,
+            beforeState: null,
+            afterState: $strike->toArray(),
+            ipAddress: '127.0.0.1'
+        );
+
+        // Strike without a raw audit log -> synthesized issued entry
+        [, $seededStrike] = $this->createUnsignedAdvanceWithStrike($this->employee, 12);
+
+        $response = $this->withHeaders($this->employeeHeaders())
+            ->getJson("/api/penalties/me/strikes/{$strike->id}/audit-trail")
+            ->assertOk();
+
+        $trail = collect($response->json('data'));
+        $this->assertCount(1, $trail->where('action_type', 'PENALTY_STRIKE_ISSUED'));
+        $this->assertSame('Compliance strike #11', $trail->first()['comment']);
+
+        $synthTrail = collect(
+            $this->withHeaders($this->employeeHeaders())
+                ->getJson("/api/penalties/me/strikes/{$seededStrike->id}/audit-trail")
+                ->assertOk()
+                ->json('data')
+        );
+        $this->assertCount(1, $synthTrail);
+        $this->assertSame('synth-strike-issued-' . $seededStrike->id, $synthTrail->first()['id']);
+        $this->assertSame('Compliance strike #12', $synthTrail->first()['comment']);
+
+        [, $otherStrike] = $this->createUnsignedAdvanceWithStrike($this->otherEmployee, 13);
+
+        $this->withHeaders($this->employeeHeaders())
+            ->getJson("/api/penalties/me/strikes/{$otherStrike->id}/audit-trail")
+            ->assertNotFound();
+
+        $this->withHeaders($this->employeeHeaders())
+            ->getJson('/api/penalties/me/strikes/999999/audit-trail')
+            ->assertNotFound();
+    }
 }

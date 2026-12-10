@@ -182,9 +182,11 @@ describe("PenaltiesView", () => {
     expect(menus.length).toBe(2);
     expect(menus[0].find('button[aria-label="Actions"]').exists()).toBe(true);
     const actions = menus[0].props("actions");
-    expect(actions).toHaveLength(1);
-    expect(actions[0].label).toBe("Go to Record");
+    expect(actions.map((a) => a.label)).toEqual(["View", "Go to Record"]);
     actions[0].handler();
+    await flushPromises();
+    expect(wrapper.vm.viewingStrike?.id).toBe(21);
+    actions[1].handler();
     expect(pushMock).toHaveBeenCalledWith("/cash-advances?view=44");
   });
 

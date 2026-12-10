@@ -32,6 +32,13 @@ class PenaltyController extends Controller
         ]);
     }
 
+    public function myStrikeAuditTrail(Request $request, int $id): JsonResponse
+    {
+        return response()->json([
+            'data' => $this->strikeService->getMyStrikeAuditTrail($request->user(), $id),
+        ]);
+    }
+
     public function adminOverview(Request $request): JsonResponse
     {
         if ($forbidden = $this->authorizeAdmin($request->user())) {
