@@ -501,6 +501,32 @@ class PenaltyStrikeService
     }
 
     /**
+     * Build the audit trail for one of the authenticated user's own strikes.
+     * Reuses the admin trail builder (real audit_logs + synthesized fallback
+     * for seeded strikes) filtered to this strike's events.
+     *
+     * @throws \Illuminate\Database\Eloquent\ModelNotFoundException when the
+     *         strike does not belong to the user (rendered as 404).
+     */
+    public function getMyStrikeAuditTrail(User $user, int $strikeId): array
+    {
+        $strike = PenaltyStrike::where('user_id', (int) $user->id)->findOrFail($strikeId);
+
+        $entries = AuditLogService::buildUserPenaltyTrail(
+            $user,
+            collect([$strike]),
+            collect(),
+            [],
+            false
+        );
+
+        return array_values(array_filter(
+            $entries,
+            fn (array $entry) => str_starts_with((string) ($entry['action_type'] ?? ''), 'PENALTY_STRIKE_')
+        ));
+    }
+
+    /**
      * Build the authenticated user's full penalty & strike summary.
      */
     public function getEmployeeSummary(User $user): array

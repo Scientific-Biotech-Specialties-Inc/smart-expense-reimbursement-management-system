@@ -9,6 +9,8 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
 ## [Unreleased] - Dec 9, 2026
 
 ### Added
+- **Strike View Modal + Per-Strike Audit Trail (`apps/api`, `apps/web`):**
+  - Penalty strikes rows now offer **View** in their ellipsis action menu, opening `PenaltyStrikeDetailsModal` with Details (strike type, status, reference, source module, reason, resolution note, issued/cleared dates, issued by, cycle) and Audit Trail tabs. The trail comes from the new `GET /api/serms/penalties/me/strikes/{id}/audit-trail` endpoint (own strikes only, 404 otherwise), which reuses `AuditLogService::buildUserPenaltyTrail()` filtered to the single strike's `PENALTY_STRIKE_*` events. Covered by `PenaltyModuleTest` and `PenaltyStrikeDetailsModal`/`PenaltiesView` Vitest suites.
 - **Penalties Page Separated Tables (`apps/web`):**
   - Employee `PenaltiesView.vue` (`/penalties`) now separates Overdue Liquidation Charges and Penalty Strikes into standard list-page tables: Overdue Charges table with `BaseUtilityToolbar` search (reference/purpose), settlement-status filter, sorting, and `BasePagination` (10/page); one merged strikes table with `BaseFilterTabs` Active/Cleared switch, search, source-module filter, issued-date sort, and pagination (columns Strike, Reference, Reason, Status, Issued, Cleared, Issued By, Go to Record). All filtering is client-side over the existing `GET /api/penalties/me` payload — no backend/API changes. Covered by `PenaltiesView.test.js`.
 - **Disputed Status Visibility on Payout + Reimbursement Lists (`apps/web`):**

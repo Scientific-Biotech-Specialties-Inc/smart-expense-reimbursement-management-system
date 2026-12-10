@@ -7,6 +7,7 @@ import BaseFilterTabs from "@/components/base/BaseFilterTabs.vue";
 import BasePagination from "@/components/base/BasePagination.vue";
 import ActionDropdownMenu from "@/components/base/ActionDropdownMenu.vue";
 import PenaltySettlementModal from "@/components/penalties/PenaltySettlementModal.vue";
+import PenaltyStrikeDetailsModal from "@/components/penalties/PenaltyStrikeDetailsModal.vue";
 import BaseKpiGrid from "@/components/base/BaseKpiGrid.vue";
 import StatusBadge from "@/components/base/StatusBadge.vue";
 import SkeletonLoader from "@/components/base/SkeletonLoader.vue";
@@ -16,7 +17,7 @@ import {
   formatSourceModule,
   formatTriggerType,
 } from "@/utils/penaltyFormatters";
-import { ArrowRight, CheckCircle2, CreditCard, RotateCcw } from "lucide-vue-next";
+import { ArrowRight, CheckCircle2, CreditCard, Eye, RotateCcw } from "lucide-vue-next";
 
 const router = useRouter();
 const route = useRoute();
@@ -24,6 +25,7 @@ const penaltyStore = usePenaltyStore();
 
 const settlingItem = ref(null);
 const settlementModalOpen = ref(false);
+const viewingStrike = ref(null);
 
 onMounted(async () => {
   await penaltyStore.fetchMyPenalties().catch(() => {});
@@ -200,6 +202,29 @@ const summaryKpis = computed(() => [
 function goToRecord(path) {
   if (!path) return;
   router.push(path);
+}
+
+function getStrikeActions(strike) {
+  return [
+    {
+      label: "View",
+      icon: Eye,
+      handler: () => {
+        viewingStrike.value = strike;
+      },
+    },
+    {
+      label: "Go to Record",
+      icon: ArrowRight,
+      visible: Boolean(strike.redirect_path),
+      handler: () => goToRecord(strike.redirect_path),
+    },
+  ];
+}
+
+function handleStrikeGoToRecord(path) {
+  viewingStrike.value = null;
+  goToRecord(path);
 }
 
 async function openSettleModal(item) {
@@ -553,17 +578,9 @@ function formatPaymentMethod(payment) {
                   </td>
                   <td class="px-5 py-5 text-center">
                     <ActionDropdownMenu
-                      v-if="strike.redirect_path"
-                      :actions="[
-                        {
-                          label: 'Go to Record',
-                          icon: ArrowRight,
-                          handler: () => goToRecord(strike.redirect_path),
-                        },
-                      ]"
+                      :actions="getStrikeActions(strike)"
                       align="end"
                     />
-                    <span v-else class="text-sm text-slate-400">—</span>
                   </td>
                 </tr>
               </tbody>
@@ -587,6 +604,13 @@ function formatPaymentMethod(payment) {
       :overdue-item="settlingItem"
       :channels="penaltyStore.paymentChannels"
       @close="closeSettleModal"
+    />
+
+    <PenaltyStrikeDetailsModal
+      :is-open="!!viewingStrike"
+      :strike="viewingStrike"
+      @close="viewingStrike = null"
+      @go-to-record="handleStrikeGoToRecord"
     />
   </div>
 </template>

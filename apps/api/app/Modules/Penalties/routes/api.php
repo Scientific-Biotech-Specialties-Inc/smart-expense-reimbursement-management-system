@@ -13,6 +13,7 @@ Route::post('/settlement-proofs/{id}/ocr-callback', PenaltySettlementProofCallba
 
 Route::middleware(['auth.external', 'throttle:serms-api'])->group(function () {
     Route::get('/me', [PenaltyController::class, 'me']);
+    Route::get('/me/strikes/{id}/audit-trail', [PenaltyController::class, 'myStrikeAuditTrail'])->whereNumber('id');
     Route::get('/payment-channels', [CompanyPaymentAccountController::class, 'index']);
 
     Route::get('/settlements', [PenaltySettlementController::class, 'index']);
