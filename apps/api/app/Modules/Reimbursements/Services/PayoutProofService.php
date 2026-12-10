@@ -8,6 +8,7 @@ use App\Modules\CashAdvances\Models\CashAdvanceApprovalAction;
 use App\Modules\CashAdvances\Models\CashAdvanceDisbursement;
 use App\Modules\Notifications\Services\NotificationService;
 use App\Modules\Reimbursements\Jobs\DispatchPayoutProofToAiService;
+use App\Modules\CashAdvances\Jobs\GenerateCashAdvanceMaskedProofJob;
 use App\Modules\Reimbursements\Jobs\GenerateMaskedProofJob;
 use App\Modules\Reimbursements\Models\Payout;
 use App\Modules\Reimbursements\Models\PayoutDispute;
@@ -437,6 +438,9 @@ class PayoutProofService
                 if ($dispatchAiJob) {
                     $proofId = (int) $createdProof->id;
                     DB::afterCommit(static fn () => DispatchPayoutProofToAiService::dispatch($proofId));
+                } elseif ($contentMatchStatus === PayoutProof::MATCH_PASSED) {
+                    $proofId = (int) $createdProof->id;
+                    DB::afterCommit(static fn () => GenerateCashAdvanceMaskedProofJob::dispatch($proofId));
                 }
 
                 $committed = true;
@@ -1462,6 +1466,8 @@ class PayoutProofService
         ]);
 
         if ($strictPassed) {
+            $proofId = (int) $lockedProof->id;
+            DB::afterCommit(static fn () => GenerateCashAdvanceMaskedProofJob::dispatch($proofId));
             app(CashAdvanceDisputeService::class)->applyVerifiedCashAdvanceRedisburse($lockedProof->fresh());
         } else {
             app(CashAdvanceDisputeService::class)->reopenDisputeAfterFailedRedisburseProof(
@@ -1611,6 +1617,11 @@ class PayoutProofService
             ipAddress: request()?->ip() ?? '127.0.0.1'
         );
 
+        if ($strictPassed) {
+            $proofId = (int) $lockedProof->id;
+            DB::afterCommit(static fn () => GenerateCashAdvanceMaskedProofJob::dispatch($proofId));
+        }
+
         return $lockedProof->fresh();
     }
 
@@ -1758,6 +1769,23 @@ class PayoutProofService
      */
     public function getSignedProofUrl(PayoutProof $proof, User $viewer, bool $canManage): string
     {
+        if (! $canManage && $proof->cash_advance_id) {
+            $advance = $proof->relationLoaded('cashAdvance')
+                ? $proof->cashAdvance
+                : $proof->cashAdvance()->first();
+
+            if (! $advance || (int) $advance->user_id !== (int) $viewer->id) {
+                throw new AuthorizationException('Forbidden. You do not have permission to view this payout proof.');
+            }
+
+            $targetPath = $proof->masked_file_path;
+            if (empty($targetPath)) {
+                throw new NotFoundHttpException('Masked disbursement proof is not yet available.');
+            }
+
+            return $this->resolveStorageUrl($targetPath, 15);
+        }
+
         $payout = $proof->relationLoaded('payout')
             ? $proof->payout
             : $proof->payout()->with('reimbursement')->first();

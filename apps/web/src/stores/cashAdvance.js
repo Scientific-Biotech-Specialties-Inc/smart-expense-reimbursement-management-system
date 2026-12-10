@@ -275,6 +275,16 @@ export const useCashAdvanceStore = defineStore("cashAdvance", () => {
     }
   }
 
+  async function fetchPayoutProofUrl(id, proofId = null) {
+    const query = proofId ? `?proof_id=${encodeURIComponent(proofId)}` : "";
+    const response = await apiFetch(`/api/serms/cash-advances/${id}/payout/proof-url${query}`);
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(payload.message || "Failed to load payout proof URL");
+    }
+    return payload?.data ?? payload;
+  }
+
   async function disputeError(response, fallback) {
     const data = await response.json().catch(() => ({}));
     return new Error(
@@ -585,6 +595,7 @@ export const useCashAdvanceStore = defineStore("cashAdvance", () => {
     approveRequest,
     rejectRequest,
     uploadPreGrantProof,
+    fetchPayoutProofUrl,
     openCashAdvanceDispute,
     fetchCashAdvanceDisputeDetails,
     requestCashAdvanceOfficialDisputePdf,
