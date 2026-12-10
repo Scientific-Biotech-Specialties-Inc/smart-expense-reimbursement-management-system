@@ -1065,3 +1065,76 @@ describe("ReimbursementDetailsModal — Edit & Resubmit button for revised reimb
     });
   });
 });
+
+describe("ReimbursementDetailsModal — Review Dispute footer button", () => {
+  const mountDetails = (viewingRecord) =>
+    mount(ReimbursementDetailsModal, {
+      props: { viewingRecord, modalLoading: false },
+      global: {
+        stubs: {
+          StatusBadge: true,
+          BaseReceiptImage: true,
+        },
+      },
+    });
+
+  const disputedRecord = {
+    id: 220,
+    user_id: 10,
+    status: "granted",
+    description: "Disputed travel claim",
+    amount: 1800,
+    receipts: [],
+    payout: {
+      id: 21,
+      status: "disputed",
+      payout_method: "E-wallet",
+      granted_at: "2026-11-20T00:00:00Z",
+      employee_signature: null,
+      acknowledged_at: null,
+      active_dispute: { id: 33, status: "awaiting_official_pdf" },
+    },
+  };
+
+  it("shows Review Dispute in the footer for admins while a dispute is active and emits review-dispute with the dispute id", async () => {
+    authState.isAdmin = true;
+    authState.user = { id: "admin-1", name: "Admin User" };
+
+    const wrapper = mountDetails(disputedRecord);
+    const btn = wrapper.find('[data-testid="review-dispute-btn"]');
+    expect(btn.exists()).toBe(true);
+    expect(btn.text()).toContain("Review Dispute");
+
+    await btn.trigger("click");
+    expect(wrapper.emitted("review-dispute")?.[0]).toEqual([33]);
+  });
+
+  it("hides Review Dispute for employees and for admins when no dispute is active", () => {
+    authState.isAdmin = false;
+    authState.user = { id: 10, name: "Juan Dela Cruz" };
+    const employeeWrapper = mountDetails(disputedRecord);
+    expect(
+      employeeWrapper.find('[data-testid="review-dispute-btn"]').exists(),
+    ).toBe(false);
+
+    authState.isAdmin = true;
+    authState.user = { id: "admin-1", name: "Admin User" };
+    const noDisputeWrapper = mountDetails({
+      ...disputedRecord,
+      payout: { ...disputedRecord.payout, status: "disbursed", active_dispute: undefined },
+    });
+    expect(
+      noDisputeWrapper.find('[data-testid="review-dispute-btn"]').exists(),
+    ).toBe(false);
+  });
+
+  it("hides the Acknowledge footer while the payout is disputed", () => {
+    authState.isAdmin = false;
+    authState.user = { id: 10, name: "Juan Dela Cruz" };
+
+    const wrapper = mountDetails(disputedRecord);
+    expect(
+      wrapper.find('[data-testid="open-payout-acknowledge-btn"]').exists(),
+    ).toBe(false);
+  });
+});
