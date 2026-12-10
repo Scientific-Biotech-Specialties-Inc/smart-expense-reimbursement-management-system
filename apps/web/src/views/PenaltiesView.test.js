@@ -163,9 +163,10 @@ describe("PenaltiesView", () => {
     // Cleared history lives behind the Cleared tab of the merged strikes table
     const strikesTable = wrapper.find('[data-testid="active-strikes-table"]');
     expect(strikesTable.exists()).toBe(true);
-    expect(strikesTable.text()).not.toContain("Oct 14, 2026");
+    expect(strikesTable.text()).not.toContain("CA-2026-010");
     await clickTab(wrapper, "History");
-    expect(wrapper.text()).toContain("Oct 14, 2026");
+    expect(wrapper.text()).toContain("CA-2026-010");
+    expect(wrapper.text()).toContain("Oct 10, 2026");
     expect(wrapper.text()).toContain(
       "Automatically cleared after employee signed and acknowledged CA-2026-010."
     );
