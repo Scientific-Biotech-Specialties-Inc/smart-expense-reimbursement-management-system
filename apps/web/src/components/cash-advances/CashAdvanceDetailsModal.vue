@@ -18,6 +18,7 @@ import BaseAuditTrail from "@/components/base/BaseAuditTrail.vue";
 import PayoutSignaturesSection from "@/components/payouts/PayoutSignaturesSection.vue";
 import DisputePayoutModal from "@/components/payouts/DisputePayoutModal.vue";
 import PayoutDisputeReviewModal from "@/components/payouts/PayoutDisputeReviewModal.vue";
+import ImagePreviewModal from "@/components/base/ImagePreviewModal.vue";
 import SbsiReportPreviewModal from "@/components/base/SbsiReportPreviewModal.vue";
 import { formatPeso, formatDate } from "@/utils/formatters";
 import { formatRequestedPayoutSummary } from "@/utils/payoutFormatters";
@@ -241,6 +242,10 @@ const confirmationAction = ref("");
 const isDisbursePayoutModalOpen = ref(false);
 const isDisputeModalOpen = ref(false);
 const isDisputeReviewOpen = ref(false);
+const isProofLoading = ref(false);
+const proofLoadError = ref("");
+const previewImageUrl = ref("");
+const isPreviewOpen = ref(false);
 const isOfficialPdfSubmitting = ref(false);
 const officialPdfInputRef = ref(null);
 const isAdminDecisionSubmitting = ref(false);
@@ -445,6 +450,38 @@ const showReviewDispute = computed(
     Boolean(activeDispute.value?.id),
 );
 
+const disbursementProof = computed(
+  () =>
+    props.record?.latest_pre_grant_proof ||
+    props.record?.latestPreGrantProof ||
+    props.record?.disbursement?.payout_proof ||
+    props.record?.disbursement?.payoutProof ||
+    null,
+);
+
+async function handleViewProof() {
+  const recordId = props.record?.id;
+  if (!recordId || !store?.fetchPayoutProofUrl || isProofLoading.value) return;
+  isProofLoading.value = true;
+  proofLoadError.value = "";
+  try {
+    const payload = await store.fetchPayoutProofUrl(recordId);
+    const url = payload?.url;
+    const mime = String(payload?.mime_type || "").toLowerCase();
+    if (!url) throw new Error("Proof URL unavailable.");
+    if (mime.startsWith("image/")) {
+      previewImageUrl.value = url;
+      isPreviewOpen.value = true;
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  } catch (e) {
+    proofLoadError.value = e.message || "Unable to load disbursement proof.";
+  } finally {
+    isProofLoading.value = false;
+  }
+}
+
 const showOfficialPdfUpload = computed(
   () =>
     isOwnSubmission.value &&
@@ -470,15 +507,21 @@ const signingDeadline = computed(() => {
   return computeSigningDeadline(resolvedGrantedAt.value);
 });
 
-const modalTabs = computed(() => [
-  { key: "report", label: "Report Attachment" },
-  { key: "signatures", label: "Signatures" },
-  {
-    key: "audit",
-    label: "Audit Trail",
-    count: combinedAuditTrail.value.length,
-  },
-]);
+const modalTabs = computed(() => {
+  const tabs = [{ key: "report", label: "Report Attachment" }];
+  if (disbursementProof.value) {
+    tabs.push({ key: "proof", label: "Proof of Payment" });
+  }
+  tabs.push(
+    { key: "signatures", label: "Signatures" },
+    {
+      key: "audit",
+      label: "Audit Trail",
+      count: combinedAuditTrail.value.length,
+    },
+  );
+  return tabs;
+});
 
 function resolveDefaultTab() {
   return canAcknowledgeFromCurrentView.value ? "signatures" : "report";
@@ -1110,6 +1153,74 @@ async function confirmAdminDecision() {
               </div>
             </section>
 
+            <!-- Proof of Payment Tab -->
+            <section
+              v-else-if="activeTab === 'proof' && disbursementProof"
+              data-testid="proof-of-payment-panel"
+              class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"
+            >
+              <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <div
+                    class="h-9 w-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0"
+                  >
+                    <FileText class="w-4 h-4" />
+                  </div>
+                  <div class="min-w-0">
+                    <p class="text-sm font-medium text-slate-800">
+                      Disbursement Proof ({{ auth.isAdmin ? "Raw" : "Masked Copy" }})
+                    </p>
+                    <p class="text-xs text-slate-500">
+                      {{ disbursementProof.proof_stage === "redisbursement" ? "Re-disbursement" : "Disbursement" }}
+                      <template v-if="disbursementProof.reference_number">
+                        · {{ disbursementProof.reference_number }}
+                      </template>
+                    </p>
+                  </div>
+                </div>
+                <BaseButton
+                  data-testid="view-cash-advance-proof-btn"
+                  variant="secondary"
+                  size="sm"
+                  type="button"
+                  :loading="isProofLoading"
+                  @click="handleViewProof"
+                >
+                  <Eye class="w-3.5 h-3.5" />
+                  <span>View Proof</span>
+                </BaseButton>
+              </div>
+              <dl class="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
+                <div>
+                  <dt class="text-[11px] uppercase tracking-wide text-slate-400">Amount</dt>
+                  <dd class="font-medium text-slate-800">
+                    {{ formatPeso(record.amount || 0) }}
+                  </dd>
+                </div>
+                <div>
+                  <dt class="text-[11px] uppercase tracking-wide text-slate-400">Payout Method</dt>
+                  <dd class="font-medium text-slate-800">
+                    {{ record.disbursement?.payout_method || record.disbursement?.channel || record.payout_method || "—" }}
+                  </dd>
+                </div>
+                <div>
+                  <dt class="text-[11px] uppercase tracking-wide text-slate-400">Date Uploaded</dt>
+                  <dd class="font-medium text-slate-800">
+                    {{ disbursementProof.created_at ? formatDateOnly(disbursementProof.created_at) : "—" }}
+                  </dd>
+                </div>
+                <div>
+                  <dt class="text-[11px] uppercase tracking-wide text-slate-400">Reference No.</dt>
+                  <dd class="font-medium text-slate-800">
+                    {{ disbursementProof.reference_number || "—" }}
+                  </dd>
+                </div>
+              </dl>
+              <p v-if="proofLoadError" class="mt-3 text-xs text-red-600" role="alert">
+                {{ proofLoadError }}
+              </p>
+            </section>
+
             <!-- Signatures Tab -->
             <section
               v-else-if="activeTab === 'signatures'"
@@ -1374,6 +1485,11 @@ async function confirmAdminDecision() {
       :is-cash-advance="true"
       @close="isDisputeModalOpen = false"
       @submitted="handleDisputeSubmitted"
+    />
+    <ImagePreviewModal
+      v-model="isPreviewOpen"
+      :src="previewImageUrl"
+      title="Proof of Payment"
     />
     <PayoutDisputeReviewModal
       :is-open="isDisputeReviewOpen"
