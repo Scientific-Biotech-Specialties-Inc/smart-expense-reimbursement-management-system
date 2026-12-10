@@ -49,8 +49,8 @@ const activeTab = ref("all");
 
 const statusFilters = computed(() =>
   auth.isAdmin
-    ? ["All", "Pending", "Revise", "Approved", "Rejected", "Granted"]
-    : ["All", "Pending", "Revise", "Approved", "Rejected", "Granted"],
+    ? ["All", "Pending", "Revise", "Approved", "Rejected", "Granted", "Disputed"]
+    : ["All", "Pending", "Revise", "Approved", "Rejected", "Granted", "Disputed"],
 );
 
 const employeeReimbursementColumns = [

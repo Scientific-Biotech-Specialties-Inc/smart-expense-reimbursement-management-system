@@ -134,6 +134,47 @@ describe("getRequiredActionLabel & hasPendingSignOff", () => {
     });
   });
 
+  describe("disputed payouts", () => {
+    it("returns null for employees while a reimbursement payout dispute is active", () => {
+      const ctx = { isAdmin: false, currentUserId: 10 };
+      expect(
+        getRequiredActionLabel(
+          { acknowledgementStatus: "disputed" },
+          "payout",
+          ctx,
+        ),
+      ).toBeNull();
+      // Raw reimbursement row whose displayStatus has not been derived yet:
+      // the nested disputed payout must still suppress the sign prompt.
+      expect(
+        getRequiredActionLabel(
+          {
+            user_id: 10,
+            displayStatus: "granted",
+            payout: {
+              status: "disputed",
+              acknowledged_at: null,
+              employee_signature: null,
+            },
+          },
+          "reimbursement",
+          ctx,
+        ),
+      ).toBeNull();
+      expect(
+        hasPendingSignOff(
+          {
+            user_id: 10,
+            displayStatus: "granted",
+            payout: { status: "disputed", acknowledged_at: null },
+          },
+          "reimbursement",
+          ctx,
+        ),
+      ).toBe(false);
+    });
+  });
+
   describe("payout", () => {
     it("returns sign-to-acknowledge label for employees on unacknowledged payouts and null for admins", () => {
       expect(
