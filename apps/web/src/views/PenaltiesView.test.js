@@ -5,12 +5,16 @@ import { createPinia, setActivePinia } from "pinia";
 import PenaltiesView from "@/views/PenaltiesView.vue";
 
 const pushMock = vi.fn();
+const replaceMock = vi.fn();
+const routeState = { query: {} };
 const apiFetchMock = vi.fn();
 
 vi.mock("vue-router", () => ({
   useRouter: () => ({
     push: pushMock,
+    replace: replaceMock,
   }),
+  useRoute: () => routeState,
 }));
 
 vi.mock("@/utils/apiFetch", () => ({
@@ -92,6 +96,8 @@ describe("PenaltiesView", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     pushMock.mockReset();
+    replaceMock.mockReset();
+    routeState.query = {};
     apiFetchMock.mockReset();
   });
 
@@ -151,5 +157,68 @@ describe("PenaltiesView", () => {
     expect(wrapper.find('[data-testid="penalty-status-banner"]').exists()).toBe(false);
     expect(wrapper.text()).toContain("No active strikes recorded. Your account is clear for submissions.");
     expect(wrapper.text()).toContain("No cleared strikes on record yet.");
+  });
+
+  it("opens the settle modal for the advance named by settle_cash_advance_id and clears the query", async () => {
+    routeState.query = { settle_cash_advance_id: "18" };
+    apiFetchMock.mockResolvedValueOnce(
+      makeMeResponse({
+        overdue_monetary_penalties: {
+          total_amount: 250,
+          records: [],
+          overdue_requests: [
+            {
+              cash_advance_id: 18,
+              reference_no: "CA-2026-018",
+              transfer_note_code: "PEN-2026-00018",
+              days_overdue: 5,
+              accrued_penalty: 250,
+              paid_penalty: 0,
+              unpaid_penalty: 250,
+              settlement_status: "unsettled",
+              latest_settlement: null,
+            },
+          ],
+        },
+      }),
+    );
+
+    const wrapper = mount(PenaltiesView);
+    await flushPromises();
+
+    expect(wrapper.vm.settlementModalOpen).toBe(true);
+    expect(wrapper.vm.settlingItem?.cash_advance_id).toBe(18);
+    expect(replaceMock).toHaveBeenCalledWith({ name: "Penalties", query: {} });
+  });
+
+  it("does not open the settle modal when the named advance is pending verification", async () => {
+    routeState.query = { settle_cash_advance_id: "18" };
+    apiFetchMock.mockResolvedValueOnce(
+      makeMeResponse({
+        overdue_monetary_penalties: {
+          total_amount: 250,
+          records: [],
+          overdue_requests: [
+            {
+              cash_advance_id: 18,
+              reference_no: "CA-2026-018",
+              transfer_note_code: "PEN-2026-00018",
+              days_overdue: 5,
+              accrued_penalty: 250,
+              paid_penalty: 0,
+              unpaid_penalty: 250,
+              settlement_status: "pending_verification",
+              latest_settlement: null,
+            },
+          ],
+        },
+      }),
+    );
+
+    const wrapper = mount(PenaltiesView);
+    await flushPromises();
+
+    expect(wrapper.vm.settlementModalOpen).toBe(false);
+    expect(wrapper.vm.settlingItem).toBeNull();
   });
 });

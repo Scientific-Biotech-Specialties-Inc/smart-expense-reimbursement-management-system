@@ -63,6 +63,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle,
+  CreditCard,
   Eye,
   FilePieChart,
   Pencil,
@@ -91,13 +92,11 @@ async function refreshAll() {
     receiptStore.fetchCategories(),
     fetchRates(),
   ];
-  if (!auth.isAdmin) {
-    requests.push(
-      penaltyStore.fetchMyPenalties().catch((err) => {
-        console.error("Failed to fetch overdue penalties", err);
-      }),
-    );
-  }
+  requests.push(
+    penaltyStore.fetchMyPenalties().catch((err) => {
+      console.error("Failed to fetch overdue penalties", err);
+    }),
+  );
   await Promise.all(requests);
 }
 
@@ -1080,6 +1079,37 @@ function findLiquidationForAdvance(advance) {
   return [...matches].sort((a, b) => Number(b.id || 0) - Number(a.id || 0))[0];
 }
 
+function settleChargeRequestFor(advanceId) {
+  if (advanceId === null || advanceId === undefined || advanceId === "") return null;
+  const requests = penaltyStore.overdueMonetaryPenalties?.overdue_requests || [];
+  return (
+    requests.find(
+      (request) => String(request.cash_advance_id) === String(advanceId),
+    ) || null
+  );
+}
+
+function canSettleCharges(advanceId) {
+  const item = settleChargeRequestFor(advanceId);
+  return Boolean(
+    item &&
+      Number(item.unpaid_penalty) > 0 &&
+      item.settlement_status !== "pending_verification",
+  );
+}
+
+function settleChargesAction(advanceId) {
+  return {
+    label: "Settle Charges",
+    icon: CreditCard,
+    handler: () =>
+      router.push({
+        name: "Penalties",
+        query: { settle_cash_advance_id: String(advanceId) },
+      }),
+  };
+}
+
 function employeeAdvanceActions(row) {
   const settlement = findLiquidationForAdvance(row);
   const settlementStatus = String(settlement?.status || "").toLowerCase();
@@ -1097,6 +1127,7 @@ function employeeAdvanceActions(row) {
       icon: Eye,
       handler: () => openSettlementModal(row, "view"),
     },
+    ...(canSettleCharges(row.id) ? [settleChargesAction(row.id)] : []),
     {
       label: "Delete",
       icon: Trash2,
@@ -1280,6 +1311,7 @@ function getEmployeeAdvanceActionLabel(row) {
 function getActions(row) {
   const status = String(row.rawStatus || row.status || "").toLowerCase();
   const isRevise = status === "revise";
+  const settleAdvanceId = row.cashAdvanceId ?? row.cash_advance_id;
   return [
     {
       label: "Edit",
@@ -1293,6 +1325,9 @@ function getActions(row) {
       visible: true,
       handler: () => openReview(row),
     },
+    ...(canSettleCharges(settleAdvanceId)
+      ? [settleChargesAction(settleAdvanceId)]
+      : []),
     {
       label: "Revert to Pending",
       icon: RotateCcw,
