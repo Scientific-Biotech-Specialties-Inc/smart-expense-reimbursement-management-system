@@ -123,4 +123,67 @@ describe("PenaltySettlementModal", () => {
       reference_number: "GCASH-AUTO-9988",
     });
   });
+
+  it("offers keep-waiting or manual entry when OCR poll window expires, and resumes polling on Keep waiting", async () => {
+    vi.useFakeTimers();
+    try {
+      const store = usePenaltyStore();
+      vi.spyOn(store, "extractPenaltyProof").mockResolvedValue({
+        id: 88,
+        status: "draft",
+        content_match_status: "pending",
+      });
+      let fetchCalls = 0;
+      vi.spyOn(store, "fetchPenaltySettlement").mockImplementation(async () => {
+        fetchCalls += 1;
+        // Stay pending through the whole first poll window, then complete.
+        return fetchCalls > 30
+          ? {
+              id: 88,
+              status: "draft",
+              content_match_status: "extracted",
+              reference_number: "GCASH-LATE-1234",
+              extracted_fields_json: {
+                reference_number: "GCASH-LATE-1234",
+                transfer_date: "2026-12-08",
+              },
+            }
+          : { id: 88, status: "draft", content_match_status: "pending" };
+      });
+
+      const wrapper = mount(PenaltySettlementModal, {
+        props: { isOpen: true, overdueItem, channels },
+      });
+
+      await wrapper.find('[data-testid="settlement-step1-next-btn"]').trigger("click");
+      const fileInput = wrapper.find('[data-testid="settlement-proof-file-input"]');
+      const validFile = new File(["%PDF-1.4"], "receipt.pdf", { type: "application/pdf" });
+      Object.defineProperty(fileInput.element, "files", { value: [validFile], configurable: true });
+      await fileInput.trigger("change");
+      await flushPromises();
+
+      // Exhaust the first poll window (30 attempts x 2s) with OCR still pending.
+      await vi.advanceTimersByTimeAsync(60_000);
+      await flushPromises();
+
+      expect(wrapper.text()).toContain("still taking longer than expected");
+      expect(wrapper.find('[data-testid="settlement-keep-waiting-btn"]').exists()).toBe(true);
+      // Manual fallback is available immediately: reference input is editable.
+      expect(wrapper.find('[data-testid="settlement-reference-input"]').element.disabled).toBe(false);
+
+      // Keep waiting resumes polling and applies the late OCR result.
+      await wrapper.find('[data-testid="settlement-keep-waiting-btn"]').trigger("click");
+      await flushPromises();
+      expect(wrapper.find('[data-testid="settlement-extracting-status"]').exists()).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(2_000);
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="settlement-extracted-badge"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="settlement-reference-input"]').element.value).toBe("GCASH-LATE-1234");
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

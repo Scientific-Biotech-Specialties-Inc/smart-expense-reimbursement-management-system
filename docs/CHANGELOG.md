@@ -8,6 +8,10 @@ Please refer to [**`DOC_CHANGELOG.md`**](DOC_CHANGELOG.md) for the complete vers
 
 ## [Unreleased] - Dec 9, 2026
 
+### Fixed
+- **Penalty Settlement OCR Poll Window + Dispatch Queue Connection (`apps/api`, `apps/web`):**
+  - `PenaltySettlementModal.vue` polled OCR for only 30s (15 × 2s) while payout-proof OCR routinely takes ~28s+, then stopped polling permanently — the late callback landed in the DB but was never applied to the form. Poll window is now 60s (30 × 2s); on expiry the existing manual-entry fallback is retained and a **Keep waiting** button resumes polling for another window and applies the extracted reference when the callback arrives. `DispatchPenaltyProofToAiService` and `DispatchPayoutProofToAiService` now set their connection from `services.ai_service.ocr_queue_connection` (sync inline by default, like receipt OCR) instead of always using the default `database` queue, which sat pending forever in deployments without a queue worker; `docker-compose.yml` sets `AI_SERVICE_OCR_QUEUE_CONNECTION=database` explicitly for the `php`/`api_queue` worker stack. Covered by `PenaltySettlementWorkflowTest::test_image_extract_proof_dispatches_ocr_on_configured_ocr_queue_connection` and `PenaltySettlementModal` Vitest suites.
+
 ### Added
 - **Strike View Modal + Per-Strike Audit Trail (`apps/api`, `apps/web`):**
   - Penalty strikes rows now offer **View** in their ellipsis action menu, opening `PenaltyStrikeDetailsModal` with Details (strike type, status, reference, source module, reason, resolution note, issued/cleared dates, issued by, cycle) and Audit Trail tabs. The trail comes from the new `GET /api/serms/penalties/me/strikes/{id}/audit-trail` endpoint (own strikes only, 404 otherwise), which reuses `AuditLogService::buildUserPenaltyTrail()` filtered to the single strike's `PENALTY_STRIKE_*` events. Covered by `PenaltyModuleTest` and `PenaltyStrikeDetailsModal`/`PenaltiesView` Vitest suites.

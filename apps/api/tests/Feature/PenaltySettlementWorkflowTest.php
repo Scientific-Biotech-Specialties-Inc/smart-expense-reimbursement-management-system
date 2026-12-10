@@ -647,4 +647,34 @@ class PenaltySettlementWorkflowTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.extracted_fields_json.reference_number', 'MAYA-OCR-9911');
     }
+
+    public function test_image_extract_proof_dispatches_ocr_on_configured_ocr_queue_connection(): void
+    {
+        // Default queue is `database` (needs a worker); OCR dispatch must honor
+        // AI_SERVICE_OCR_QUEUE_CONNECTION=sync like receipt OCR does, otherwise the
+        // job sits pending forever in deployments without a queue worker.
+        config([
+            'queue.default' => 'database',
+            'services.ai_service.ocr_queue_connection' => 'sync',
+        ]);
+        Queue::fake();
+
+        $advance = $this->createOverdueAdvanceWithPenalties($this->employee, 2); // PHP 100.00
+        $maya = CompanyPaymentAccount::where('channel_type', 'maya')->firstOrFail();
+
+        $this->post('/api/penalties/settlements/extract-proof', [
+            'cash_advance_id' => $advance->id,
+            'company_payment_account_id' => $maya->id,
+            'payment_method' => 'maya',
+            'amount_paid' => 100.00,
+            'proof' => $this->makeCleanPng('ocr-connection-sync'),
+        ], $this->authHeaders($this->employee))
+            ->assertStatus(201)
+            ->assertJsonPath('data.content_match_status', 'pending');
+
+        Queue::assertPushed(
+            DispatchPenaltyProofToAiService::class,
+            fn (DispatchPenaltyProofToAiService $job) => $job->connection === 'sync'
+        );
+    }
 }

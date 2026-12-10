@@ -52,6 +52,12 @@ const isSubmitting = ref(false);
 const draftSettlement = ref(null);
 const wasReferenceAutoExtracted = ref(false);
 const extractionNotice = ref("");
+const extractionTimedOut = ref(false);
+
+// Payout-proof OCR (PaddleOCR + callback) routinely takes ~30s, so poll 60s
+// before offering the manual-entry fallback; Keep waiting resumes another window.
+const POLL_INTERVAL_MS = 2000;
+const MAX_POLL_ATTEMPTS = 30;
 
 let pollTimer = null;
 let pollAttempts = 0;
@@ -154,6 +160,7 @@ function normalizeExtractedDate(raw) {
 }
 
 function applyExtractedFields(settlement) {
+  extractionTimedOut.value = false;
   const fields = settlement?.extracted_fields_json || {};
   const extractedRef = String(
     fields.reference_number || fields.invoice_number || settlement?.reference_number || "",
@@ -198,6 +205,7 @@ watch(
       draftSettlement.value = null;
       wasReferenceAutoExtracted.value = false;
       extractionNotice.value = "";
+      extractionTimedOut.value = false;
     }
   },
   { immediate: true },
@@ -231,14 +239,23 @@ function startPollingExtraction(settlementId) {
     } catch {
       // Keep polling briefly on transient network errors
     }
-    if (pollAttempts >= 15) {
+    if (pollAttempts >= MAX_POLL_ATTEMPTS) {
       stopPolling();
       isExtracting.value = false;
       wasReferenceAutoExtracted.value = false;
+      extractionTimedOut.value = true;
       extractionNotice.value =
-        "OCR extraction is still taking longer than expected. You may enter the reference number manually to continue.";
+        "OCR extraction is still taking longer than expected. Keep waiting for the auto-extracted reference, or enter the reference number manually to continue.";
     }
-  }, 2000);
+  }, POLL_INTERVAL_MS);
+}
+
+function keepWaitingForExtraction() {
+  if (!draftSettlement.value?.id || isExtracting.value) return;
+  extractionNotice.value = "";
+  extractionTimedOut.value = false;
+  isExtracting.value = true;
+  startPollingExtraction(draftSettlement.value.id);
 }
 
 async function handleFileChange(event) {
@@ -248,6 +265,7 @@ async function handleFileChange(event) {
   submitError.value = "";
   extractError.value = "";
   extractionNotice.value = "";
+  extractionTimedOut.value = false;
   wasReferenceAutoExtracted.value = false;
   draftSettlement.value = null;
 
@@ -577,7 +595,16 @@ async function handleSubmit() {
           class="rounded-xl border border-amber-200 bg-amber-50/70 p-3 flex items-center gap-2 text-xs text-amber-900"
         >
           <AlertTriangle class="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
-          <span>{{ extractionNotice }}</span>
+          <span class="flex-1">{{ extractionNotice }}</span>
+          <BaseButton
+            v-if="extractionTimedOut"
+            data-testid="settlement-keep-waiting-btn"
+            variant="secondary"
+            class="shrink-0"
+            @click="keepWaitingForExtraction"
+          >
+            Keep waiting
+          </BaseButton>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

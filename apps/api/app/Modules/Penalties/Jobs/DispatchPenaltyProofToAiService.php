@@ -32,6 +32,10 @@ class DispatchPenaltyProofToAiService implements ShouldQueue
     public function __construct(int|PenaltySettlement $settlement)
     {
         $this->settlementId = $settlement instanceof PenaltySettlement ? (int) $settlement->id : (int) $settlement;
+        // Honor AI_SERVICE_OCR_QUEUE_CONNECTION (sync by default) like receipt OCR,
+        // so dispatch runs inline where no queue worker is deployed instead of
+        // sitting pending on the default database queue forever.
+        $this->connection = config('services.ai_service.ocr_queue_connection') ?: 'sync';
     }
 
     public function handle(AsyncOcrEngineInterface $ocrEngine, PenaltySettlementService $settlementService): void
