@@ -35,6 +35,7 @@ import {
   Pencil,
   RotateCcw,
   XCircle,
+  ShieldAlert,
   ShieldCheck,
 } from "lucide-vue-next";
 
@@ -58,6 +59,7 @@ const emit = defineEmits([
   "revert",
   "edit",
   "open-payout",
+  "review-dispute",
 ]);
 
 const auth = useAuthStore();
@@ -216,6 +218,17 @@ const canAcknowledgeFromCurrentView = computed(() =>
     isGrantedStatus.value &&
     !isPayoutAcknowledged(props.viewingRecord),
   ),
+);
+
+const activeDispute = computed(
+  () =>
+    props.viewingRecord?.payout?.active_dispute ||
+    props.viewingRecord?.payout?.activeDispute ||
+    null,
+);
+
+const canReviewDispute = computed(() =>
+  Boolean(auth.isAdmin && activeDispute.value?.id),
 );
 
 const isAwaitingSignature = computed(() =>
@@ -1334,9 +1347,29 @@ const adminFooterActions = computed(() => [
           </button>
         </footer>
 
+        <!-- Footer Actions (Admin: Disputed → Review Dispute) -->
+        <footer
+          v-if="viewingRecord && canReviewDispute"
+          class="px-6 py-4 border-t border-slate-100 shrink-0 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p class="text-sm text-slate-600 text-center sm:text-left">
+            Funds not received dispute is under Finance review.
+          </p>
+          <BaseButton
+            data-testid="review-dispute-btn"
+            variant="primary"
+            type="button"
+            class="sm:w-auto"
+            @click="emit('review-dispute', activeDispute.id)"
+          >
+            <ShieldAlert class="w-4 h-4" />
+            <span>Review Dispute</span>
+          </BaseButton>
+        </footer>
+
         <!-- Footer Actions (Owner: Granted → Acknowledge Payout) -->
         <footer
-          v-if="viewingRecord && canAcknowledgeFromCurrentView"
+          v-if="viewingRecord && canAcknowledgeFromCurrentView && !activeDispute"
           data-testid="reimbursement-acknowledge-footer"
           class="px-6 py-4 border-t border-slate-100 shrink-0 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
         >

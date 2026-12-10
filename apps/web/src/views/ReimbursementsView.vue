@@ -692,6 +692,7 @@ onBeforeUnmount(() => {
       @revert="openRevertModal"
       @edit="handleEdit"
       @open-payout="openPayoutModal"
+      @review-dispute="handleReviewDispute"
     />
 
     <!-- Payout Details Modal (for signing reimbursement acknowledgement) -->

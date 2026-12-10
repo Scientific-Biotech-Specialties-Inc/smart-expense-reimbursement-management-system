@@ -10,6 +10,8 @@ import GrantPayoutModal from "@/components/reimbursements/GrantPayoutModal.vue";
 import DecisionConfirmationModal from "@/components/base/DecisionConfirmationModal.vue";
 import { useCashAdvanceStore } from "@/stores/cashAdvance";
 import { useToast } from "@/composables/useToast";
+import BaseButton from "@/components/base/BaseButton.vue";
+import { ShieldAlert } from "lucide-vue-next";
 
 const mockExportReport = vi.fn(() => Promise.resolve(true));
 vi.mock("@/composables/useReportExport", () => ({
@@ -941,7 +943,16 @@ describe("CashAdvanceDetailsModal — GrantPayoutModal Disbursement Flow", () =>
       status: "disputed",
       active_dispute: { id: 9, status: "open" },
     });
-    expect(adminWrapper.find('[data-testid="review-cash-advance-dispute-btn"]').exists()).toBe(true);
+    const reviewBtn = adminWrapper.find('[data-testid="review-cash-advance-dispute-btn"]');
+    expect(reviewBtn.exists()).toBe(true);
+
+    // Same design as reimbursement/payout Review Dispute buttons: primary + ShieldAlert.
+    const reviewButton = adminWrapper
+      .findAllComponents(BaseButton)
+      .find((c) => c.attributes("data-testid") === "review-cash-advance-dispute-btn");
+    expect(reviewButton).toBeDefined();
+    expect(reviewButton.props("variant")).toBe("primary");
+    expect(reviewBtn.findComponent(ShieldAlert).exists()).toBe(true);
 
     mockAuth.isAdmin = false;
     mockAuth.user = { id: 10, name: "Jane Doe" };

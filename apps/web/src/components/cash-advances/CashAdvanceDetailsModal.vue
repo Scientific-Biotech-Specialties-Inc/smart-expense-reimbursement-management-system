@@ -40,6 +40,7 @@ import {
   MapPin,
   PenTool,
   AlertTriangle,
+  ShieldAlert,
   Pencil,
   RotateCcw,
   XCircle,
@@ -1239,12 +1240,12 @@ async function confirmAdminDecision() {
           <BaseButton
             v-if="showReviewDispute"
             data-testid="review-cash-advance-dispute-btn"
-            variant="secondary"
+            variant="primary"
             type="button"
             class="sm:w-auto"
             @click="isDisputeReviewOpen = true"
           >
-            <AlertTriangle class="w-4 h-4" />
+            <ShieldAlert class="w-4 h-4" />
             <span>Review Dispute</span>
           </BaseButton>
           <BaseButton
