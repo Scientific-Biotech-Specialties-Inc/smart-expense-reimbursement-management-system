@@ -203,7 +203,7 @@ describe("Revision workflow edge cases (manual markers, submit bypass, signature
     expect(wrapper.find("#submit-advance-btn").attributes("disabled")).toBeDefined();
   });
 
-  it("hydrates Reimbursement manual { mode: 'manual' } in manual mode, keeps Update & Resubmit disabled when removing file or switching to manual without file", async () => {
+  it("hydrates Reimbursement manual { mode: 'manual' } in manual mode and enables Update & Resubmit when removing the file", async () => {
     mockFetchOneReimb.mockResolvedValue({
       id: 42,
       status: "revise",
@@ -243,10 +243,10 @@ describe("Revision workflow edge cases (manual markers, submit bypass, signature
     expect(wrapper.find('[data-testid="mode-manual"]').attributes("aria-pressed")).toBe("true");
     expect(submitBtn().attributes("disabled")).toBeDefined();
 
-    // Clearing the manual file must keep Update & Resubmit disabled
+    // Clearing the manual file is a change (dirty): button enabled, toast perimeter blocks submit
     wrapper.findComponent(SbsiReportDocumentEditor).vm.$emit("update:reportFile", null);
     await flushPromises();
-    expect(submitBtn().attributes("disabled")).toBeDefined();
+    expect(submitBtn().attributes("disabled")).toBeUndefined();
   });
 
   it("blocks Reimbursement switching to manual mode without uploading a file and restores disabled state when reverting signature/mode", async () => {
@@ -296,17 +296,17 @@ describe("Revision workflow edge cases (manual markers, submit bypass, signature
       wrapper.findAll("button").find((b) => b.text().includes("Update & Resubmit"));
     expect(submitBtn().attributes("disabled")).toBeDefined();
 
-    // Switching to manual without a file must keep button disabled
+    // Switching to manual without a file is a change (dirty): button enabled
     await wrapper.find('[data-testid="mode-manual"]').trigger("click");
     await flushPromises();
-    expect(submitBtn().attributes("disabled")).toBeDefined();
+    expect(submitBtn().attributes("disabled")).toBeUndefined();
 
     // Back to template -> disabled
     await wrapper.find('[data-testid="mode-template"]').trigger("click");
     await flushPromises();
     expect(submitBtn().attributes("disabled")).toBeDefined();
 
-    // Edit comment -> enabled -> switch to manual without file -> disabled
+    // Edit comment -> enabled -> switch to manual without file -> still enabled (toast perimeter blocks)
     const commentBox = wrapper.find('textarea:not([data-testid="receipt-notes-input"])');
     await commentBox.setValue("Updated comment");
     await flushPromises();
@@ -314,7 +314,7 @@ describe("Revision workflow edge cases (manual markers, submit bypass, signature
 
     await wrapper.find('[data-testid="mode-manual"]').trigger("click");
     await flushPromises();
-    expect(submitBtn().attributes("disabled")).toBeDefined();
+    expect(submitBtn().attributes("disabled")).toBeUndefined();
 
     // Switch back to template + revert comment -> disabled
     await wrapper.find('[data-testid="mode-template"]').trigger("click");

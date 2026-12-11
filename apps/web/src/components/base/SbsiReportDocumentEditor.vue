@@ -43,6 +43,7 @@ const props = defineProps({
   utilizedAmount: { type: [Number, String], default: 0 },
   variance: { type: Number, default: 0 },
   purpose: { type: String, default: "" },
+  showErrors: { type: Boolean, default: true },
   disbursementDate: { type: String, default: "" },
   liquidationDeadline: { type: String, default: "" },
   recordId: { type: [Number, String], default: null },
@@ -86,7 +87,8 @@ const REQUIRED_TEMPLATE_KEYS = new Set([
   "liquidationDeadline",
 ]);
 const isBlank = (v) => !String(v ?? "").trim();
-const isMissingRequired = (key) => REQUIRED_TEMPLATE_KEYS.has(key) && isBlank(templateData.value?.[key]);
+const isMissingRequired = (key) =>
+  props.showErrors && REQUIRED_TEMPLATE_KEYS.has(key) && isBlank(templateData.value?.[key]);
 const pillClass = (key) => (isMissingRequired(key) ? PILL_ERROR : PILL);
 const BLUE = "#004AAD";
 
@@ -653,10 +655,10 @@ const CHEVRON = "polygon(100% 0, 50% 0, 0 50%, 50% 100%, 100% 100%, 50% 50%)";
                     <input
                       v-if="editable"
                       v-model="item.description"
-                      :class="[isBlank(item.description) ? PILL_ERROR : PILL, 'flex-1']"
+                      :class="[showErrors && isBlank(item.description) ? PILL_ERROR : PILL, 'flex-1']"
                       placeholder="description"
                       :aria-label="`Breakdown ${i + 1} description`"
-                      :aria-invalid="isBlank(item.description) || undefined"
+                      :aria-invalid="showErrors && isBlank(item.description) || undefined"
                       :data-testid="`breakdown-description-${i}`"
                       @input="item.descriptionEdited = true"
                     />
@@ -667,9 +669,9 @@ const CHEVRON = "polygon(100% 0, 50% 0, 0 50%, 50% 100%, 100% 100%, 50% 50%)";
                       type="number"
                       min="0"
                       step="0.01"
-                      :class="[!(Number(item.amount) > 0) ? PILL_ERROR : PILL, 'w-28 text-right']"
+                      :class="[showErrors && !(Number(item.amount) > 0) ? PILL_ERROR : PILL, 'w-28 text-right']"
                       :aria-label="`Breakdown ${i + 1} amount`"
-                      :aria-invalid="!(Number(item.amount) > 0) || undefined"
+                      :aria-invalid="showErrors && !(Number(item.amount) > 0) || undefined"
                       :data-testid="`breakdown-amount-${i}`"
                       @input="!isCashAdvance && (item.amountEdited = true)"
                     />

@@ -126,7 +126,7 @@ describe("ReimbursementFormView — SBSI Report Template Integration", () => {
     expect(wrapper.find('[data-testid="document-canvas"]').exists()).toBe(true);
 
     const submitBtn = wrapper.find("button.btn-cta");
-    expect(submitBtn.attributes("disabled")).toBeDefined();
+    expect(submitBtn.attributes("disabled")).toBeUndefined();
 
     await wrapper.find('[data-testid="payout-method-select"]').setValue("Bank Transfer");
     await wrapper.find('[data-testid="payout-account-number-input"]').setValue("1234-5678-9012");
@@ -138,7 +138,7 @@ describe("ReimbursementFormView — SBSI Report Template Integration", () => {
     expect(wrapper.vm.reportTemplateData.purpose).toBe("Client site visit");
   });
 
-  it("switches to manual mode and requires a manual file before enabling submit", async () => {
+  it("switches to manual mode and keeps submit enabled until a manual file is attached", async () => {
     const wrapper = mountView();
     await flushPromises();
 
@@ -154,7 +154,7 @@ describe("ReimbursementFormView — SBSI Report Template Integration", () => {
 
     expect(wrapper.find('[data-testid="manual-upload"]').exists()).toBe(true);
     expect(wrapper.vm.reportTemplateData.mode).toBe("manual");
-    expect(submitBtn.attributes("disabled")).toBeDefined();
+    expect(submitBtn.attributes("disabled")).toBeUndefined();
 
     const file = new File(["pdf"], "manual-report.pdf", { type: "application/pdf" });
     const input = wrapper.find('[data-testid="manual-file-input"]');

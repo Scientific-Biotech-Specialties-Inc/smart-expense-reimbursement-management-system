@@ -262,13 +262,14 @@ describe("ReimbursementFormView — revise submit button stays disabled until ch
     await flushPromises();
     expect(btn.attributes("disabled")).toBeDefined();
 
-    // Clearing a required receipt date keeps button disabled even if comment changed
+    // Clearing a required receipt date keeps button enabled (comment changed);
+    // the submit click is blocked by the toast perimeter instead.
     await commentBox.setValue("Changed again");
     await flushPromises();
     expect(btn.attributes("disabled")).toBeUndefined();
     localReceiptsState.ref.value[0].date = "";
     await flushPromises();
-    expect(btn.attributes("disabled")).toBeDefined();
+    expect(btn.attributes("disabled")).toBeUndefined();
   });
 
   it("enables button when uploading a new report file in manual mode, and stays disabled if report becomes invalid", async () => {

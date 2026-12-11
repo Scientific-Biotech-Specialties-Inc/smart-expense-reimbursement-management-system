@@ -80,7 +80,7 @@ describe("CashAdvanceFormView — Payout Method & Profile Default Selector", () 
     });
   });
 
-  it("marks the preferred payout method dropdown red while empty and clears it on selection", async () => {
+  it("marks the preferred payout method dropdown red only after a failed submit and clears it on selection", async () => {
     globalThis.fetch = vi.fn(async (url) => {
       if (url === "/api/serms/profile/payout-accounts") {
         return { ok: true, status: 200, json: async () => ({ data: [] }) };
@@ -97,8 +97,13 @@ describe("CashAdvanceFormView — Payout Method & Profile Default Selector", () 
     await flushPromises();
 
     const select = wrapper.find('[data-testid="payout-method-select"]');
-    expect(select.classes()).toContain("input-error");
-    expect(select.attributes("aria-invalid")).toBe("true");
+    expect(select.classes()).not.toContain("input-error");
+    expect(select.attributes("aria-invalid")).toBeUndefined();
+
+    await wrapper.find("#cashAdvanceForm").trigger("submit");
+    await flushPromises();
+    expect(wrapper.find('[data-testid="payout-method-select"]').classes()).toContain("input-error");
+    expect(wrapper.find('[data-testid="payout-method-select"]').attributes("aria-invalid")).toBe("true");
 
     await select.setValue("Bank Transfer");
     await flushPromises();
@@ -170,11 +175,17 @@ describe("CashAdvanceFormView — Payout Method & Profile Default Selector", () 
     const methodSelect = wrapper.find('[data-testid="payout-method-select"]');
     const submitBtn = wrapper.find("#submit-advance-btn");
 
-    // Choosing Visa reveals manual account number input and keeps submit disabled until provided
+    // Choosing Visa reveals manual account number input; submit stays enabled and
+    // a failed submit attempt marks the empty account number red.
     await methodSelect.setValue("Visa");
     await flushPromises();
     expect(wrapper.find('[data-testid="payout-account-number-input"]').exists()).toBe(true);
-    expect(submitBtn.attributes("disabled")).toBeDefined();
+    expect(submitBtn.attributes("disabled")).toBeUndefined();
+    expect(wrapper.find('[data-testid="payout-account-number-input"]').classes()).not.toContain("input-error");
+
+    await wrapper.find("#cashAdvanceForm").trigger("submit");
+    await flushPromises();
+    expect(wrapper.find('[data-testid="payout-account-number-input"]').classes()).toContain("input-error");
 
     await wrapper.find('[data-testid="payout-provider-input"]').setValue("BPI Visa");
     await wrapper.find('[data-testid="payout-account-number-input"]').setValue("4111-2222-3333-4444");

@@ -139,11 +139,11 @@ describe("CashAdvanceFormView — revise submit button stays disabled until chan
     await flushPromises();
     expect(btn.attributes("disabled")).toBeDefined();
 
-    // Clearing a required field after change keeps button disabled
+    // Clearing a required field after change keeps button enabled (toast perimeter blocks submit)
     await purposeInput.setValue("Modified purpose");
     await amountInput.setValue("");
     await flushPromises();
-    expect(btn.attributes("disabled")).toBeDefined();
+    expect(btn.attributes("disabled")).toBeUndefined();
   });
 
   it("enables submit button when manual report file is replaced in manual-mode revise request", async () => {
@@ -221,7 +221,7 @@ describe("CashAdvanceFormView — revise submit button stays disabled until chan
 
     await wrapper.find('[data-testid="mode-manual"]').trigger("click");
     await flushPromises();
-    expect(btn.attributes("disabled")).toBeDefined();
+    expect(btn.attributes("disabled")).toBeUndefined();
 
     await wrapper.find("#cashAdvanceForm").trigger("submit");
     await flushPromises();
@@ -259,7 +259,7 @@ describe("CashAdvanceFormView — revise submit button stays disabled until chan
 
     await wrapper.find('[data-testid="mode-manual"]').trigger("click");
     await flushPromises();
-    expect(btn.attributes("disabled")).toBeDefined();
+    expect(btn.attributes("disabled")).toBeUndefined();
 
     const fileInput = wrapper.find('[data-testid="manual-file-input"]');
     const manualFile = new File(["%PDF-1.4"], "manual-upload.pdf", { type: "application/pdf" });
@@ -273,7 +273,7 @@ describe("CashAdvanceFormView — revise submit button stays disabled until chan
 
     await wrapper.find('button[aria-label="Remove report attachment"]').trigger("click");
     await flushPromises();
-    expect(btn.attributes("disabled")).toBeDefined();
+    expect(btn.attributes("disabled")).toBeUndefined();
 
     await wrapper.find('[data-testid="mode-template"]').trigger("click");
     await flushPromises();
@@ -301,7 +301,7 @@ describe("CashAdvanceFormView — revise submit button stays disabled until chan
 
     editor.vm.$emit("update:mode", "manual");
     await flushPromises();
-    expect(btn.attributes("disabled")).toBeDefined();
+    expect(btn.attributes("disabled")).toBeUndefined();
 
     const manualFile = new File(["%PDF-1.4"], "stubbed-manual.pdf", { type: "application/pdf" });
     editor.vm.$emit("update:reportFile", manualFile);
@@ -330,7 +330,7 @@ describe("CashAdvanceFormView — revise submit button stays disabled until chan
 
     await wrapper.find('button[aria-label="Remove report attachment"]').trigger("click");
     await flushPromises();
-    expect(btn.attributes("disabled")).toBeDefined();
+    expect(btn.attributes("disabled")).toBeUndefined();
   });
 
   it("allows selecting all and clearing purpose or deleting down past the first character", async () => {
@@ -412,11 +412,11 @@ describe("CashAdvanceFormView — revise submit button stays disabled until chan
     await flushPromises();
     expect(disbInput.element.value).toBe("");
 
-    // Setting disbursement >= liquidation shows inline error and keeps template submit disabled
+    // Setting disbursement >= liquidation shows inline error; submit stays enabled (toast perimeter blocks)
     await disbInput.setValue("2026-10-12");
     await flushPromises();
     expect(wrapper.find('[data-testid="ca-date-range-error"]').exists()).toBe(true);
-    expect(btn.attributes("disabled")).toBeDefined();
+    expect(btn.attributes("disabled")).toBeUndefined();
 
     // Moving to a valid earlier/between date clears inline error and enables submit
     await disbInput.setValue("2026-10-05");

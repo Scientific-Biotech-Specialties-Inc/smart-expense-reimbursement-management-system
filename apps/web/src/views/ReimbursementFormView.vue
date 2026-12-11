@@ -103,6 +103,7 @@ const selectedPayoutAccountId = ref(null);
 const selectedPayoutChannelType = ref(null);
 const hydratedPayoutSnapshot = ref(null);
 const isPayoutValid = ref(false);
+const attemptedSubmit = ref(false);
 const legacyCashPayoutWarning = ref(false);
 const fetching = ref(false);
 const existingStatus = ref("");
@@ -353,7 +354,28 @@ const { submitting, submitReimbursement, updateReimbursement } = useReimbursemen
 const showSubmitConfirmModal = ref(false);
 
 function promptSubmit() {
-  if (!canProceed.value || submitting.value || isRevisionUnchanged.value) return;
+  if (submitting.value || isRevisionUnchanged.value) return;
+  attemptedSubmit.value = true;
+  if (!canProceed.value) {
+    const missing = [];
+    if (!receipts.value.length) missing.push("Receipts");
+    if (
+      receipts.value.some(
+        (r) => !r.date || (!isEditMode.value && !r.categoryId) || (!isEditMode.value && !r.eventType),
+      )
+    ) {
+      missing.push("Receipt Details");
+    }
+    if (!hasValidReport.value) missing.push("Report Document");
+    if (!isPayoutValid.value) missing.push("Payout Details");
+    addToast({
+      message: missing.length
+        ? `Please fill in the required fields: ${missing.join(", ")}.`
+        : "Please complete all required fields before submitting.",
+      type: "error",
+    });
+    return;
+  }
   showSubmitConfirmModal.value = true;
 }
 
@@ -818,6 +840,7 @@ function dismiss() {
           :receipts="receipts"
           :categories="receiptsStore.categories"
           :allow-remove="!isForwardedMode"
+          :show-errors="attemptedSubmit"
           @remove-receipt="removeReceipt"
         />
 
@@ -830,6 +853,7 @@ function dismiss() {
           v-model:client-name="clientName"
           :receipts="receipts"
           :total-amount="totalAmount"
+          :show-errors="attemptedSubmit"
           :record-id="props.id"
           @update:is-manual-mode="isManualMode = $event"
         />
@@ -848,6 +872,7 @@ function dismiss() {
           :is-edit-mode="isEditMode"
           :disabled="submitting"
           :legacy-cash-warning="legacyCashPayoutWarning"
+          :show-errors="attemptedSubmit"
           variant="card"
           id-prefix="reimbursement"
           @validity-change="isPayoutValid = $event"
@@ -876,7 +901,7 @@ function dismiss() {
         <div class="flex justify-end gap-4 pb-4">
           <button
             class="btn btn-primary btn-cta min-h-[42px] w-full sm:w-fit disabled:cursor-not-allowed disabled:opacity-60"
-            :disabled="!canProceed || submitting || isRevisionUnchanged"
+            :disabled="submitting || isRevisionUnchanged"
             @click="promptSubmit"
           >
             <span
