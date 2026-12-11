@@ -43,6 +43,7 @@ const { isPenalized, hasMonetaryHold, isCashAdvanceBlocked: isPenaltyHoldActive,
 const { addToast } = useToast();
 
 const submitting = ref(false);
+const attemptedSubmit = ref(false);
 const isEditMode = computed(() => !!props.id);
 const loadingRequest = ref(isEditMode.value);
 const existingStatus = ref("");
@@ -391,14 +392,18 @@ onMounted(async () => {
 });
 
 function validateRequestForm() {
-  if (
-    !form.purpose ||
-    !form.amount ||
-    !form.expected_disbursement_date ||
-    !form.expected_liquidation_date ||
-    !isPayoutValid.value ||
-    !hasValidAttachment.value
-  ) {
+  const missing = [];
+  if (!String(form.purpose ?? "").trim()) missing.push("Purpose");
+  if (!(Number(form.amount) > 0)) missing.push("Amount");
+  if (!form.expected_disbursement_date) missing.push("Disbursement Date");
+  if (!form.expected_liquidation_date) missing.push("Liquidation Deadline");
+  if (!isPayoutValid.value) missing.push("Payout Details");
+  if (!hasValidAttachment.value) missing.push("Report Document");
+  if (missing.length) {
+    addToast({
+      message: `Please fill in the required fields: ${missing.join(", ")}.`,
+      type: "error",
+    });
     return false;
   }
 
@@ -440,7 +445,9 @@ function validateRequestForm() {
 }
 
 function promptSubmit() {
-  if (submitting.value || isRevisionUnchanged.value || !validateRequestForm()) return;
+  if (submitting.value || isRevisionUnchanged.value) return;
+  attemptedSubmit.value = true;
+  if (!validateRequestForm()) return;
   showSubmitConfirmModal.value = true;
 }
 
@@ -597,8 +604,8 @@ function goBack() {
                     id="ca-amount"
                     v-model="form.amount"
                     class="input !pl-14 text-base"
-                    :class="{ 'input-error !border-danger focus:!border-danger': !(Number(form.amount) > 0) }"
-                    :aria-invalid="!(Number(form.amount) > 0) || undefined"
+                    :class="{ 'input-error !border-danger focus:!border-danger': attemptedSubmit && !(Number(form.amount) > 0) }"
+                    :aria-invalid="attemptedSubmit && !(Number(form.amount) > 0) || undefined"
                     min="0"
                     placeholder="0.00"
                     type="number"
@@ -615,8 +622,8 @@ function goBack() {
                     id="ca-disbursement"
                     v-model="form.expected_disbursement_date"
                     class="input text-base"
-                    :class="{ 'input-error !border-danger focus:!border-danger': !form.expected_disbursement_date }"
-                    :aria-invalid="!form.expected_disbursement_date || undefined"
+                    :class="{ 'input-error !border-danger focus:!border-danger': attemptedSubmit && !form.expected_disbursement_date }"
+                    :aria-invalid="attemptedSubmit && !form.expected_disbursement_date || undefined"
                     :min="todayDate"
                     type="date"
                   />
@@ -635,9 +642,9 @@ function goBack() {
                     class="input text-base"
                     :class="{
                       'input-error !border-danger focus:!border-danger':
-                        !form.expected_liquidation_date || !!dateRangeError,
+                        attemptedSubmit && (!form.expected_liquidation_date || !!dateRangeError),
                     }"
-                    :aria-invalid="!form.expected_liquidation_date || !!dateRangeError || undefined"
+                    :aria-invalid="attemptedSubmit && (!form.expected_liquidation_date || !!dateRangeError) || undefined"
                     :min="liquidationMinDate"
                     type="date"
                   />
@@ -669,8 +676,8 @@ function goBack() {
                 id="ca-purpose"
                 v-model="form.purpose"
                 class="input min-h-[132px] resize-none text-base leading-relaxed"
-                :class="{ 'input-error !border-danger focus:!border-danger': !String(form.purpose ?? '').trim() }"
-                :aria-invalid="!String(form.purpose ?? '').trim() || undefined"
+                :class="{ 'input-error !border-danger focus:!border-danger': attemptedSubmit && !String(form.purpose ?? '').trim() }"
+                :aria-invalid="attemptedSubmit && !String(form.purpose ?? '').trim() || undefined"
                 placeholder="Describe the purpose of this cash advance request..."
                 maxlength="255"
                 rows="4"
@@ -698,6 +705,7 @@ function goBack() {
               :is-edit-mode="isEditMode"
               :disabled="submitting"
               :legacy-cash-warning="legacyCashPayoutWarning"
+              :show-errors="attemptedSubmit"
               variant="embedded"
               id-prefix="cash-advance"
               @validity-change="isPayoutValid = $event"
@@ -714,6 +722,7 @@ function goBack() {
                 :model-value="reportTemplateData"
                 :report-file="manualReportFile"
                 :purpose="form.purpose"
+                :show-errors="attemptedSubmit"
                 :total-amount="form.amount"
                 :disbursement-date="form.expected_disbursement_date"
                 :liquidation-deadline="form.expected_liquidation_date"
@@ -752,16 +761,7 @@ function goBack() {
           <button
             id="submit-advance-btn"
             class="btn btn-primary min-h-[42px] w-full sm:w-fit disabled:opacity-60 disabled:cursor-not-allowed"
-            :disabled="
-              submitting ||
-              isRevisionUnchanged ||
-              !form.purpose ||
-              !form.amount ||
-              !form.expected_disbursement_date ||
-              !form.expected_liquidation_date ||
-              !isPayoutValid ||
-              !hasValidAttachment
-            "
+            :disabled="submitting || isRevisionUnchanged"
             form="cashAdvanceForm"
             type="submit"
           >

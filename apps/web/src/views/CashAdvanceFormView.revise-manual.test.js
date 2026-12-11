@@ -136,12 +136,12 @@ describe("CashAdvanceFormView & SbsiReportDocumentEditor — manual-mode and rep
     await nextTick();
     expect(submitBtn.attributes("disabled")).toBeDefined();
 
-    // Switch Manual -> Template -> Manual without uploading a new file -> stays disabled
+    // Switch Manual -> Template -> Manual without uploading a new file -> attachment gone (dirty), submit enabled
     await wrapper.find('[data-testid="mode-template"]').trigger("click");
     await nextTick();
     await wrapper.find('[data-testid="mode-manual"]').trigger("click");
     await nextTick();
-    expect(submitBtn.attributes("disabled")).toBeDefined();
+    expect(submitBtn.attributes("disabled")).toBeUndefined();
   });
 
   it("template-mode revise with data.report_file_path (no data.document) + report_template_data blocks Manual without file and re-disables on Template return", async () => {
@@ -161,10 +161,10 @@ describe("CashAdvanceFormView & SbsiReportDocumentEditor — manual-mode and rep
     const submitBtn = wrapper.find("#submit-advance-btn");
     expect(submitBtn.attributes("disabled")).toBeDefined();
 
-    // Template -> Manual without uploading file stays disabled
+    // Template -> Manual without uploading file: mode changed (dirty), submit enabled
     await wrapper.find('[data-testid="mode-manual"]').trigger("click");
     await nextTick();
-    expect(submitBtn.attributes("disabled")).toBeDefined();
+    expect(submitBtn.attributes("disabled")).toBeUndefined();
 
     // Upload replacement file -> enables
     const fileInput = wrapper.find('[data-testid="manual-file-input"]');
