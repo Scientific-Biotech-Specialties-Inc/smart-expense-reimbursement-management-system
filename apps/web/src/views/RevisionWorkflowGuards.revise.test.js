@@ -126,13 +126,16 @@ describe("Revision workflow edge cases (manual markers, submit bypass, signature
   });
 
   it("blocks CashAdvance form submit bypass when revise request is unchanged, and allows submit after editing", async () => {
+    // Relative future dates: hardcoded dates become "past" and fail disbursement-date validation over time.
+    const disbursementDate = new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0];
+    const liquidationDate = new Date(Date.now() + 40 * 86400000).toISOString().split("T")[0];
     mockFetchCARequest.mockResolvedValue({
       id: 77,
       status: "revise",
       purpose: "Field Audit",
       amount: "5000.00",
-      expected_disbursement_date: "2026-12-10",
-      expected_liquidation_date: "2026-12-20",
+      expected_disbursement_date: disbursementDate,
+      expected_liquidation_date: liquidationDate,
       payout_method: "Bank Transfer",
       payout_account_last4: "4242",
       report_file_path: null,
@@ -140,7 +143,7 @@ describe("Revision workflow edge cases (manual markers, submit bypass, signature
         type: "cash_advance",
         payTo: "Jane Employee",
         department: "Operations",
-        date: "2026-12-10",
+        date: disbursementDate,
         purpose: "Field Audit",
         breakdownItems: [{ qty: 1, description: "Field Audit", amount: 5000 }],
         signatoryName: "Jane Employee",
