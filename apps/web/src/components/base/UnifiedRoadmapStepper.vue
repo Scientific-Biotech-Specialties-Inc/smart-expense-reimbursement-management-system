@@ -491,19 +491,36 @@ const isOverdue = computed(() => {
 });
 
 const totalPenalty = computed(() => {
-  const fromProps = sumPenaltyRecords(props.penalties);
-  if (fromProps > 0) return fromProps;
-  const fromAdvance = sumPenaltyRecords(props.cashAdvance?.penalties);
-  if (fromAdvance > 0) return fromAdvance;
-  if (props.aging?.penalty) return Number(props.aging.penalty);
-  if (isOverdue.value) {
-    const due =
-      props.cashAdvance?.expected_liquidation_date ||
-      props.cashAdvance?.dueDate;
-    const penaltyDays = computePenaltyDaysPastGrace(due);
-    if (penaltyDays > 0) return computeCappedPenalty(penaltyDays);
+  const advance = props.cashAdvance || {};
+  // Backend unpaid aggregate is authoritative: ₱0 hides the chip,
+  // a partial payment shows only the remainder.
+  const explicitUnpaid =
+    advance.penalties_unpaid_total ?? advance.unpaid_penalty_total;
+  if (explicitUnpaid !== null && explicitUnpaid !== undefined) {
+    const unpaid = Number(explicitUnpaid);
+    return Number.isFinite(unpaid) ? Math.max(0, unpaid) : 0;
   }
-  return 0;
+
+  let accrued = sumPenaltyRecords(props.penalties);
+  if (!accrued) accrued = sumPenaltyRecords(advance.penalties);
+  if (!accrued)
+    accrued =
+      Number(advance.penalties_total ?? advance.penalties_sum ?? 0) || 0;
+  if (!accrued && props.aging?.penalty)
+    accrued = Number(props.aging.penalty) || 0;
+  if (!accrued && isOverdue.value) {
+    const due = advance.expected_liquidation_date || advance.dueDate;
+    const penaltyDays = computePenaltyDaysPastGrace(due);
+    if (penaltyDays > 0) accrued = computeCappedPenalty(penaltyDays);
+  }
+  if (!accrued) return 0;
+
+  // No unpaid aggregate: fall back to accrued minus what was already paid.
+  const paid = advance.penalties_paid_total ?? advance.paid_penalty_total;
+  if (paid !== null && paid !== undefined) {
+    return Math.max(0, accrued - (Number(paid) || 0));
+  }
+  return accrued;
 });
 
 /**
