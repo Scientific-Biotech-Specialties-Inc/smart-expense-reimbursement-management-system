@@ -2197,17 +2197,6 @@ onMounted(async () => {
               <ArrowLeft class="h-4 w-4" />
             </button>
             <div class="min-w-0">
-              <p
-                v-if="settlementModalStep === 'form' && existingLiquidation"
-                data-testid="liquidation-ref-number"
-                class="text-[11px] text-slate-400 uppercase tracking-wide mb-1"
-              >
-                Liquidation Ref #{{
-                  existingLiquidation.reference_no ||
-                  existingLiquidation.referenceNumber ||
-                  existingLiquidation.id
-                }}
-              </p>
               <h2 class="text-base font-bold font-heading text-slate-800">
                 {{
                   settlementModalStep === "select"
@@ -2223,6 +2212,30 @@ onMounted(async () => {
                           : "Settle Cash Advance"
                 }}
               </h2>
+              <p
+                v-if="
+                  settlementModalStep === 'form' &&
+                  (existingLiquidation ||
+                    (settlementModalMode === 'view' && selectedAdvance))
+                "
+                data-testid="liquidation-ref-number"
+                class="text-[11px] text-slate-400 uppercase tracking-wide mt-1"
+              >
+                <template v-if="existingLiquidation">
+                  Liquidation Ref #{{
+                    existingLiquidation.reference_no ||
+                    existingLiquidation.referenceNumber ||
+                    existingLiquidation.id
+                  }}
+                </template>
+                <template v-else>
+                  Cash Advance Ref #{{
+                    selectedAdvance.reference_no ||
+                    selectedAdvance.referenceNumber ||
+                    selectedAdvance.id
+                  }}
+                </template>
+              </p>
             </div>
           </div>
           <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
