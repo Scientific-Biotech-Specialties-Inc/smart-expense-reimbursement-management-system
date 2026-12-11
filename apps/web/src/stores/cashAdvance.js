@@ -413,7 +413,6 @@ export const useCashAdvanceStore = defineStore("cashAdvance", () => {
         "payout_method",
         "payout_method_other",
         "payout_proof_id",
-        "proof_skipped",
         "granter_signature",
       ]) {
         if (payload[key] !== undefined) {
