@@ -552,6 +552,53 @@ class PayoutWorkflowTest extends TestCase
         $this->assertNotNull($offsetPayout->response_due_at);
     }
 
+    public function test_grant_with_proof_skipped_disburses_without_proof_or_reference(): void
+    {
+        $bankClaim = Reimbursement::create([
+            'user_id' => $this->employee->id,
+            'description' => 'Skipped Bank Claim',
+            'amount' => 1500.00,
+            'date' => '2026-12-08',
+            'status' => 'approved',
+            'submitted_by_name' => $this->employee->name,
+            'approved_by' => $this->finance->name,
+            'approved_at' => now()->subHour(),
+            'payout_channel_type' => 'bank',
+        ]);
+        $this->withHeaders($this->authHeaders($this->finance))
+            ->postJson("/api/reimbursements/{$bankClaim->id}/grant", [
+                'granted_by' => $this->finance->name,
+                'payout_method' => 'Bank Transfer',
+                'proof_skipped' => true,
+                'granter_signature' => 'data:image/png;base64,sig',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.payout.status', Payout::STATUS_DISBURSED)
+            ->assertJsonPath('data.payout.reference_number', null);
+        $this->assertNotNull(Payout::where('reimbursement_id', $bankClaim->id)->firstOrFail()->disbursed_at);
+
+        $cardClaim = Reimbursement::create([
+            'user_id' => $this->employee->id,
+            'description' => 'Skipped Card Claim',
+            'amount' => 800.00,
+            'date' => '2026-12-08',
+            'status' => 'approved',
+            'submitted_by_name' => $this->employee->name,
+            'approved_by' => $this->finance->name,
+            'approved_at' => now()->subHour(),
+            'payout_method' => 'Card',
+        ]);
+        $this->withHeaders($this->authHeaders($this->finance))
+            ->postJson("/api/reimbursements/{$cardClaim->id}/grant", [
+                'granted_by' => $this->finance->name,
+                'payout_method' => 'Card',
+                'proof_skipped' => true,
+                'granter_signature' => 'data:image/png;base64,sig',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.payout.status', Payout::STATUS_DISBURSED);
+    }
+
     public function test_finance_uploads_proof_and_role_scoped_proof_url_isolates_raw_vs_masked(): void
     {
         $claim = Reimbursement::create([
@@ -827,10 +874,10 @@ class PayoutWorkflowTest extends TestCase
             'status' => Payout::STATUS_PENDING_PROOF,
         ]);
 
-        // Upload proof with masked recipient name -> needs_override
+        // Upload proof with mismatched account last4 -> needs_override (recipient name alone no longer flags)
         $maskedPdf = UploadedFile::fake()->createWithContent(
             'masked_bpi.pdf',
-            $this->buildNativePdf($this->buildBankTransferPdfStream('BPI-OVR-001', 'PHP 1,500.00', 'J*** D***'))
+            $this->buildNativePdf($this->buildBankTransferPdfStream('BPI-OVR-001', 'PHP 1,500.00', 'Juan Dela Cruz', '5678'))
         );
 
         $uploadRes = $this->withHeaders($this->authHeaders($this->finance))
@@ -865,7 +912,7 @@ class PayoutWorkflowTest extends TestCase
         $this->withHeaders($this->authHeaders($this->finance))
             ->postJson("/api/reimbursements/{$claim->id}/payout/override", array_merge([
                 'proof_id' => $proofId,
-                'reason' => 'Bank masks recipient name as J*** D***; last 4 digits verified.',
+                'reason' => 'Account ending mismatch reviewed manually against bank confirmation.',
             ], $this->encryptClientEnvelope('wrong-pass')))
             ->assertStatus(422)
             ->assertJsonValidationErrors(['password']);
@@ -874,7 +921,7 @@ class PayoutWorkflowTest extends TestCase
         $overrideRes = $this->withHeaders($this->authHeaders($this->finance))
             ->postJson("/api/reimbursements/{$claim->id}/payout/override", array_merge([
                 'proof_id' => $proofId,
-                'reason' => 'Bank masks recipient name as J*** D***; last 4 digits and reference verified.',
+                'reason' => 'Account ending mismatch reviewed manually against bank confirmation and reference.',
             ], $this->encryptClientEnvelope('secret123')));
 
         $overrideRes->assertOk()

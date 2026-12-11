@@ -52,7 +52,7 @@ const notifOpen = ref(false);
 const mobileOpen = ref(false);
 const showLogoutConfirm = ref(false);
 
-const navLinks = computed(() => buildNavLinks(auth.isAdmin));
+const navLinks = computed(() => buildNavLinks(auth.isAdmin, auth.canViewAudit));
 
 const unreadCount = computed(() => notif.unreadCount);
 

@@ -319,8 +319,11 @@ describe("LiquidationsView — Employee table plumbing", () => {
     expect(wrapper.vm.selectedAdvance?.id).toBe("ca-1");
     expect(wrapper.find(".base-modal-stub").exists()).toBe(true);
     expect(wrapper.find(".base-modal-stub h2").text()).toBe("Liquidation Details");
-    // No liquidation exists for this advance yet, so no reference eyebrow.
-    expect(wrapper.find('[data-testid="liquidation-ref-number"]').exists()).toBe(false);
+    // No liquidation exists for this advance yet, so the cash advance
+    // reference shows below the label until a liquidation is submitted.
+    expect(wrapper.find('[data-testid="liquidation-ref-number"]').text()).toBe(
+      "Cash Advance Ref #ca-1",
+    );
 
     let form = wrapper.findComponent({ name: "LiquidationSettlementForm" });
     expect(form.exists()).toBe(true);
@@ -403,6 +406,13 @@ describe("LiquidationsView — Employee table plumbing", () => {
     expect(wrapper.find('[data-testid="liquidation-ref-number"]').text()).toBe(
       "Liquidation Ref #LIQ-2026-00001",
     );
+    // Reference number sits below the "Liquidation Details" label.
+    const headerOrder = Array.from(
+      wrapper
+        .find(".base-modal-stub")
+        .element.querySelectorAll("h2, [data-testid='liquidation-ref-number']"),
+    ).map((el) => (el.tagName === "H2" ? "title" : "ref"));
+    expect(headerOrder).toEqual(["title", "ref"]);
     // Hydrated settlement data is the baseline, not an unsaved edit.
     expect(wrapper.vm.isDirty).toBe(false);
 

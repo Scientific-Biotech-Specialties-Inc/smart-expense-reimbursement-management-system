@@ -8,6 +8,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Users,
+  ScrollText,
 } from "lucide-vue-next";
 
 const base = [
@@ -30,7 +31,20 @@ const admin = [
   { name: "Employee Overview", to: "/admin/employees", icon: Users },
 ];
 
-export function buildNavLinks(isAdmin = false) {
-  return isAdmin ? [...base, ...employee, ...admin] : [...base, ...employee];
-}
+const auditLink = { name: "Audit Log", to: "/admin/audit", icon: ScrollText };
+const ownAuditLink = { name: "Audit Log", to: "/my-audit-log", icon: ScrollText };
 
+export function buildNavLinks(isAdmin = false, canViewAudit = false) {
+  const links = [...base, ...employee];
+  if (isAdmin) {
+    links.push(...admin);
+    if (canViewAudit) links.push(auditLink);
+  } else if (canViewAudit) {
+    links.push({ divider: true });
+    links.push({ header: "Compliance" });
+    links.push(auditLink);
+  } else {
+    links.push(ownAuditLink);
+  }
+  return links;
+}

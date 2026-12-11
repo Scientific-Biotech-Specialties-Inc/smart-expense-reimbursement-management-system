@@ -43,7 +43,13 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  showErrors: {
+    type: Boolean,
+    default: true,
+  },
 });
+
+const fieldMissing = (receipt, key) => props.showErrors && isReceiptFieldMissing(receipt, key);
 
 const emit = defineEmits(["remove-receipt"]);
 
@@ -300,14 +306,14 @@ function removeReceiptItem(receipt, index) {
                   class="input disabled:opacity-50 disabled:cursor-not-allowed"
                   :class="{
                     'cursor-not-allowed bg-slate-100 text-slate-500': disabled,
-                    'input-error !border-danger focus:!border-danger': isReceiptFieldMissing(receipt, 'invoiceNumber'),
+                    'input-error !border-danger focus:!border-danger': fieldMissing(receipt, 'invoiceNumber'),
                   }"
                   type="text"
                   v-model="receipt.invoiceNumber"
                   :disabled="disabled || isReceiptBusy(receipt)"
                   @input="syncOcrData(receipt)"
                 />
-                <span v-if="isReceiptFieldMissing(receipt, 'invoiceNumber')" class="text-[10px] text-danger font-medium mt-0.5">
+                <span v-if="fieldMissing(receipt, 'invoiceNumber')" class="text-[10px] text-danger font-medium mt-0.5">
                   Invoice number is required
                 </span>
               </div>
@@ -318,7 +324,7 @@ function removeReceiptItem(receipt, index) {
                     class="input disabled:opacity-50 disabled:cursor-not-allowed"
                     :class="{
                       'cursor-not-allowed bg-slate-100 text-slate-500': disabled,
-                      'input-error !border-danger focus:!border-danger': isReceiptFieldMissing(receipt, 'date'),
+                      'input-error !border-danger focus:!border-danger': fieldMissing(receipt, 'date'),
                     }"
                     type="date"
                     v-model="receipt.date"
@@ -326,7 +332,7 @@ function removeReceiptItem(receipt, index) {
                     @input="syncOcrData(receipt)"
                   />
                 </div>
-                <span v-if="isReceiptFieldMissing(receipt, 'date')" class="text-[10px] text-danger font-medium mt-0.5">
+                <span v-if="fieldMissing(receipt, 'date')" class="text-[10px] text-danger font-medium mt-0.5">
                   Date is required
                 </span>
               </div>
@@ -341,7 +347,7 @@ function removeReceiptItem(receipt, index) {
                 class="input disabled:opacity-50 disabled:cursor-not-allowed"
                 :class="{
                   'cursor-not-allowed bg-slate-100 text-slate-500': disabled,
-                  'input-error !border-danger focus:!border-danger': isReceiptFieldMissing(receipt, 'tin'),
+                  'input-error !border-danger focus:!border-danger': fieldMissing(receipt, 'tin'),
                 }"
                 type="text"
                 v-model="receipt.tin"
@@ -352,7 +358,7 @@ function removeReceiptItem(receipt, index) {
                 @input="handleTinInput(receipt)"
                 @blur="handleTinBlur(receipt)"
               />
-              <span v-if="isReceiptFieldMissing(receipt, 'tin')" class="text-[10px] text-danger font-medium mt-0.5">
+              <span v-if="fieldMissing(receipt, 'tin')" class="text-[10px] text-danger font-medium mt-0.5">
                 TIN number is required
               </span>
             </div>
@@ -363,14 +369,14 @@ function removeReceiptItem(receipt, index) {
                 class="input disabled:opacity-50 disabled:cursor-not-allowed"
                 :class="{
                   'cursor-not-allowed bg-slate-100 text-slate-500': disabled,
-                  'input-error !border-danger focus:!border-danger': isReceiptFieldMissing(receipt, 'merchantName'),
+                  'input-error !border-danger focus:!border-danger': fieldMissing(receipt, 'merchantName'),
                 }"
                 type="text"
                 v-model="receipt.merchantName"
                 :disabled="disabled || isReceiptBusy(receipt)"
                 @input="syncOcrData(receipt)"
               />
-              <span v-if="isReceiptFieldMissing(receipt, 'merchantName')" class="text-[10px] text-danger font-medium mt-0.5">
+              <span v-if="fieldMissing(receipt, 'merchantName')" class="text-[10px] text-danger font-medium mt-0.5">
                 Merchant name is required
               </span>
             </div>
@@ -383,7 +389,7 @@ function removeReceiptItem(receipt, index) {
                   class="input pr-10 disabled:opacity-50 disabled:cursor-not-allowed"
                   :class="{
                     'cursor-not-allowed bg-slate-100 text-slate-500': disabled,
-                    'input-error !border-danger focus:!border-danger': isReceiptFieldMissing(receipt, 'location'),
+                    'input-error !border-danger focus:!border-danger': fieldMissing(receipt, 'location'),
                   }"
                   type="text"
                   v-model="receipt.location"
@@ -395,7 +401,7 @@ function removeReceiptItem(receipt, index) {
                   class="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
                 />
               </div>
-              <span v-if="isReceiptFieldMissing(receipt, 'location')" class="text-[10px] text-danger font-medium mt-0.5">
+              <span v-if="fieldMissing(receipt, 'location')" class="text-[10px] text-danger font-medium mt-0.5">
                 Location is required
               </span>
             </div>
@@ -413,7 +419,7 @@ function removeReceiptItem(receipt, index) {
                       class="input appearance-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       :class="{
                         'cursor-not-allowed bg-slate-100 text-slate-500': disabled,
-                        'input-error !border-danger focus:!border-danger': isReceiptFieldMissing(receipt, 'categoryId'),
+                        'input-error !border-danger focus:!border-danger': fieldMissing(receipt, 'categoryId'),
                       }"
                       v-model="receipt.categoryId"
                       :disabled="disabled || isReceiptBusy(receipt)"
@@ -433,7 +439,7 @@ function removeReceiptItem(receipt, index) {
                     />
                   </div>
                 </div>
-                <span v-if="isReceiptFieldMissing(receipt, 'categoryId')" class="text-[10px] text-danger font-medium mt-0.5">
+                <span v-if="fieldMissing(receipt, 'categoryId')" class="text-[10px] text-danger font-medium mt-0.5">
                   Category is required
                 </span>
               </div>
@@ -449,7 +455,7 @@ function removeReceiptItem(receipt, index) {
                     class="input appearance-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     :class="{
                       'cursor-not-allowed bg-slate-100 text-slate-500': disabled,
-                      'input-error !border-danger focus:!border-danger': requireEventType && isReceiptFieldMissing(receipt, 'eventType'),
+                      'input-error !border-danger focus:!border-danger': requireEventType && fieldMissing(receipt, 'eventType'),
                     }"
                     v-model="receipt.eventType"
                     :disabled="disabled || isReceiptBusy(receipt)"
@@ -468,7 +474,7 @@ function removeReceiptItem(receipt, index) {
                     class="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
                   />
                 </div>
-                <span v-if="requireEventType && isReceiptFieldMissing(receipt, 'eventType')" class="text-[10px] text-danger font-medium mt-0.5">
+                <span v-if="requireEventType && fieldMissing(receipt, 'eventType')" class="text-[10px] text-danger font-medium mt-0.5">
                   Type of event is required
                 </span>
               </div>
@@ -664,7 +670,7 @@ function removeReceiptItem(receipt, index) {
                     class="input !bg-white disabled:opacity-50 disabled:cursor-not-allowed"
                     :class="{
                       'cursor-not-allowed bg-slate-100 text-slate-500': disabled,
-                      'input-error !border-danger focus:!border-danger': isReceiptFieldMissing(receipt, 'subtotal'),
+                      'input-error !border-danger focus:!border-danger': fieldMissing(receipt, 'subtotal'),
                     }"
                     type="number"
                     step="0.01"
@@ -673,7 +679,7 @@ function removeReceiptItem(receipt, index) {
                     :disabled="disabled || isReceiptBusy(receipt)"
                     @input="handleSubtotalChange(receipt)"
                   />
-                  <span v-if="isReceiptFieldMissing(receipt, 'subtotal')" class="text-[10px] text-danger font-medium mt-0.5">
+                  <span v-if="fieldMissing(receipt, 'subtotal')" class="text-[10px] text-danger font-medium mt-0.5">
                     Subtotal is required
                   </span>
                 </div>
@@ -699,14 +705,14 @@ function removeReceiptItem(receipt, index) {
                     class="input !bg-white text-lg font-bold text-accent text-right disabled:opacity-50 disabled:cursor-not-allowed"
                     :class="{
                       'cursor-not-allowed !bg-slate-100 !text-slate-500': disabled,
-                      'input-error !border-danger focus:!border-danger': isReceiptFieldMissing(receipt, 'amount'),
+                      'input-error !border-danger focus:!border-danger': fieldMissing(receipt, 'amount'),
                     }"
                     v-model="receipt.amount"
                     :disabled="disabled || isReceiptBusy(receipt)"
                     @input="handleAmountInput(receipt, $event)"
                     @blur="handleAmountBlur(receipt, $event)"
                   />
-                  <span v-if="isReceiptFieldMissing(receipt, 'amount')" class="text-[10px] text-danger font-medium mt-0.5">
+                  <span v-if="fieldMissing(receipt, 'amount')" class="text-[10px] text-danger font-medium mt-0.5">
                     Total amount is required
                   </span>
                 </div>

@@ -226,29 +226,29 @@ describe("ReimbursementFormView — Payout Method & Profile Default Selector", (
     // Manual fields stay hidden while Use Profile Default or saved profile account is chosen
     expect(wrapper.find('[data-testid="payout-account-number-input"]').exists()).toBe(false);
 
-    // Selecting Use Profile Default with no default shows warning & disables submit
+    // Selecting Use Profile Default with no default shows warning; submit stays enabled (toast perimeter blocks)
     await methodSelect.setValue("profile_default");
     await flushPromises();
     expect(wrapper.find('[data-testid="missing-profile-default-alert"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="payout-account-number-input"]').exists()).toBe(false);
-    expect(submitBtn.attributes("disabled")).toBeDefined();
+    expect(submitBtn.attributes("disabled")).toBeUndefined();
 
     // Selecting Other requires specification AND manual account number (>= 4 alnum chars)
     await methodSelect.setValue("Other");
     await flushPromises();
     expect(wrapper.find('[data-testid="payout-account-number-input"]').exists()).toBe(true);
-    expect(submitBtn.attributes("disabled")).toBeDefined();
+    expect(submitBtn.attributes("disabled")).toBeUndefined();
 
     await wrapper.find('[data-testid="payout-method-other-input"]').setValue("Corporate Visa");
     await flushPromises();
-    expect(submitBtn.attributes("disabled")).toBeDefined();
+    expect(submitBtn.attributes("disabled")).toBeUndefined();
 
     const accountInput = wrapper.find('[data-testid="payout-account-number-input"]');
     await accountInput.setValue("12");
     await accountInput.trigger("blur");
     await flushPromises();
     expect(wrapper.find('[data-testid="payout-account-number-error"]').text()).toContain("at least 4");
-    expect(submitBtn.attributes("disabled")).toBeDefined();
+    expect(submitBtn.attributes("disabled")).toBeUndefined();
 
     await wrapper.find('[data-testid="payout-provider-input"]').setValue("UnionBank");
     await accountInput.setValue("4532-1111-2222-9876");

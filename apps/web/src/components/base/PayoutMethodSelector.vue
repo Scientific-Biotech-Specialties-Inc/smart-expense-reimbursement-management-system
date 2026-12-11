@@ -56,6 +56,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  showErrors: {
+    type: Boolean,
+    default: false,
+  },
   variant: {
     type: String,
     default: "card", // 'card' | 'embedded'
@@ -172,7 +176,7 @@ const missingProfileDefault = computed(
 
 const otherInputError = computed(() => {
   if (props.payoutMethod !== "Other" || props.useProfileDefault) return "";
-  if (!otherTouched.value) return "";
+  if (!otherTouched.value && !props.showErrors) return "";
   if (!String(props.payoutMethodOther || "").trim()) {
     return "Please specify the payout method.";
   }
@@ -227,7 +231,7 @@ const manualFieldCopy = computed(() => {
 });
 
 const accountNumberError = computed(() => {
-  if (!requiresManualAccountInput.value || !accountTouched.value) return "";
+  if (!requiresManualAccountInput.value || (!accountTouched.value && !props.showErrors)) return "";
   const trimmed = String(props.payoutAccountNumber || "").trim();
   if (!trimmed) {
     if (canReuseExistingManualNumber.value) return "";
@@ -472,7 +476,9 @@ defineExpose({
       data-testid="payout-method-select"
       :value="primarySelection"
       class="input text-sm bg-white min-h-[44px]"
+      :class="{ 'input-error !border-danger focus:!border-danger': showErrors && !primarySelection }"
       :disabled="disabled"
+      :aria-invalid="showErrors && !primarySelection || undefined"
       :aria-describedby="`${idPrefix}-payout-method-help`"
       @change="handlePrimaryChange"
     >

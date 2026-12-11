@@ -118,7 +118,51 @@ describe("CashAdvanceFormView — SBSI Report Template Integration", () => {
     expect(parsed.totalAmount).toBe(3500);
   });
 
-  it("supports Manual mode upload and disables submit when no manual file is attached", async () => {
+  it("keeps required fields unmarked on load, then marks them red with a toast after a failed submit", async () => {
+    const wrapper = mount(CashAdvanceFormView, {
+      global: {
+        stubs: {
+          ConfirmModal: true,
+          SbsiReportPreviewModal: true,
+        },
+      },
+    });
+
+    expect(wrapper.find("#submit-advance-btn").attributes("disabled")).toBeUndefined();
+    for (const id of ["#ca-amount", "#ca-disbursement", "#ca-due", "#ca-purpose"]) {
+      expect(wrapper.find(id).classes()).not.toContain("input-error");
+      expect(wrapper.find(id).attributes("aria-invalid")).toBeUndefined();
+    }
+    expect(wrapper.find('[data-testid="field-purpose"]').classes()).not.toContain("border-red-500");
+
+    await wrapper.find("#cashAdvanceForm").trigger("submit");
+    await flushPromises();
+
+    expect(mockAddToast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "error",
+        message: expect.stringContaining("Purpose"),
+      }),
+    );
+    for (const id of ["#ca-amount", "#ca-disbursement", "#ca-due", "#ca-purpose"]) {
+      expect(wrapper.find(id).classes()).toContain("input-error");
+      expect(wrapper.find(id).attributes("aria-invalid")).toBe("true");
+    }
+    expect(wrapper.find('[data-testid="field-purpose"]').classes()).toContain("border-red-500");
+
+    await wrapper.find("#ca-amount").setValue("1500");
+    await wrapper.find("#ca-disbursement").setValue(futureDate(2));
+    await wrapper.find("#ca-due").setValue(futureDate(6));
+    await wrapper.find("#ca-purpose").setValue("Field work");
+
+    for (const id of ["#ca-amount", "#ca-disbursement", "#ca-due", "#ca-purpose"]) {
+      expect(wrapper.find(id).classes()).not.toContain("input-error");
+      expect(wrapper.find(id).attributes("aria-invalid")).toBeUndefined();
+    }
+    expect(wrapper.find('[data-testid="field-purpose"]').classes()).not.toContain("border-red-500");
+  });
+
+  it("supports Manual mode upload and keeps submit enabled when no manual file is attached", async () => {
     const wrapper = mount(CashAdvanceFormView, {
       global: {
         stubs: {
@@ -137,7 +181,16 @@ describe("CashAdvanceFormView — SBSI Report Template Integration", () => {
     await flushPromises();
 
     expect(wrapper.find('[data-testid="mode-manual"]').attributes("aria-pressed")).toBe("true");
-    expect(wrapper.find("#submit-advance-btn").attributes("disabled")).toBeDefined();
+    expect(wrapper.find("#submit-advance-btn").attributes("disabled")).toBeUndefined();
+
+    await wrapper.find("#cashAdvanceForm").trigger("submit");
+    await flushPromises();
+    expect(mockAddToast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "error",
+        message: expect.stringContaining("Report Document"),
+      }),
+    );
   });
 
   it("hydrates legacy document-only cash advance in Manual mode on edit", async () => {

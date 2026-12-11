@@ -43,6 +43,7 @@ const props = defineProps({
   utilizedAmount: { type: [Number, String], default: 0 },
   variance: { type: Number, default: 0 },
   purpose: { type: String, default: "" },
+  showErrors: { type: Boolean, default: true },
   disbursementDate: { type: String, default: "" },
   liquidationDeadline: { type: String, default: "" },
   recordId: { type: [Number, String], default: null },
@@ -72,6 +73,23 @@ const VALID_MIMES = [
 
 const PILL =
   "inline-block rounded-sm border-b border-dashed border-[#004AAD] bg-blue-50 px-1 font-medium text-[#004AAD] outline-none transition-colors focus:border-solid focus:bg-blue-100";
+const PILL_ERROR =
+  "inline-block rounded-sm border-b border-dashed border-red-500 bg-red-50 px-1 font-medium text-red-600 outline-none transition-colors focus:border-solid focus:bg-red-100";
+// Mirrors validateTemplateData required keys; date keys only render for the type that requires them.
+const REQUIRED_TEMPLATE_KEYS = new Set([
+  "recipientName",
+  "salutation",
+  "subject",
+  "purpose",
+  "signatoryName",
+  "expenseDate",
+  "disbursementDate",
+  "liquidationDeadline",
+]);
+const isBlank = (v) => !String(v ?? "").trim();
+const isMissingRequired = (key) =>
+  props.showErrors && REQUIRED_TEMPLATE_KEYS.has(key) && isBlank(templateData.value?.[key]);
+const pillClass = (key) => (isMissingRequired(key) ? PILL_ERROR : PILL);
 const BLUE = "#004AAD";
 
 const editable = computed(() => !props.disabled && !props.readonly);
@@ -372,11 +390,15 @@ const fieldWidth = (value, placeholder) => `${Math.max(String(value || placehold
 
 // Inline Medium-Date pill with an invisible native date input layered on top as the picker trigger.
 const DatePill = {
-  props: { modelValue: { type: String, default: "" }, editable: { type: Boolean, default: true } },
+  props: {
+    modelValue: { type: String, default: "" },
+    editable: { type: Boolean, default: true },
+    invalid: { type: Boolean, default: false },
+  },
   emits: ["update:modelValue"],
   setup(p, { emit: e }) {
     return () =>
-      h("span", { class: `${PILL} relative cursor-pointer whitespace-nowrap` }, [
+      h("span", { class: `${p.invalid ? PILL_ERROR : PILL} relative cursor-pointer whitespace-nowrap`, "aria-invalid": p.invalid || undefined }, [
         formatMediumDate(p.modelValue),
         p.editable &&
           h("input", {
@@ -557,9 +579,10 @@ const CHEVRON = "polygon(100% 0, 50% 0, 0 50%, 50% 100%, 100% 100%, 50% 50%)";
                 <input
                   v-if="editable"
                   v-model="templateData[key]"
-                  :class="[PILL, bold ? 'font-bold' : '']"
+                  :class="[pillClass(key), bold ? 'font-bold' : '']"
                   :style="{ width: fieldWidth(templateData[key]) }"
                   :aria-label="key"
+                  :aria-invalid="isMissingRequired(key) || undefined"
                 />
                 <span v-else :class="bold ? 'font-bold' : ''">{{ templateData[key] }}</span>
               </template>
@@ -573,9 +596,10 @@ const CHEVRON = "polygon(100% 0, 50% 0, 0 50%, 50% 100%, 100% 100%, 50% 50%)";
                   <input
                     v-if="editable"
                     v-model="templateData.subject"
-                    :class="PILL"
+                    :class="pillClass('subject')"
                     :style="{ width: fieldWidth(templateData.subject, 'subject') }"
                     aria-label="Subject"
+                    :aria-invalid="isMissingRequired('subject') || undefined"
                   />
                   <span v-else>{{ templateData.subject }}</span>
                 </div>
@@ -583,9 +607,10 @@ const CHEVRON = "polygon(100% 0, 50% 0, 0 50%, 50% 100%, 100% 100%, 50% 50%)";
                   <input
                     v-if="editable"
                     v-model="templateData.salutation"
-                    :class="PILL"
+                    :class="pillClass('salutation')"
                     :style="{ width: fieldWidth(templateData.salutation) }"
                     aria-label="Salutation"
+                    :aria-invalid="isMissingRequired('salutation') || undefined"
                   />
                   <span v-else>{{ templateData.salutation }}</span>
                 </div>
@@ -604,15 +629,17 @@ const CHEVRON = "polygon(100% 0, 50% 0, 0 50%, 50% 100%, 100% 100%, 50% 50%)";
                       v-if="seg.kind === 'date'"
                       v-model="templateData[seg.key]"
                       :editable="editable"
+                      :invalid="isMissingRequired(seg.key)"
                       :data-testid="`field-${seg.key}`"
                     />
                     <input
                       v-else-if="editable"
                       v-model="templateData[seg.key]"
-                      :class="PILL"
+                      :class="pillClass(seg.key)"
                       :style="{ width: fieldWidth(templateData[seg.key], seg.placeholder) }"
                       :placeholder="seg.placeholder"
                       :aria-label="seg.key"
+                      :aria-invalid="isMissingRequired(seg.key) || undefined"
                       :data-testid="`field-${seg.key}`"
                     />
                     <span v-else class="font-medium">{{ templateData[seg.key] }}</span>
@@ -628,9 +655,10 @@ const CHEVRON = "polygon(100% 0, 50% 0, 0 50%, 50% 100%, 100% 100%, 50% 50%)";
                     <input
                       v-if="editable"
                       v-model="item.description"
-                      :class="[PILL, 'flex-1']"
+                      :class="[showErrors && isBlank(item.description) ? PILL_ERROR : PILL, 'flex-1']"
                       placeholder="description"
                       :aria-label="`Breakdown ${i + 1} description`"
+                      :aria-invalid="showErrors && isBlank(item.description) || undefined"
                       :data-testid="`breakdown-description-${i}`"
                       @input="item.descriptionEdited = true"
                     />
@@ -641,8 +669,9 @@ const CHEVRON = "polygon(100% 0, 50% 0, 0 50%, 50% 100%, 100% 100%, 50% 50%)";
                       type="number"
                       min="0"
                       step="0.01"
-                      :class="[PILL, 'w-28 text-right']"
+                      :class="[showErrors && !(Number(item.amount) > 0) ? PILL_ERROR : PILL, 'w-28 text-right']"
                       :aria-label="`Breakdown ${i + 1} amount`"
+                      :aria-invalid="showErrors && !(Number(item.amount) > 0) || undefined"
                       :data-testid="`breakdown-amount-${i}`"
                       @input="!isCashAdvance && (item.amountEdited = true)"
                     />
@@ -718,10 +747,11 @@ const CHEVRON = "polygon(100% 0, 50% 0, 0 50%, 50% 100%, 100% 100%, 50% 50%)";
                 <input
                   v-if="editable"
                   v-model="templateData[key]"
-                  :class="[PILL, bold ? 'font-bold' : '']"
+                  :class="[pillClass(key), bold ? 'font-bold' : '']"
                   :style="{ width: fieldWidth(templateData[key], key === 'signatoryName' ? 'name' : 'role') }"
                   :placeholder="key === 'signatoryName' ? 'Name' : key === 'signatoryRole' ? 'Role' : 'Department'"
                   :aria-label="key"
+                  :aria-invalid="isMissingRequired(key) || undefined"
                 />
                 <span v-else-if="templateData[key]" :class="bold ? 'font-bold' : ''">{{ templateData[key] }}</span>
               </template>

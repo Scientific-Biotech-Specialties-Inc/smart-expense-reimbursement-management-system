@@ -360,4 +360,47 @@ describe("GrantPayoutModal — Proof Upload, Verifying & Override Flow", () => {
     expect(emitted[0][0].reference_number).toBeUndefined();
     expect(emitted[0][0].reference).toBeUndefined();
   });
+
+  it("skips Step 2 proof to Step 3 and emits proof_skipped without payout_proof_id", async () => {
+    const wrapper = mount(GrantPayoutModal, {
+      props: { isOpen: true, record: baseRecord, defaultGrantedBy: "Finance Staff" },
+    });
+    await wrapper.find('[data-testid="grant-step1-next-btn"]').trigger("click");
+    await nextTick();
+    const skipBtn = wrapper.find('[data-testid="grant-step2-skip-btn"]');
+    expect(skipBtn.exists()).toBe(true);
+    await skipBtn.trigger("click");
+    await nextTick();
+    await wrapper.findComponent({ name: "BaseSignaturePad" }).vm.$emit("update:modelValue", "data:image/png;base64,sigskip");
+    await wrapper.find('[data-testid="grant-confirm-password-input"]').setValue("secret123");
+    await nextTick();
+    await wrapper.find('[data-testid="final-grant-proceed-btn"]').trigger("click");
+    const emitted = wrapper.emitted("confirm");
+    expect(emitted).toBeTruthy();
+    expect(emitted[0][0].proof_skipped).toBe(true);
+    expect(emitted[0][0].payout_proof_id).toBeUndefined();
+  });
+
+  it("skips Step 2 reference branch to Step 3 and emits proof_skipped without reference", async () => {
+    const wrapper = mount(GrantPayoutModal, {
+      props: {
+        isOpen: true,
+        record: { ...baseRecord, payout_method: "Card", payout_channel_type: null },
+        defaultGrantedBy: "Finance Staff",
+      },
+    });
+    await wrapper.find('[data-testid="grant-step1-next-btn"]').trigger("click");
+    await nextTick();
+    expect(wrapper.find('[data-testid="payout-reference-input"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="grant-step2-skip-btn"]').trigger("click");
+    await nextTick();
+    await wrapper.findComponent({ name: "BaseSignaturePad" }).vm.$emit("update:modelValue", "data:image/png;base64,sigskip2");
+    await wrapper.find('[data-testid="grant-confirm-password-input"]').setValue("secret123");
+    await nextTick();
+    await wrapper.find('[data-testid="final-grant-proceed-btn"]').trigger("click");
+    const emitted = wrapper.emitted("confirm");
+    expect(emitted).toBeTruthy();
+    expect(emitted[0][0].proof_skipped).toBe(true);
+    expect(emitted[0][0].reference_number).toBeUndefined();
+  });
 });

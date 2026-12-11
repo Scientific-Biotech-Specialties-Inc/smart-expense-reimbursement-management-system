@@ -52,6 +52,14 @@ export const useAuthStore = defineStore("auth", () => {
 
   const isAuthenticated = computed(() => !!user.value);
   const isAdmin = computed(() => user.value?.is_admin === true);
+  // Audit Log access: admins + finance/accounting (mirrors AuditLogController guard).
+  const canViewAudit = computed(() => {
+    if (!user.value) return false;
+    if (user.value.is_admin === true) return true;
+    const role = String(user.value.role || "").toLowerCase();
+    if (["admin", "superadmin", "finance", "accounting"].includes(role)) return true;
+    return (user.value.permissions || []).some((p) => /^serms\..*\.manage$/.test(p));
+  });
 
   /**
    * Persist a JWT token received from the auth callback.
@@ -446,6 +454,7 @@ export const useAuthStore = defineStore("auth", () => {
     user,
     isAuthenticated,
     isAdmin,
+    canViewAudit,
     token,
     setToken,
     restoreSession,

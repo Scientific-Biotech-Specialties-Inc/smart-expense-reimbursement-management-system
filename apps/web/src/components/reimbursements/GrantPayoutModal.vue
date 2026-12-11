@@ -86,6 +86,7 @@ const password = ref("");
 const localPayout = ref(null);
 const localPreGrantProof = ref(null);
 const selectedProofFile = ref(null);
+const proofSkipped = ref(false);
 const proofInputKey = ref(0);
 const proofFileError = ref("");
 const proofSubmitError = ref("");
@@ -303,6 +304,7 @@ watch(
       localPreGrantProof.value =
         props.record?.latest_pre_grant_proof || props.record?.latestPreGrantProof || null;
       selectedProofFile.value = null;
+      proofSkipped.value = false;
       proofFileError.value = "";
       proofSubmitError.value = "";
       overrideReason.value = "";
@@ -369,6 +371,7 @@ watch(
 const isStep1Valid = computed(() => Boolean(payoutMethod.value));
 
 const isStep2Valid = computed(() => {
+  if (proofSkipped.value) return true;
   if (isZeroNetPayout.value) return true;
   if (requiresProofForSelectedMethod.value) {
     return isPreGrantVerified.value;
@@ -513,6 +516,11 @@ function goFromStep2() {
   currentStep.value = 3;
 }
 
+function handleSkipStep2() {
+  proofSkipped.value = true;
+  currentStep.value = 3;
+}
+
 function goBack() {
   if (currentStep.value === 3) {
     currentStep.value = 2;
@@ -533,10 +541,13 @@ function handleConfirm() {
     granter_signature: granterSignature.value,
     password: password.value,
   };
+  if (proofSkipped.value) {
+    payload.proof_skipped = true;
+  }
   if (requiresProofForSelectedMethod.value && activePreGrantProof.value?.id) {
     payload.payout_proof_id = Number(activePreGrantProof.value.id);
   }
-  if (requiresReferenceInput.value) {
+  if (requiresReferenceInput.value && !proofSkipped.value) {
     payload.reference = trimmedRef;
     payload.reference_number = trimmedRef;
   }
@@ -1038,15 +1049,27 @@ function handleConfirm() {
                 >
                   Back
                 </BaseButton>
-                <BaseButton
-                  data-testid="grant-step2-next-btn"
-                  variant="primary"
-                  class="min-h-[44px]"
-                  :disabled="!isStep2Valid || isProofSubmitting"
-                  @click="goFromStep2"
-                >
-                  Next: Sign &amp; Grant
-                </BaseButton>
+                <div class="flex items-center gap-2">
+                  <BaseButton
+                    v-if="!isZeroNetPayout"
+                    data-testid="grant-step2-skip-btn"
+                    variant="secondary"
+                    class="min-h-[44px]"
+                    :disabled="isProofSubmitting"
+                    @click="handleSkipStep2"
+                  >
+                    {{ requiresProofForSelectedMethod ? "Skip proof step" : "Skip reference step" }}
+                  </BaseButton>
+                  <BaseButton
+                    data-testid="grant-step2-next-btn"
+                    variant="primary"
+                    class="min-h-[44px]"
+                    :disabled="!isStep2Valid || isProofSubmitting"
+                    @click="goFromStep2"
+                  >
+                    Next: Sign &amp; Grant
+                  </BaseButton>
+                </div>
               </div>
             </div>
 

@@ -40,6 +40,10 @@ const props = defineProps({
     type: String,
     default: "",
   },
+  showErrors: {
+    type: Boolean,
+    default: true,
+  },
 });
 
 const emit = defineEmits([
@@ -121,6 +125,7 @@ function onEditorModeUpdate(nextMode) {
           :receipts="receipts"
           :total-amount="totalAmount"
           :purpose="purpose"
+          :show-errors="showErrors"
           :record-id="recordId"
           @update:model-value="onTemplateModelUpdate"
           @update:report-file="$emit('update:reportFile', $event)"
