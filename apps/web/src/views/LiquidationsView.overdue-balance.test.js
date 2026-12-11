@@ -206,6 +206,66 @@ describe("LiquidationsView — Principal-only balance & status (penalty excluded
     expect(wrapper.vm.liquidationStatus).toBe("Liquidated");
   });
 
+  it("recomputes overpayment from the submission-time principal when reopening a liquidated liquidation (balance already 0)", () => {
+    const advance = {
+      id: 20,
+      userId: "user-1",
+      amount: 5500,
+      balance: 0,
+      outstanding_balance: 0,
+      status: "liquidated",
+      acknowledgedAt: "2026-12-04",
+      purpose: "[Prod Seed] Unsigned Overdue Cash Advance #1",
+      date: "2026-12-04",
+      dueDate: "2026-12-22",
+      penalties: [],
+    };
+    const settlement = {
+      id: 21,
+      cash_advance_id: 20,
+      user_id: "user-1",
+      status: "liquidated",
+      total_expense_amount: 6000,
+      outstanding_balance: 0,
+      overpayment_amount: 500,
+      cash_advance: {
+        id: 20,
+        amount: 5500,
+        outstanding_balance: 0,
+        status: "liquidated",
+        expected_liquidation_date: "2026-12-22",
+        penalties: [],
+      },
+      receipts: [
+        {
+          id: 102,
+          vendor_name: "Store",
+          total_amount: 6000,
+          vat_amount: 0,
+          transaction_date: "2026-12-10",
+          status: "approved",
+        },
+      ],
+      user: { id: "user-1", name: "Employee" },
+    };
+    mockItems.push(advance);
+    mockSettlements.push(settlement);
+    try {
+      const wrapper = mountView();
+      wrapper.vm.selectAdvance(advance);
+
+      // Live balance is 0 post-audit; snapshot principal is the ₱5,500 advance,
+      // so the ₱6,000 receipt yields a ₱500 overpayment — not ₱6,000.
+      expect(wrapper.vm.currentAdvanceBalance).toBe(5500);
+      expect(wrapper.vm.variance).toBe(-500);
+      expect(wrapper.vm.overpaymentAmount).toBe(500);
+      expect(wrapper.vm.liquidationOutstandingBalance).toBe(0);
+    } finally {
+      mockItems.splice(mockItems.indexOf(advance), 1);
+      mockSettlements.splice(mockSettlements.indexOf(settlement), 1);
+    }
+  });
+
   it("preserves audit_trail on mapped sourceCases rows for LiquidationReviewModal", () => {
     const wrapper = mountView();
     const row = wrapper.vm.sourceCases[0];

@@ -8,6 +8,7 @@ import {
   resolveAdvanceBalance,
   resolveUnpaidPenalty,
   resolvePrincipalBalance,
+  resolveLiquidationPrincipalBalance,
   isExpenseBelowBalance,
   isLiquidationOverdue,
 } from "./liquidationPenalties";
@@ -60,6 +61,34 @@ describe("liquidationPenalties balance helpers", () => {
 
     expect(resolveUnpaidPenalty(null)).toBe(0);
     expect(resolvePrincipalBalance({ amount: 5000 })).toBe(5000);
+  });
+
+  it("resolves submission-time principal for a liquidated liquidation whose live balance is already 0", () => {
+    const advance = { id: 5, amount: 5500, balance: 0, outstanding_balance: 0 };
+    const liquidation = { id: 21, cash_advance_id: 5, status: "liquidated", total_expense_amount: 6000 };
+
+    // Prod screenshot case: live balance zeroed by audit approval must not
+    // collapse the snapshot principal (overpayment would become the full 6,000).
+    expect(resolveLiquidationPrincipalBalance(advance, liquidation, [liquidation])).toBe(5500);
+
+    // Other liquidations already settled against the same advance reduce the snapshot.
+    const other = { id: 20, cash_advance_id: 5, status: "liquidated", total_expense_amount: 2000 };
+    expect(resolveLiquidationPrincipalBalance(advance, liquidation, [liquidation, other])).toBe(3500);
+
+    // Unrelated advances and non-liquidated settlements do not reduce it.
+    const unrelated = { id: 22, cash_advance_id: 99, status: "liquidated", total_expense_amount: 9999 };
+    const pending = { id: 23, cash_advance_id: 5, status: "pending", total_expense_amount: 9999 };
+    expect(resolveLiquidationPrincipalBalance(advance, liquidation, [liquidation, unrelated, pending])).toBe(5500);
+  });
+
+  it("delegates to the live principal balance for non-liquidated liquidations", () => {
+    const penalties = Array.from({ length: 5 }, (_, i) => ({ days_overdue: i + 1, penalty_amount: 50 }));
+    const advance = { id: 19, amount: 10000, balance: 10250, outstanding_balance: 10250, penalties };
+    const pending = { id: 7, cash_advance_id: 19, status: "pending", total_expense_amount: 10000 };
+
+    expect(resolveLiquidationPrincipalBalance(advance, pending, [pending])).toBe(10000);
+    expect(resolveLiquidationPrincipalBalance(advance, null, [])).toBe(10000);
+    expect(resolveLiquidationPrincipalBalance(null, null, [])).toBe(0);
   });
 
   it("compares total expenses against balance at cent precision", () => {

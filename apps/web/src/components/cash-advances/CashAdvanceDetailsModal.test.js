@@ -168,6 +168,45 @@ describe("CashAdvanceDetailsModal — Export Report (G2-056, G2-059)", () => {
     expect(stepper.attributes("data-layout")).toBe("horizontal");
   });
 
+  it("uses backend overpayment_amount for a liquidated advance whose live balance is already 0", () => {
+    const wrapper = mount(CashAdvanceDetailsModal, {
+      props: {
+        isOpen: true,
+        record: {
+          id: 5,
+          userId: 10,
+          amount: 5500,
+          balance: 0,
+          outstanding_balance: 0,
+          status: "liquidated",
+          liquidation: {
+            id: 21,
+            cash_advance_id: 5,
+            status: "liquidated",
+            total_expense_amount: 6000,
+            overpayment_amount: 500,
+          },
+        },
+      },
+      global: {
+        stubs: {
+          UnifiedRoadmapStepper: {
+            name: "UnifiedRoadmapStepper",
+            props: ["layout", "overpaymentAmount"],
+            template: "<div data-testid='stepper' :data-layout='layout'></div>",
+          },
+          StatusBadge: true,
+          DecisionConfirmationModal: true,
+          BaseModal: true,
+        },
+      },
+    });
+
+    // 6,000 expenses - 0 live balance would wrongly report the full 6,000.
+    const stepper = wrapper.findComponent({ name: "UnifiedRoadmapStepper" });
+    expect(stepper.props("overpaymentAmount")).toBe(500);
+  });
+
   it("renders BaseAuditTrail in Admin view", async () => {
     mockAuth.isAdmin = true;
     const wrapper = mount(CashAdvanceDetailsModal, {
