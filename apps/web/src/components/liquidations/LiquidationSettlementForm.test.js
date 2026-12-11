@@ -553,6 +553,56 @@ describe("LiquidationSettlementForm — Receipt Grid vs Form List", () => {
     expect(summary.text()).toContain("Outstanding Balance");
   });
 
+  it("shows submission-time principal as Total Balance when reopening a liquidated liquidation (live balance 0)", () => {
+    const wrapper = mount(LiquidationSettlementForm, {
+      props: {
+        selectedAdvance: {
+          id: 5,
+          purpose: "[Prod Seed] Unsigned Overdue Cash Advance #1 (User #5)",
+          amount: 5500,
+          balance: 0,
+          outstanding_balance: 0,
+          status: "liquidated",
+          acknowledgedAt: "2026-12-04",
+        },
+        existingLiquidation: {
+          id: 21,
+          status: "liquidated",
+          total_expense_amount: 6000,
+        },
+        receipts: [],
+        totalExpenseAmount: 6000,
+        variance: -500,
+        liquidationStatus: "Liquidated",
+        liquidationOutstandingBalance: 0,
+        overpaymentAmount: 500,
+        disabled: true,
+      },
+      global: {
+        stubs: {
+          UnifiedRoadmapStepper: true,
+          FileUpload: true,
+          ScannedReceiptsList: true,
+          SbsiReportDocumentEditor: true,
+          BaseReceiptDetailModal: true,
+        },
+      },
+    });
+
+    const summary = wrapper.find('[data-testid="liquidation-settlement-summary"]');
+    const totalBalanceRow = summary
+      .findAll("div")
+      .map((d) => d.text())
+      .find((t) => t.startsWith("Total Balance"));
+    expect(totalBalanceRow).toContain("5,500.00");
+    expect(totalBalanceRow).not.toContain("₱0.00");
+    const overpaymentRow = summary
+      .findAll("div")
+      .map((d) => d.text())
+      .find((t) => t.startsWith("Overpayment"));
+    expect(overpaymentRow).toContain("500.00");
+  });
+
   it("disables Step 9 File Reimbursement while drafting, under revision, or rejected, with submit-first helper text", async () => {
     const mountWith = (existingLiquidation) =>
       mount(LiquidationSettlementForm, {

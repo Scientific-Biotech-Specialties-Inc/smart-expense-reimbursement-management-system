@@ -460,6 +460,48 @@ describe("LiquidationReviewModal Header Chipsets", () => {
     expect(stepper.props("overpaymentAmount")).toBe(2500);
   });
 
+  it("uses submission-time principal for a liquidated case whose live/outstanding balance is already 0", () => {
+    const wrapper = mount(LiquidationReviewModal, {
+      props: {
+        isOpen: true,
+        reviewingCase: {
+          id: "LIQ-021",
+          cashAdvanceAmount: 5500,
+          // Post-audit: parent snapshot balance already zeroed.
+          outstandingBalance: 0,
+          submittedReceiptTotal: 6000,
+          dueDate: "2026-12-22",
+          dateOfAdvances: "2026-12-04",
+          requestorName: "General Employee",
+          cash_advance: {
+            id: 5,
+            amount: 5500,
+            outstanding_balance: 0,
+            status: "liquidated",
+            expected_liquidation_date: "2026-12-22",
+          },
+        },
+        reviewStatus: "Liquidated",
+        reviewOutstandingBalance: 0,
+        acceptedReviewTotal: 6000,
+        reviewReceipts: [],
+        getFileUrl: () => "",
+      },
+      global: {
+        stubs: {
+          UnifiedRoadmapStepper: true,
+          ReceiptImagePreview: true,
+          BaseReceiptImage: true,
+          SbsiReportPreviewModal: true,
+        },
+      },
+    });
+
+    // 6,000 expenses - 5,500 submission-time principal = 500 (not the full 6,000).
+    const stepper = wrapper.findComponent({ name: "UnifiedRoadmapStepper" });
+    expect(stepper.props("overpaymentAmount")).toBe(500);
+  });
+
   it("enforces unified layout order (Roadmap -> Summary -> Notes -> Tabs), tab switching, empty states, and resets active tab on record change", async () => {
     const wrapper = mount(LiquidationReviewModal, {
       props: {

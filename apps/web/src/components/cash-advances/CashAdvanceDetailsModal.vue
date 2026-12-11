@@ -29,6 +29,7 @@ import {
   computeSigningDeadline,
   sumPenaltyRecords,
   resolveAdvanceBalance,
+  resolveLiquidationPrincipalBalance,
 } from "@/utils/liquidationPenalties";
 import {
   X,
@@ -207,11 +208,24 @@ const roadmapOverpayment = computed(() => {
         0,
     );
   }
+  // Backend hydrates the authoritative overpayment (submission-time
+  // principal basis); the live balance is already settled for liquidated
+  // advances, so recomputing from it would report the full expense total.
+  const backendOverpayment = Number(
+    liq.overpayment_amount ?? liq.overpaymentAmount ?? NaN,
+  );
+  if (Number.isFinite(backendOverpayment)) {
+    return Math.max(0, Math.round(backendOverpayment * 100) / 100);
+  }
   const total = Number(
     liq.total_expense_amount ?? liq.totalExpenseAmount ?? liq.total_amount ?? 0,
   );
-  const bal = Number(props.record?.balance ?? props.record?.amount ?? 0);
-  return Math.max(0, total - bal);
+  const bal = resolveLiquidationPrincipalBalance(
+    props.record,
+    liq,
+    liquidationStore.settlements,
+  );
+  return Math.max(0, Math.round((total - bal) * 100) / 100);
 });
 
 const roadmapLayout = computed(() => "horizontal");
