@@ -472,6 +472,64 @@ describe("UnifiedRoadmapStepper", () => {
     expect(wrapper.text()).not.toContain("(Day");
   });
 
+  it("hides the penalty chip once the overdue charge is fully paid", () => {
+    const wrapper = mount(UnifiedRoadmapStepper, {
+      props: {
+        cashAdvance: {
+          ...baseCashAdvance,
+          status: "overdue",
+          expected_liquidation_date: "2026-08-01",
+          penalties_unpaid_total: 0,
+          penalties_paid_total: 200,
+        },
+        penalties: [
+          { penalty_amount: 50 },
+          { penalty_amount: 50 },
+          { penalty_amount: 50 },
+          { penalty_amount: 50 },
+        ],
+        statusHistory: [],
+      },
+    });
+
+    expect(wrapper.find('[title="Overdue penalty"]').exists()).toBe(false);
+  });
+
+  it("reduces the penalty chip to the remaining unpaid balance after a partial payment", () => {
+    const wrapper = mount(UnifiedRoadmapStepper, {
+      props: {
+        cashAdvance: {
+          ...baseCashAdvance,
+          status: "overdue",
+          expected_liquidation_date: "2026-08-01",
+          penalties_unpaid_total: 150,
+          penalties_paid_total: 50,
+        },
+        penalties: [{ penalty_amount: 200 }],
+        statusHistory: [],
+      },
+    });
+
+    expect(wrapper.find('[title="Overdue penalty"]').text()).toBe("₱150");
+  });
+
+  it("subtracts paid total from accrued records when no unpaid total is provided", () => {
+    const wrapper = mount(UnifiedRoadmapStepper, {
+      props: {
+        cashAdvance: {
+          ...baseCashAdvance,
+          status: "overdue",
+          expected_liquidation_date: "2026-08-01",
+          penalties_paid_total: 200,
+        },
+        penalties: [{ penalty_amount: 200 }],
+        statusHistory: [],
+      },
+    });
+
+    expect(wrapper.find('[title="Overdue penalty"]').exists()).toBe(false);
+  });
+
   it("renders continuous horizontal layout when overpayment is added (>6 steps)", () => {
     const wrapper = mount(UnifiedRoadmapStepper, {
       props: {

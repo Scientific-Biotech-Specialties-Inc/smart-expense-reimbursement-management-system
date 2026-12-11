@@ -170,6 +170,10 @@ const roadmapCashAdvance = computed(() => {
     balance: rc.outstandingBalance,
     expected_liquidation_date: rc.dueDate,
     dueDate: rc.dueDate,
+    penalties_unpaid_total:
+      rc.penaltiesUnpaidTotal ?? rc.penalties_unpaid_total ?? undefined,
+    penalties_paid_total:
+      rc.penaltiesPaidTotal ?? rc.penalties_paid_total ?? undefined,
     pending: false,
   };
 });
