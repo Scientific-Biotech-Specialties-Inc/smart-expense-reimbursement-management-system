@@ -5,7 +5,17 @@ import { Badge } from '@/components/ui/badge'
 const props = defineProps({
   status: { type: String, required: true },
   tier: { type: String, default: 'medium' }, // high | medium | low
+  // Optional overrides (e.g. audit actions): display text + tone palette.
+  label: { type: String, default: '' },
+  tone: { type: String, default: '' }, // success | warning | danger | info
 })
+
+const toneClasses = {
+  success: 'bg-emerald-50 text-emerald-700 border border-emerald-300',
+  warning: 'bg-amber-50 text-amber-700 border border-amber-300',
+  danger: 'bg-red-50 text-red-700 border border-red-300',
+  info: 'bg-blue-50 text-blue-700 border border-blue-300',
+}
 
 // Canonical ONE UI Semantic Mappings
 const statusConfig = {
@@ -317,6 +327,9 @@ const resolvedConfig = computed(() => {
 })
 
 const badgeClass = computed(() => {
+  if (props.tone && toneClasses[props.tone]) {
+    return toneClasses[props.tone]
+  }
   const cfg = resolvedConfig.value
   if (!cfg) {
     return 'bg-slate-100 text-slate-700 border border-slate-200'
@@ -325,7 +338,7 @@ const badgeClass = computed(() => {
 })
 
 const displayLabel = computed(() => {
-  return resolvedConfig.value?.label || toTitleCase(props.status)
+  return props.label || resolvedConfig.value?.label || toTitleCase(props.status)
 })
 </script>
 

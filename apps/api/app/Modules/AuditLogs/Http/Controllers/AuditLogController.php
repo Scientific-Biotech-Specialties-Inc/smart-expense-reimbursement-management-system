@@ -73,9 +73,11 @@ class AuditLogController extends Controller
                     ->on('owners.entity_id', '=', 'audit_logs.entity_id');
             })
             ->leftJoin('users AS owners_u', 'owners_u.id', '=', 'owners.owner_id')
-            ->select('audit_logs.*', 'owners.owner_id AS owner_id', 'owners_u.name AS owner_name')
-            ->orderByDesc('audit_logs.created_at')
-            ->orderByDesc('audit_logs.id');
+            ->select('audit_logs.*', 'owners.owner_id AS owner_id', 'owners_u.name AS owner_name');
+
+        $direction = $request->query('sort') === 'oldest' ? 'asc' : 'desc';
+        $query->orderBy('audit_logs.created_at', $direction)
+            ->orderBy('audit_logs.id', $direction);
 
         if ($employeeId = $request->query('employee_id')) {
             $query->where('owners.owner_id', (int) $employeeId);

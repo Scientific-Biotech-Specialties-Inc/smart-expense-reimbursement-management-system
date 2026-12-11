@@ -134,6 +134,31 @@ class AuditLogAdminTest extends TestCase
         $this->assertEqualsCanonicalizing(['Juan Dela Cruz', 'Maria Santos'], $names);
     }
 
+    public function test_sort_oldest_returns_ascending_and_search_matches_owner_name(): void
+    {
+        // Stagger timestamps by id so ordering assertions are deterministic.
+        foreach (AuditLog::orderBy('id')->get() as $i => $log) {
+            \Illuminate\Support\Facades\DB::table('audit_logs')->where('id', $log->id)
+                ->update(['created_at' => sprintf('2026-10-01 09:%02d:00', $i)]);
+        }
+
+        $oldest = $this->withHeaders($this->headersFor($this->admin))
+            ->getJson('/api/audit-logs?sort=oldest&per_page=100');
+        $oldest->assertOk();
+        $times = collect($oldest->json('data'))->pluck('created_at')->all();
+        $sorted = $times;
+        sort($sorted);
+        $this->assertSame($sorted, $times);
+
+        $searched = $this->withHeaders($this->headersFor($this->admin))
+            ->getJson('/api/audit-logs?search=Juan');
+        $searched->assertOk();
+        foreach ($searched->json('data') as $row) {
+            $this->assertSame('Juan Dela Cruz', $row['owner_name']);
+        }
+        $this->assertNotEmpty($searched->json('data'));
+    }
+
     public function test_csv_export_returns_filtered_rows_and_writes_export_audit_log(): void
     {
         $response = $this->withHeaders($this->headersFor($this->admin))

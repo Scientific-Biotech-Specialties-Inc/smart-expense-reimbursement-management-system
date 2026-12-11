@@ -35,7 +35,10 @@ beforeEach(() => {
   apiFetchMock.mockReset();
   apiFetchMock.mockImplementation(async (url) => {
     if (String(url).includes("/employees")) {
-      return jsonResponse({ data: [{ id: 7, name: "Juan Dela Cruz" }] });
+      return jsonResponse({
+        data: [{ id: 7, name: "Juan Dela Cruz" }],
+        action_types: ["CLAIM_REVISED"],
+      });
     }
     return jsonResponse({ data: [ROW], total: 1, current_page: 1, last_page: 1, per_page: 25 });
   });
@@ -57,6 +60,8 @@ describe("AuditView", () => {
     await flushPromises();
     apiFetchMock.mockClear();
 
+    const filtersBtn = wrapper.findAll("button").find((b) => b.text().includes("Filters"));
+    await filtersBtn.trigger("click");
     await wrapper.find('[data-testid="audit-employee-filter"]').setValue("7");
     await flushPromises();
 
