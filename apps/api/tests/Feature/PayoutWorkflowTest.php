@@ -552,6 +552,53 @@ class PayoutWorkflowTest extends TestCase
         $this->assertNotNull($offsetPayout->response_due_at);
     }
 
+    public function test_grant_with_proof_skipped_disburses_without_proof_or_reference(): void
+    {
+        $bankClaim = Reimbursement::create([
+            'user_id' => $this->employee->id,
+            'description' => 'Skipped Bank Claim',
+            'amount' => 1500.00,
+            'date' => '2026-12-08',
+            'status' => 'approved',
+            'submitted_by_name' => $this->employee->name,
+            'approved_by' => $this->finance->name,
+            'approved_at' => now()->subHour(),
+            'payout_channel_type' => 'bank',
+        ]);
+        $this->withHeaders($this->authHeaders($this->finance))
+            ->postJson("/api/reimbursements/{$bankClaim->id}/grant", [
+                'granted_by' => $this->finance->name,
+                'payout_method' => 'Bank Transfer',
+                'proof_skipped' => true,
+                'granter_signature' => 'data:image/png;base64,sig',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.payout.status', Payout::STATUS_DISBURSED)
+            ->assertJsonPath('data.payout.reference_number', null);
+        $this->assertNotNull(Payout::where('reimbursement_id', $bankClaim->id)->firstOrFail()->disbursed_at);
+
+        $cardClaim = Reimbursement::create([
+            'user_id' => $this->employee->id,
+            'description' => 'Skipped Card Claim',
+            'amount' => 800.00,
+            'date' => '2026-12-08',
+            'status' => 'approved',
+            'submitted_by_name' => $this->employee->name,
+            'approved_by' => $this->finance->name,
+            'approved_at' => now()->subHour(),
+            'payout_method' => 'Card',
+        ]);
+        $this->withHeaders($this->authHeaders($this->finance))
+            ->postJson("/api/reimbursements/{$cardClaim->id}/grant", [
+                'granted_by' => $this->finance->name,
+                'payout_method' => 'Card',
+                'proof_skipped' => true,
+                'granter_signature' => 'data:image/png;base64,sig',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.payout.status', Payout::STATUS_DISBURSED);
+    }
+
     public function test_finance_uploads_proof_and_role_scoped_proof_url_isolates_raw_vs_masked(): void
     {
         $claim = Reimbursement::create([
