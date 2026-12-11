@@ -31,6 +31,17 @@ function jsonResponse(body) {
   return { ok: true, status: 200, json: async () => body };
 }
 
+const mountOptions = {
+  global: {
+    stubs: {
+      BaseModal: {
+        props: ["isOpen"],
+        template: '<div v-if="isOpen" data-testid="base-modal-stub"><slot /></div>',
+      },
+    },
+  },
+};
+
 beforeEach(() => {
   apiFetchMock.mockReset();
   apiFetchMock.mockImplementation(async (url) => {
@@ -46,7 +57,7 @@ beforeEach(() => {
 
 describe("AuditView", () => {
   it("loads employees and audit logs from the API and renders owner + action", async () => {
-    const wrapper = mount(AuditView);
+    const wrapper = mount(AuditView, mountOptions);
     await flushPromises();
 
     expect(apiFetchMock).toHaveBeenCalledWith(expect.stringContaining("/serms/audit-logs/employees"));
@@ -56,7 +67,7 @@ describe("AuditView", () => {
   });
 
   it("refetches with employee_id when the employee filter changes", async () => {
-    const wrapper = mount(AuditView);
+    const wrapper = mount(AuditView, mountOptions);
     await flushPromises();
     apiFetchMock.mockClear();
 
@@ -68,9 +79,11 @@ describe("AuditView", () => {
     expect(apiFetchMock).toHaveBeenCalledWith(expect.stringContaining("employee_id=7"));
   });
 
-  it("shows diff, comment, and IP in the detail panel when a row is clicked", async () => {
-    const wrapper = mount(AuditView);
+  it("opens a view modal with diff, comment, and IP when a row is clicked", async () => {
+    const wrapper = mount(AuditView, mountOptions);
     await flushPromises();
+
+    expect(wrapper.find('[data-testid="audit-log-detail"]').exists()).toBe(false);
 
     const row = wrapper.findAll("tbody tr").at(-1);
     expect(row).toBeTruthy();
@@ -79,8 +92,17 @@ describe("AuditView", () => {
 
     const detail = wrapper.find('[data-testid="audit-log-detail"]');
     expect(detail.exists()).toBe(true);
+    expect(wrapper.find('[data-testid="base-modal-stub"]').exists()).toBe(true);
+    expect(detail.text()).toContain("Employee");
+    expect(detail.text()).toContain("IP Address");
     expect(detail.text()).toContain("Please attach itemized OR.");
     expect(detail.text()).toContain("Amount");
+    expect(detail.text()).toContain("₱1,500.00");
     expect(detail.text()).toContain("192.168.1.10");
+
+    const closeBtn = detail.findAll("button").find((b) => b.text().includes("Close"));
+    await closeBtn.trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-testid="audit-log-detail"]').exists()).toBe(false);
   });
 });

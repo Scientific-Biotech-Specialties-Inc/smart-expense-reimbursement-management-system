@@ -3,12 +3,12 @@ import { ref, reactive, computed, watch, onMounted } from 'vue'
 import BaseButton from '@/components/base/BaseButton.vue'
 import BaseUtilityToolbar from '@/components/base/BaseUtilityToolbar.vue'
 import BasePagination from '@/components/base/BasePagination.vue'
-import BaseAuditTrail from '@/components/base/BaseAuditTrail.vue'
+import BaseModal from '@/components/base/BaseModal.vue'
 import StatusBadge from '@/components/base/StatusBadge.vue'
 import SkeletonLoader from '@/components/base/SkeletonLoader.vue'
 import { apiFetch } from '@/utils/apiFetch'
 import { formatDateTime } from '@/utils/formatters'
-import { ChevronDown, ChevronUp, Download } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Download, X } from 'lucide-vue-next'
 
 const filters = reactive({ employeeId: '', entityType: '', actionType: '', from: '', to: '' })
 const searchQuery = ref('')
@@ -312,12 +312,99 @@ onMounted(() => {
       />
     </section>
 
-    <!-- Row detail -->
-    <div v-if="selected" data-testid="audit-log-detail" class="flex flex-col gap-2">
-      <p class="text-[10px] font-bold uppercase tracking-widest text-slate-400">
-        {{ selected.owner_name }} — {{ selected.entity_ref }} — {{ selected.action_type }}
-      </p>
-      <BaseAuditTrail :trail="[selected]" :show-domain-badge="true" />
-    </div>
+    <!-- Row detail modal -->
+    <BaseModal
+      :is-open="!!selected"
+      max-width-class="max-w-2xl"
+      content-class="w-[calc(100vw-1.5rem)] sm:w-full"
+      title="Audit Log Detail"
+      :description="selected ? `${selected.owner_name} — ${selected.entity_ref} — ${selected.action_type}` : 'Audit log entry detail'"
+      @close="selected = null"
+    >
+      <div v-if="selected" data-testid="audit-log-detail" class="flex max-h-[88vh] flex-col font-sans text-slate-800">
+        <div class="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-4">
+          <div class="min-w-0">
+            <h2 class="truncate text-lg font-bold leading-tight text-slate-900">
+              Audit Log Detail
+            </h2>
+            <p class="mt-0.5 truncate text-xs text-slate-500">
+              {{ selected.owner_name }} — {{ selected.entity_ref }} — {{ selected.action_type }}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Close modal"
+            class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors duration-150 ease-out hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            @click="selected = null"
+          >
+            <X class="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto px-6 py-5">
+          <dl class="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+            <div>
+              <dt class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">Employee</dt>
+              <dd class="text-sm text-slate-700 font-medium">{{ selected.owner_name || '—' }}</dd>
+            </div>
+            <div>
+              <dt class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">Date</dt>
+              <dd class="text-sm text-slate-700 font-medium tabular-nums">{{ formatDateTime(selected.created_at) }}</dd>
+            </div>
+            <div>
+              <dt class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">Acted By</dt>
+              <dd class="text-sm text-slate-700 font-medium">
+                {{ selected.actor_name || 'System' }}
+                <span v-if="selected.actor_role" class="text-slate-400 font-normal">({{ selected.actor_role }})</span>
+              </dd>
+            </div>
+            <div>
+              <dt class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">Action</dt>
+              <dd class="text-sm text-slate-700 font-medium">
+                <StatusBadge :status="selected.action_type" :label="selected.label" :tone="selected.tone" tier="medium" />
+              </dd>
+            </div>
+            <div>
+              <dt class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">Reference</dt>
+              <dd class="text-sm text-slate-700 font-medium tabular-nums">{{ selected.entity_ref || '—' }}</dd>
+            </div>
+            <div>
+              <dt class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">Type</dt>
+              <dd class="text-sm text-slate-700 font-medium">{{ selected.domain_label || selected.entity_type || '—' }}</dd>
+            </div>
+            <div>
+              <dt class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">IP Address</dt>
+              <dd class="text-sm text-slate-700 font-medium tabular-nums">{{ selected.ip_address || '—' }}</dd>
+            </div>
+            <div class="sm:col-span-2">
+              <dt class="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">Comment</dt>
+              <dd class="text-sm text-slate-700 whitespace-pre-wrap">{{ selected.comment || '—' }}</dd>
+            </div>
+          </dl>
+
+          <div v-if="selected.changes?.length" class="mt-4 space-y-2 border-t border-slate-200 pt-3">
+            <p class="text-[11px] text-slate-400 uppercase tracking-wide">Changes</p>
+            <div
+              v-for="(change, idx) in selected.changes"
+              :key="idx"
+              class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm"
+            >
+              <span class="text-slate-700">{{ change.field || change.key || '—' }}</span>
+              <span class="tabular-nums">
+                <span class="line-through text-slate-400">{{ change.before }}</span>
+                <span class="mx-1.5 text-slate-400">→</span>
+                <span class="font-semibold text-slate-900">{{ change.after }}</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end border-t border-slate-200 px-6 py-4">
+          <BaseButton variant="secondary" @click="selected = null">
+            Close
+          </BaseButton>
+        </div>
+      </div>
+    </BaseModal>
   </div>
 </template>
