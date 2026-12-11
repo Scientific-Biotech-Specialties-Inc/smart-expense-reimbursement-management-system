@@ -597,6 +597,8 @@ function goBack() {
                     id="ca-amount"
                     v-model="form.amount"
                     class="input !pl-14 text-base"
+                    :class="{ 'input-error !border-danger focus:!border-danger': !(Number(form.amount) > 0) }"
+                    :aria-invalid="!(Number(form.amount) > 0) || undefined"
                     min="0"
                     placeholder="0.00"
                     type="number"
@@ -613,6 +615,8 @@ function goBack() {
                     id="ca-disbursement"
                     v-model="form.expected_disbursement_date"
                     class="input text-base"
+                    :class="{ 'input-error !border-danger focus:!border-danger': !form.expected_disbursement_date }"
+                    :aria-invalid="!form.expected_disbursement_date || undefined"
                     :min="todayDate"
                     type="date"
                   />
@@ -629,6 +633,11 @@ function goBack() {
                     id="ca-due"
                     v-model="form.expected_liquidation_date"
                     class="input text-base"
+                    :class="{
+                      'input-error !border-danger focus:!border-danger':
+                        !form.expected_liquidation_date || !!dateRangeError,
+                    }"
+                    :aria-invalid="!form.expected_liquidation_date || !!dateRangeError || undefined"
                     :min="liquidationMinDate"
                     type="date"
                   />
@@ -660,6 +669,8 @@ function goBack() {
                 id="ca-purpose"
                 v-model="form.purpose"
                 class="input min-h-[132px] resize-none text-base leading-relaxed"
+                :class="{ 'input-error !border-danger focus:!border-danger': !String(form.purpose ?? '').trim() }"
+                :aria-invalid="!String(form.purpose ?? '').trim() || undefined"
                 placeholder="Describe the purpose of this cash advance request..."
                 maxlength="255"
                 rows="4"

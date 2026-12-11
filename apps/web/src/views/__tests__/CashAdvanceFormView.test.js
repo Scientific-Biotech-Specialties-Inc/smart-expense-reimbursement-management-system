@@ -118,6 +118,32 @@ describe("CashAdvanceFormView — SBSI Report Template Integration", () => {
     expect(parsed.totalAmount).toBe(3500);
   });
 
+  it("marks empty required fields red and clears the red when filled", async () => {
+    const wrapper = mount(CashAdvanceFormView, {
+      global: {
+        stubs: {
+          ConfirmModal: true,
+          SbsiReportPreviewModal: true,
+        },
+      },
+    });
+
+    for (const id of ["#ca-amount", "#ca-disbursement", "#ca-due", "#ca-purpose"]) {
+      expect(wrapper.find(id).classes()).toContain("input-error");
+      expect(wrapper.find(id).attributes("aria-invalid")).toBe("true");
+    }
+
+    await wrapper.find("#ca-amount").setValue("1500");
+    await wrapper.find("#ca-disbursement").setValue(futureDate(2));
+    await wrapper.find("#ca-due").setValue(futureDate(6));
+    await wrapper.find("#ca-purpose").setValue("Field work");
+
+    for (const id of ["#ca-amount", "#ca-disbursement", "#ca-due", "#ca-purpose"]) {
+      expect(wrapper.find(id).classes()).not.toContain("input-error");
+      expect(wrapper.find(id).attributes("aria-invalid")).toBeUndefined();
+    }
+  });
+
   it("supports Manual mode upload and disables submit when no manual file is attached", async () => {
     const wrapper = mount(CashAdvanceFormView, {
       global: {

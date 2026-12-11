@@ -472,7 +472,9 @@ defineExpose({
       data-testid="payout-method-select"
       :value="primarySelection"
       class="input text-sm bg-white min-h-[44px]"
+      :class="{ 'input-error !border-danger focus:!border-danger': !primarySelection }"
       :disabled="disabled"
+      :aria-invalid="!primarySelection || undefined"
       :aria-describedby="`${idPrefix}-payout-method-help`"
       @change="handlePrimaryChange"
     >
