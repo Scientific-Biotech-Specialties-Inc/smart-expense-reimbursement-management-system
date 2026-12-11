@@ -80,6 +80,32 @@ describe("CashAdvanceFormView — Payout Method & Profile Default Selector", () 
     });
   });
 
+  it("marks the preferred payout method dropdown red while empty and clears it on selection", async () => {
+    globalThis.fetch = vi.fn(async (url) => {
+      if (url === "/api/serms/profile/payout-accounts") {
+        return { ok: true, status: 200, json: async () => ({ data: [] }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ rates: { PHP: 1 } }) };
+    });
+
+    const wrapper = mount(CashAdvanceFormView, {
+      global: {
+        plugins: [pinia],
+        stubs: { SbsiReportPreviewModal: true },
+      },
+    });
+    await flushPromises();
+
+    const select = wrapper.find('[data-testid="payout-method-select"]');
+    expect(select.classes()).toContain("input-error");
+    expect(select.attributes("aria-invalid")).toBe("true");
+
+    await select.setValue("Bank Transfer");
+    await flushPromises();
+    expect(wrapper.find('[data-testid="payout-method-select"]').classes()).not.toContain("input-error");
+    expect(wrapper.find('[data-testid="payout-method-select"]').attributes("aria-invalid")).toBeUndefined();
+  });
+
   it("renders non-cash payout dropdown, auto-selects Use Profile Default, and appends payout preference to FormData", async () => {
     const wrapper = mount(CashAdvanceFormView, {
       global: {

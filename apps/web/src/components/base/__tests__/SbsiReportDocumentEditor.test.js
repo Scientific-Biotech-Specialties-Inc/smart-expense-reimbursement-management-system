@@ -357,6 +357,20 @@ describe("SbsiReportDocumentEditor", () => {
     expect(wrapper.text()).toContain("Nov 30, 2026");
   });
 
+  it("marks empty required template pills red and clears the red when filled", async () => {
+    const wrapper = mountEditor({ type: "cash-advance" });
+    await nextTick();
+    const purpose = wrapper.find('[data-testid="field-purpose"]');
+    expect(purpose.classes()).toContain("border-red-500");
+    expect(purpose.attributes("aria-invalid")).toBe("true");
+    expect(wrapper.find('[data-testid="field-disbursementDate"]').classes()).toContain("border-red-500");
+    expect(wrapper.find('[data-testid="breakdown-amount-0"]').classes()).toContain("border-red-500");
+
+    await purpose.setValue("Site survey");
+    expect(wrapper.find('[data-testid="field-purpose"]').classes()).not.toContain("border-red-500");
+    expect(wrapper.find('[data-testid="field-purpose"]').attributes("aria-invalid")).toBeUndefined();
+  });
+
   it("shows the dynamic liquidation closing for each variance", async () => {
     const wrapper = mountEditor({ type: "liquidation", receipts, allocatedAmount: 2000, utilizedAmount: 1250 });
     await nextTick();
