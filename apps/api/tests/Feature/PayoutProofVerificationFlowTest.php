@@ -380,7 +380,7 @@ class PayoutProofVerificationFlowTest extends TestCase
         ]);
     }
 
-    public function test_ocr_callback_with_masked_name_sets_needs_override_and_pending_proof(): void
+    public function test_ocr_callback_with_masked_name_passes_since_recipient_name_is_not_checked(): void
     {
         [$reimbursement, $payout] = $this->createClaimAndPayout();
         $rawPath = "payout-proofs/raw/{$payout->id}/masked_name.png";
@@ -411,11 +411,9 @@ class PayoutProofVerificationFlowTest extends TestCase
         ]);
 
         $response->assertStatus(200)
-            ->assertJsonPath('data.content_match_status', PayoutProof::MATCH_NEEDS_OVERRIDE)
-            ->assertJsonPath('data.payout_status', Payout::STATUS_PENDING_PROOF);
+            ->assertJsonPath('data.content_match_status', PayoutProof::MATCH_PASSED);
 
-        $this->assertNull($proof->fresh()->masked_file_path);
-        $this->assertSame(Payout::STATUS_PENDING_PROOF, $payout->fresh()->status);
+        $this->assertSame(PayoutProof::MATCH_PASSED, $proof->fresh()->content_match_status);
 
         // Replay guard: subsequent callback for non-pending proof must be ignored cleanly
         $replay = $this->withHeaders([
@@ -430,7 +428,7 @@ class PayoutProofVerificationFlowTest extends TestCase
         ]);
 
         $replay->assertStatus(200)
-            ->assertJsonPath('data.content_match_status', PayoutProof::MATCH_NEEDS_OVERRIDE);
+            ->assertJsonPath('data.content_match_status', PayoutProof::MATCH_PASSED);
         $this->assertSame('GCASH-MASKED-001', $proof->fresh()->reference_number);
     }
 
@@ -612,7 +610,7 @@ class PayoutProofVerificationFlowTest extends TestCase
         Queue::assertPushed(DispatchPayoutProofToAiService::class, fn ($job) => $job->proofId === $result['proof']->id);
     }
 
-    public function test_native_pdf_with_masked_recipient_sets_needs_override_and_keeps_pending_proof(): void
+    public function test_native_pdf_with_masked_recipient_passes_since_recipient_name_is_not_checked(): void
     {
         Queue::fake();
 
@@ -624,13 +622,12 @@ class PayoutProofVerificationFlowTest extends TestCase
 
         $result = app(PayoutProofService::class)->submitDisbursementProof($this->finance, $payout, $file, '10.10.1.5');
 
-        $this->assertSame(Payout::STATUS_PENDING_PROOF, $result['payout']->status);
-        $this->assertSame(PayoutProof::MATCH_NEEDS_OVERRIDE, $result['proof']->content_match_status);
-        $this->assertNull($result['proof']->masked_file_path);
+        $this->assertSame(Payout::STATUS_VERIFYING, $result['payout']->status);
+        $this->assertSame(PayoutProof::MATCH_PASSED, $result['proof']->content_match_status);
         $this->assertSame('BPI-MASKED-PDF-01', $result['proof']->reference_number);
-        $this->assertNotEmpty($result['proof']->extracted_fields_json['soft_flags'] ?? []);
+        $this->assertSame([], $result['proof']->extracted_fields_json['soft_flags'] ?? []);
 
-        Queue::assertNotPushed(GenerateMaskedProofJob::class);
+        Queue::assertPushed(GenerateMaskedProofJob::class);
     }
 
     public function test_dispatch_payout_proof_job_handle_and_failed_recover_cleanly(): void

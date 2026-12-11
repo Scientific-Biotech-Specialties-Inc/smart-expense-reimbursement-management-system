@@ -220,7 +220,7 @@ class ProofContentMatcherTest extends TestCase
         $this->assertNotEmpty($futureDate['hard_errors']);
     }
 
-    public function test_masked_recipient_name_or_missing_last4_triggers_needs_override_with_soft_flags(): void
+    public function test_recipient_name_is_not_checked_but_missing_last4_triggers_needs_override(): void
     {
         [$reimbursement, $payout] = $this->makeClaim();
 
@@ -234,9 +234,9 @@ class ProofContentMatcherTest extends TestCase
             'confidence' => 0.95,
         ], $payout, $reimbursement, false);
 
-        $this->assertSame(PayoutProof::MATCH_NEEDS_OVERRIDE, $maskedNameResult['status']);
+        $this->assertSame(PayoutProof::MATCH_PASSED, $maskedNameResult['status']);
         $this->assertSame([], $maskedNameResult['hard_errors']);
-        $this->assertNotEmpty($maskedNameResult['soft_flags']);
+        $this->assertSame([], $maskedNameResult['soft_flags']);
 
         $missingLast4Result = $this->matcher->match([
             'amount' => 1500.00,
@@ -297,7 +297,7 @@ class ProofContentMatcherTest extends TestCase
         $this->assertSame('1234', $fields['account_last4']);
     }
 
-    public function test_masked_name_distinguishes_matching_and_non_matching_initials(): void
+    public function test_recipient_name_is_ignored_even_when_masked_or_mismatched(): void
     {
         [$reimbursement, $payout] = $this->makeClaim([
             'payout_account_name' => 'DELA CRUZ, JUAN',
@@ -313,8 +313,8 @@ class ProofContentMatcherTest extends TestCase
             'confidence' => 0.95,
         ], $payout, $reimbursement, false);
 
-        $this->assertSame(PayoutProof::MATCH_NEEDS_OVERRIDE, $matchingMasked['status']);
-        $this->assertStringContainsString('initials match', $matchingMasked['soft_flags'][0]);
+        $this->assertSame(PayoutProof::MATCH_PASSED, $matchingMasked['status']);
+        $this->assertSame([], $matchingMasked['soft_flags']);
 
         $mismatchedMasked = $this->matcher->match([
             'amount' => 1500.00,
@@ -326,8 +326,20 @@ class ProofContentMatcherTest extends TestCase
             'confidence' => 0.95,
         ], $payout, $reimbursement, false);
 
-        $this->assertSame(PayoutProof::MATCH_NEEDS_OVERRIDE, $mismatchedMasked['status']);
-        $this->assertStringContainsString('does not match initials', $mismatchedMasked['soft_flags'][0]);
+        $this->assertSame(PayoutProof::MATCH_PASSED, $mismatchedMasked['status']);
+        $this->assertSame([], $mismatchedMasked['soft_flags']);
+
+        $wrongName = $this->matcher->match([
+            'amount' => 1500.00,
+            'transfer_fee' => null,
+            'transfer_date' => '2026-12-09',
+            'reference_number' => 'REF-WRONG-NAME',
+            'recipient_name' => 'Maria Clara Santos',
+            'account_last4' => '1234',
+            'confidence' => 0.95,
+        ], $payout, $reimbursement, false);
+
+        $this->assertSame(PayoutProof::MATCH_PASSED, $wrongName['status']);
     }
 
     public function test_pdf_text_extractor_handles_bullet_masks_nested_parens_and_scoped_object_dicts(): void
@@ -355,6 +367,36 @@ class ProofContentMatcherTest extends TestCase
         $this->assertSame('2026-12-09', $fields['transfer_date']);
         $this->assertSame('Juan (Employee) Dela Cruz', $fields['recipient_name']);
         $this->assertSame('1234', $fields['account_last4']);
+    }
+
+    public function test_pdf_text_extractor_finds_spaced_gcash_mobile_without_recipient_label(): void
+    {
+        $text = "11:13\n"
+            . "Express Send\n"
+            . "AN••••A L.\n"
+            . "+63 917 123 4567\n"
+            . "Sent via GCash\n"
+            . "Amount 150.00\n"
+            . "Total Amount Sent PHP 150.00\n"
+            . "Ref No. 7777777777777 Dec 11, 2026 11:13 PM";
+
+        $fields = $this->extractor->parseFields($text);
+
+        $this->assertSame(150.00, $fields['amount']);
+        $this->assertSame('4567', $fields['account_last4']);
+    }
+
+    public function test_pdf_text_extractor_finds_spaced_number_on_line_after_recipient_label(): void
+    {
+        $text = "To: Juan Dela Cruz\n"
+            . "0917 123 4567\n"
+            . "Amount: PHP 1,500.00\n"
+            . "Reference No.: GCASH-REF-001\n"
+            . "Transfer Date: Dec 9, 2026";
+
+        $fields = $this->extractor->parseFields($text);
+
+        $this->assertSame('4567', $fields['account_last4']);
     }
 
     public function test_pdf_text_extractor_does_not_leak_from_account_last4_when_recipient_last4_is_absent(): void
@@ -399,8 +441,8 @@ class ProofContentMatcherTest extends TestCase
             'confidence' => 0.96,
         ], $payout, $reimbursement, false);
 
-        $this->assertSame(PayoutProof::MATCH_NEEDS_OVERRIDE, $bulletMasked['status']);
-        $this->assertStringContainsString('initials match', $bulletMasked['soft_flags'][0]);
+        $this->assertSame(PayoutProof::MATCH_PASSED, $bulletMasked['status']);
+        $this->assertSame([], $bulletMasked['soft_flags']);
     }
 
     public function test_naive_pht_transfer_timestamp_is_compared_against_utc_approved_at_in_manila_timezone(): void
@@ -440,7 +482,7 @@ class ProofContentMatcherTest extends TestCase
         $this->assertSame(PayoutProof::MATCH_PASSED, $afterInPht['status']);
     }
 
-    public function test_empty_reimbursement_payout_snapshot_emits_soft_flags_instead_of_passing(): void
+    public function test_empty_reimbursement_payout_snapshot_last4_emits_soft_flag_instead_of_passing(): void
     {
         [$reimbursement, $payout] = $this->makeClaim([
             'payout_account_name' => null,
@@ -458,7 +500,7 @@ class ProofContentMatcherTest extends TestCase
         ], $payout, $reimbursement, false);
 
         $this->assertSame(PayoutProof::MATCH_NEEDS_OVERRIDE, $result['status']);
-        $this->assertCount(2, $result['soft_flags']);
+        $this->assertCount(1, $result['soft_flags']);
     }
 
     public function test_manual_bank_snapshot_without_payout_account_name_falls_back_to_submitted_by_name(): void

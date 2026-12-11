@@ -874,10 +874,10 @@ class PayoutWorkflowTest extends TestCase
             'status' => Payout::STATUS_PENDING_PROOF,
         ]);
 
-        // Upload proof with masked recipient name -> needs_override
+        // Upload proof with mismatched account last4 -> needs_override (recipient name alone no longer flags)
         $maskedPdf = UploadedFile::fake()->createWithContent(
             'masked_bpi.pdf',
-            $this->buildNativePdf($this->buildBankTransferPdfStream('BPI-OVR-001', 'PHP 1,500.00', 'J*** D***'))
+            $this->buildNativePdf($this->buildBankTransferPdfStream('BPI-OVR-001', 'PHP 1,500.00', 'Juan Dela Cruz', '5678'))
         );
 
         $uploadRes = $this->withHeaders($this->authHeaders($this->finance))
@@ -912,7 +912,7 @@ class PayoutWorkflowTest extends TestCase
         $this->withHeaders($this->authHeaders($this->finance))
             ->postJson("/api/reimbursements/{$claim->id}/payout/override", array_merge([
                 'proof_id' => $proofId,
-                'reason' => 'Bank masks recipient name as J*** D***; last 4 digits verified.',
+                'reason' => 'Account ending mismatch reviewed manually against bank confirmation.',
             ], $this->encryptClientEnvelope('wrong-pass')))
             ->assertStatus(422)
             ->assertJsonValidationErrors(['password']);
@@ -921,7 +921,7 @@ class PayoutWorkflowTest extends TestCase
         $overrideRes = $this->withHeaders($this->authHeaders($this->finance))
             ->postJson("/api/reimbursements/{$claim->id}/payout/override", array_merge([
                 'proof_id' => $proofId,
-                'reason' => 'Bank masks recipient name as J*** D***; last 4 digits and reference verified.',
+                'reason' => 'Account ending mismatch reviewed manually against bank confirmation and reference.',
             ], $this->encryptClientEnvelope('secret123')));
 
         $overrideRes->assertOk()
