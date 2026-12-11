@@ -619,6 +619,77 @@ class PdfTextExtractor
             }
         }
 
+        // Section-aware scan (mirrors ocr-pipeline _find_recipient): number may
+        // sit on following lines under a recipient label, spaced in groups.
+        $recipientSectionPattern = '/^\s*(?:You\s+have\s+sent\s+money\s+to|Sent\s+money\s+to|To\s+Account|Recipient(?:\s+Name)?|Beneficiary(?:\s+Name)?|Account\s+Name|Receiver(?:\s+Name)?|Sent\s+To|Paid\s+To|Destination|To)\b\s*[:\-]?\s*(.*)$/iu';
+        $sectionStopPattern = '/^\s*(?:Amount|Fee|Charge|Reference|Ref\.?|Transaction\s+Date|Date\s*&\s*Time|Balance)\b/iu';
+        foreach ($lines as $idx => $line) {
+            if (!preg_match($recipientSectionPattern, $line, $sectionMatch)) {
+                continue;
+            }
+
+            $candidates = [trim((string) ($sectionMatch[1] ?? ''))];
+            $lineCount = count($lines);
+            for ($j = $idx + 1; $j < $lineCount && $j <= $idx + 4; $j++) {
+                $following = $lines[$j];
+                if (preg_match('/^\s*[-_=]{3,}\s*$/', $following)
+                    || preg_match($sectionStopPattern, $following) === 1
+                    || preg_match($senderLinePattern, $following) === 1) {
+                    break;
+                }
+                $candidates[] = $following;
+            }
+
+            $maskedFallback = null;
+            foreach ($candidates as $candidate) {
+                if ($candidate === '') {
+                    continue;
+                }
+                // Money/date lines are never the recipient account number.
+                if (preg_match('/(?:PHP|Php|PhP|₱)/u', $candidate) === 1
+                    || preg_match('/\b\d{1,3}(?:,\d{3})*\.\d{2}\b/', $candidate) === 1
+                    || preg_match('/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}/i', $candidate) === 1) {
+                    continue;
+                }
+                $joinedDigits = preg_replace('/\D/', '', $candidate) ?? '';
+                if (strlen($joinedDigits) >= 7) {
+                    return substr($joinedDigits, -4);
+                }
+                if ($maskedFallback === null && preg_match($maskedLast4Pattern, $candidate, $maskMatch) === 1) {
+                    $maskedFallback = $maskMatch[1];
+                }
+            }
+
+            return $maskedFallback;
+        }
+
+        // Standalone local mobile (GCash Express Send: masked-name line, then a
+        // spaced "+63 ..." number, then "Sent via GCash" — no recipient label
+        // and no masked ending). Strict mobile shape only, before any
+        // Amount/Fee/Reference/Date stop line, outside a From section.
+        $mobileStopPattern = '/^\s*(?:Amount|Total\s+Amount|Fee|Charge|Reference|Ref\.?|Transaction\s+Date|Date\s*&\s*Time|Balance)\b/iu';
+        $inFromSection = false;
+        foreach ($lines as $line) {
+            if (preg_match($senderLinePattern, $line) === 1) {
+                $inFromSection = true;
+                continue;
+            }
+            if (preg_match($recipientSectionPattern, $line) === 1) {
+                $inFromSection = false;
+                continue;
+            }
+            if ($inFromSection) {
+                continue;
+            }
+            if (preg_match($mobileStopPattern, $line) === 1) {
+                break;
+            }
+            $mobileLast4 = $this->standaloneMobileLast4($line);
+            if ($mobileLast4 !== null) {
+                return $mobileLast4;
+            }
+        }
+
         foreach ($lines as $line) {
             if (preg_match($senderLinePattern, $line)) {
                 continue;
@@ -638,5 +709,20 @@ class PdfTextExtractor
         }
 
         return null;
+    }
+
+    /**
+     * Last 4 of a standalone PH mobile line (spaced/contiguous/dashed), else null.
+     */
+    private function standaloneMobileLast4(string $line): ?string
+    {
+        $trimmed = trim($line);
+        if (preg_match('/^\+?[\d\s\-]+$/', $trimmed) !== 1) {
+            return null;
+        }
+
+        $joined = preg_replace('/\D/', '', $trimmed) ?? '';
+
+        return preg_match('/^(?:63|0)9\d{9}$/', $joined) === 1 ? substr($joined, -4) : null;
     }
 }

@@ -37,7 +37,8 @@ class ProofContentMatcher
         $this->checkReferenceNumber($extracted, $referenceExists, $hardErrors, $softFlags);
         $this->checkAmount($extracted, $payout, $hardErrors, $expectedAmountOverride);
         $this->checkTransferDate($extracted, $payout, $reimbursement, $hardErrors, $softFlags);
-        $this->checkRecipientName($extracted, $reimbursement, $softFlags);
+        // Recipient name is intentionally not checked: payers may use a different
+        // account/name (e.g. GCash) than the defined payout account holder.
         $this->checkAccountLast4($extracted, $reimbursement, $softFlags);
         $this->checkConfidence($extracted, $softFlags);
 
@@ -207,47 +208,6 @@ class ProofContentMatcher
      * @param array<string, mixed> $extracted
      * @param array<int, string> $softFlags
      */
-    private function checkRecipientName(array $extracted, Reimbursement|CashAdvance $reimbursement, array &$softFlags): void
-    {
-        $expectedName = trim((string) ($reimbursement->payout_account_name ?? ''));
-        if ($expectedName === '' && !empty($reimbursement->payout_account_last4)) {
-            $fallbackName = $reimbursement instanceof Reimbursement
-                ? ($reimbursement->submitted_by_name ?: ($reimbursement->user?->name ?? ''))
-                : ($reimbursement->requester?->name ?? '');
-            $expectedName = trim((string) $fallbackName);
-        }
-        if ($expectedName === '') {
-            $softFlags[] = 'Expected payout account holder name is missing on reimbursement snapshot; Finance review required.';
-
-            return;
-        }
-
-        $extractedName = trim((string) ($extracted['recipient_name'] ?? ''));
-        if ($extractedName === '') {
-            $softFlags[] = "Recipient name missing from proof (expected '{$expectedName}').";
-
-            return;
-        }
-
-        if ($this->isMaskedName($extractedName)) {
-            if ($this->matchesMaskedName($extractedName, $expectedName)) {
-                $softFlags[] = "Recipient name is masked on proof ('{$extractedName}', initials match '{$expectedName}'); Finance confirmation required.";
-            } else {
-                $softFlags[] = "Masked recipient name ('{$extractedName}') does not match initials of expected account holder ('{$expectedName}').";
-            }
-
-            return;
-        }
-
-        if (!$this->matchesFullName($extractedName, $expectedName)) {
-            $softFlags[] = "Recipient name ('{$extractedName}') does not match expected account holder ('{$expectedName}').";
-        }
-    }
-
-    /**
-     * @param array<string, mixed> $extracted
-     * @param array<int, string> $softFlags
-     */
     private function checkAccountLast4(array $extracted, Reimbursement|CashAdvance $reimbursement, array &$softFlags): void
     {
         $expectedLast4 = preg_replace('/\D/', '', (string) ($reimbursement->payout_account_last4 ?? '')) ?? '';
@@ -286,140 +246,6 @@ class ProofContentMatcher
                 self::MIN_AUTO_PASS_CONFIDENCE
             );
         }
-    }
-
-    private function isMaskedName(string $name): bool
-    {
-        if (preg_match('/[*•]/u', $name) === 1) {
-            return true;
-        }
-
-        // Single-letter abbreviated initials like "J. D. Cruz" or "J D"
-        $tokens = $this->tokenizeName($name);
-        foreach ($tokens as $token) {
-            if (mb_strlen($token, 'UTF-8') === 1) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private function matchesFullName(string $extractedName, string $expectedName): bool
-    {
-        $extractedTokens = $this->tokenizeName($extractedName);
-        $expectedTokens = $this->tokenizeName($expectedName);
-
-        if ($extractedTokens === [] || $expectedTokens === []) {
-            return false;
-        }
-
-        // Order-insensitive comparison handles bank formats like "DELA CRUZ, JUAN" vs "Juan Dela Cruz"
-        $sortedExtracted = $extractedTokens;
-        $sortedExpected = $expectedTokens;
-        sort($sortedExtracted);
-        sort($sortedExpected);
-
-        if ($sortedExtracted === $sortedExpected) {
-            return true;
-        }
-
-        // Allow exact match when middle initials or compound tokens differ slightly, provided all shorter tokens match
-        $smaller = count($extractedTokens) <= count($expectedTokens) ? $extractedTokens : $expectedTokens;
-        $larger = count($extractedTokens) <= count($expectedTokens) ? $expectedTokens : $extractedTokens;
-
-        if (count($smaller) < 2) {
-            return false;
-        }
-
-        foreach ($smaller as $token) {
-            if (!in_array($token, $larger, true)) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private function matchesMaskedName(string $extractedName, string $expectedName): bool
-    {
-        $expectedTokens = $this->tokenizeName($expectedName);
-        if ($expectedTokens === []) {
-            return false;
-        }
-
-        // Split by whitespace or masking separators while preserving each masked fragment's visible prefix
-        $normalized = $this->normalizeUnicodeText($extractedName);
-        $rawParts = preg_split('/\s+/u', trim($normalized)) ?: [];
-        $prefixes = [];
-
-        foreach ($rawParts as $part) {
-            $clean = preg_replace('/[^\p{L}\p{N}*•]/u', '', $part) ?? '';
-            if ($clean === '') {
-                continue;
-            }
-
-            // Handle unspaced masked chunks like "j***d***" or "j•••o•••"
-            $subParts = preg_split('/[*•]+/u', $clean, -1, PREG_SPLIT_NO_EMPTY) ?: [];
-            foreach ($subParts as $sub) {
-                if ($sub !== '') {
-                    $prefixes[] = $sub;
-                }
-            }
-        }
-
-        if ($prefixes === []) {
-            return false;
-        }
-
-        // Match each visible masked prefix against a distinct expected name token (supports First Last & Last, First).
-        $usedIndices = [];
-        foreach ($prefixes as $prefix) {
-            $found = false;
-            foreach ($expectedTokens as $idx => $token) {
-                if (isset($usedIndices[$idx])) {
-                    continue;
-                }
-                if (str_starts_with($token, $prefix)) {
-                    $usedIndices[$idx] = true;
-                    $found = true;
-                    break;
-                }
-            }
-
-            if (!$found) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    private function tokenizeName(string $name): array
-    {
-        $normalized = $this->normalizeUnicodeText($name);
-        $normalized = (string) preg_replace('/[^\p{L}\p{N}\s]/u', ' ', $normalized);
-        $parts = preg_split('/\s+/u', trim($normalized), -1, PREG_SPLIT_NO_EMPTY) ?: [];
-
-        return array_values($parts);
-    }
-
-    private function normalizeUnicodeText(string $text): string
-    {
-        $normalized = mb_strtolower($text, 'UTF-8');
-
-        if (class_exists(\Normalizer::class)) {
-            $decomposed = \Normalizer::normalize($normalized, \Normalizer::FORM_D);
-            if (is_string($decomposed) && $decomposed !== '') {
-                $normalized = (string) preg_replace('/\p{Mn}+/u', '', $decomposed);
-            }
-        }
-
-        // Collapse apostrophes inside names like "O'Brien" / "O’Brien" before tokenization.
-        return (string) preg_replace("/['’`´]+/u", '', $normalized);
     }
 
     private function formatPeso(float $amount): string

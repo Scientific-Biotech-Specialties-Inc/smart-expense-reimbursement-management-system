@@ -148,26 +148,25 @@ class PenaltyProofContentMatcher
             }
         }
 
-        // 4. Recipient Account (SBSI Account Name / Last 4 Digits)
+        // 4. Recipient Account Last 4 Digits (SBSI account number).
+        // Recipient name is intentionally not checked: payers may pay from a
+        // different account/name (e.g. GCash) than the defined receiving account.
         $expectedLast4 = substr(preg_replace('/\D/', '', (string) $settlement->recipient_account_number) ?? '', -4);
         $expectedName = trim((string) $settlement->recipient_account_name);
         $extractedLast4 = substr(preg_replace('/\D/', '', (string) ($extracted['account_last4'] ?? '')) ?? '', -4);
         $extractedName = trim((string) ($extracted['recipient_name'] ?? ($extracted['vendor_name'] ?? '')));
 
-        $last4Matches = $expectedLast4 !== '' && $extractedLast4 !== '' && $extractedLast4 === $expectedLast4;
-        $nameMatches = $expectedName !== '' && $extractedName !== '' && $this->namesRoughlyMatch($extractedName, $expectedName);
-
-        if ($extractedLast4 === '' && $extractedName === '') {
-            $flags[] = 'Recipient account details could not be extracted from proof; manual verification required.';
+        if ($extractedLast4 === '') {
+            $flags[] = 'Recipient account ending could not be extracted from proof; manual verification required.';
             $comparisons[] = [
                 'field' => 'recipient_account',
                 'label' => 'Recipient Account',
                 'expected' => $expectedLast4 !== '' ? "{$expectedName} (****{$expectedLast4})" : $expectedName,
-                'extracted' => null,
+                'extracted' => $extractedName !== '' ? $extractedName : null,
                 'matched' => false,
                 'note' => 'Missing from proof',
             ];
-        } elseif ($expectedLast4 !== '' && $extractedLast4 !== '' && !$last4Matches) {
+        } elseif ($expectedLast4 !== '' && $extractedLast4 !== $expectedLast4) {
             $flags[] = "Extracted recipient ending (****{$extractedLast4}) does not match SBSI account ending (****{$expectedLast4}).";
             $comparisons[] = [
                 'field' => 'recipient_account',
@@ -177,24 +176,14 @@ class PenaltyProofContentMatcher
                 'matched' => false,
                 'note' => 'Account mismatch',
             ];
-        } elseif ($last4Matches || $nameMatches) {
-            $comparisons[] = [
-                'field' => 'recipient_account',
-                'label' => 'Recipient Account',
-                'expected' => $expectedLast4 !== '' ? "{$expectedName} (****{$expectedLast4})" : $expectedName,
-                'extracted' => trim(($extractedName ?: 'SBSI') . ($extractedLast4 !== '' ? " (****{$extractedLast4})" : '')),
-                'matched' => true,
-                'note' => $last4Matches ? 'Account ending matched' : 'Account name matched',
-            ];
         } else {
-            $flags[] = "Extracted recipient ('{$extractedName}') does not clearly match SBSI account ('{$expectedName}').";
             $comparisons[] = [
                 'field' => 'recipient_account',
                 'label' => 'Recipient Account',
                 'expected' => $expectedLast4 !== '' ? "{$expectedName} (****{$expectedLast4})" : $expectedName,
-                'extracted' => $extractedName,
-                'matched' => false,
-                'note' => 'Needs manual confirmation',
+                'extracted' => trim(($extractedName ?: 'SBSI') . " (****{$extractedLast4})"),
+                'matched' => true,
+                'note' => 'Account ending matched',
             ];
         }
 
@@ -228,23 +217,4 @@ class PenaltyProofContentMatcher
         return strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', trim($value)));
     }
 
-    private function namesRoughlyMatch(string $extracted, string $expected): bool
-    {
-        $a = strtolower((string) preg_replace('/[^a-z0-9\s]/i', '', $extracted));
-        $b = strtolower((string) preg_replace('/[^a-z0-9\s]/i', '', $expected));
-
-        if ($a === '' || $b === '') {
-            return false;
-        }
-
-        if (str_contains($b, $a) || str_contains($a, $b)) {
-            return true;
-        }
-
-        $tokensA = array_values(array_filter(explode(' ', $a)));
-        $tokensB = array_values(array_filter(explode(' ', $b)));
-        $shared = array_intersect($tokensA, $tokensB);
-
-        return count($shared) >= 2 || (count($tokensA) === 1 && count($shared) === 1 && strlen($tokensA[0]) >= 3);
-    }
 }
