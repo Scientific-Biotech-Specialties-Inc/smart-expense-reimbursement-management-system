@@ -4,6 +4,7 @@ import { X, ShieldCheck, Eye, FileText, Download, Pencil, RotateCcw } from "luci
 import { formatPeso, formatDate } from "@/utils/formatters";
 import {
   isLiquidationOverdue,
+  resolveLiquidationPrincipalBalance,
   resolveUnpaidPenalty,
   sumPenaltyRecords,
 } from "@/utils/liquidationPenalties";
@@ -247,6 +248,21 @@ const reviewPenaltyTotal = computed(() => {
 });
 
 const reviewTotalAdvanceBalance = computed(() => {
+  // Liquidated cases carry the post-audit balance (already settled to the
+  // penalty residue); measure against the submission-time principal instead.
+  const liquidationStatus = String(
+    roadmapLiquidation.value?.status || props.reviewStatus || "",
+  )
+    .toLowerCase()
+    .trim()
+    .replace(/[\s/_-]+/g, "-");
+  if (liquidationStatus === "liquidated") {
+    return resolveLiquidationPrincipalBalance(
+      roadmapCashAdvance.value,
+      roadmapLiquidation.value,
+      liqStore.settlements,
+    );
+  }
   // Parent supplies a principal-only outstandingBalance; only the raw
   // cash-advance fallback is penalty-inclusive and needs conversion.
   if (

@@ -52,7 +52,7 @@ import {
   isLiquidationOverdue,
   sumPenaltyRecords,
   resolveUnpaidPenalty,
-  resolvePrincipalBalance,
+  resolveLiquidationPrincipalBalance,
   isExpenseBelowBalance,
 } from "@/utils/liquidationPenalties";
 import { getFileUrl } from "@/utils/fileUtils";
@@ -273,8 +273,14 @@ const hasIncompleteReceiptFields = computed(() => {
 });
 
 // Principal-only: receipts must cover the advance amount, never the penalty.
+// For an already-liquidated liquidation, measure against the submission-time
+// principal — the live balance is already settled to the penalty residue.
 const currentAdvanceBalance = computed(() =>
-  resolvePrincipalBalance(selectedAdvance.value),
+  resolveLiquidationPrincipalBalance(
+    selectedAdvance.value,
+    findLiquidationForAdvance(selectedAdvance.value),
+    liqStore.settlements,
+  ),
 );
 
 const isExpenseBelowRequiredBalance = computed(
@@ -570,8 +576,16 @@ const sourceCases = computed(() => {
         item.cash_advance?.amount,
     );
     // Principal-only basis for status/overpayment math; penalty settles separately.
+    // Liquidated rows carry the post-audit balance (0 + penalty residue), so
+    // measure them against the submission-time principal instead.
     const resolvedBalance =
-      Math.round(Math.max(0, mixedBalance - penaltiesUnpaidTotal) * 100) / 100;
+      String(item.status || "").toLowerCase() === "liquidated"
+        ? resolveLiquidationPrincipalBalance(
+            item.cash_advance || { id: item.cash_advance_id, amount: item.cash_advance?.amount },
+            item,
+            liqStore.settlements,
+          )
+        : Math.round(Math.max(0, mixedBalance - penaltiesUnpaidTotal) * 100) / 100;
 
     const statusContext = {
       cashAdvanceAmount: Number(item.cash_advance?.amount || 0),

@@ -144,6 +144,33 @@ export function resolvePrincipalBalance(advance) {
 }
 
 /**
+ * Submission-time principal a liquidation must be measured against.
+ * Once a liquidation is approved, the advance's live balance is already
+ * settled down to any unpaid-penalty residue, so recomputing from it
+ * would report the full receipt total as overpayment. Mirror the
+ * backend hydrate: advance amount less other liquidated settlements.
+ */
+export function resolveLiquidationPrincipalBalance(advance, liquidation, settlements = []) {
+  if (!advance) return 0;
+  if (String(liquidation?.status || "").toLowerCase().trim() !== "liquidated") {
+    return resolvePrincipalBalance(advance);
+  }
+  const amountCents = Math.round((Number(advance.amount) || 0) * 100);
+  const advanceId = String(advance.id ?? liquidation?.cash_advance_id ?? "");
+  const liquidationId = String(liquidation?.id ?? "");
+  const otherSettledCents = (Array.isArray(settlements) ? settlements : []).reduce(
+    (sum, settlement) => {
+      if (!settlement || String(settlement.id ?? "") === liquidationId) return sum;
+      if (String(settlement.status || "").toLowerCase().trim() !== "liquidated") return sum;
+      if (String(settlement.cash_advance_id ?? settlement.cashAdvanceId ?? "") !== advanceId) return sum;
+      return sum + Math.round((Number(settlement.total_expense_amount ?? settlement.totalExpenseAmount) || 0) * 100);
+    },
+    0,
+  );
+  return Math.max(0, amountCents - otherSettledCents) / 100;
+}
+
+/**
  * Check at cent precision whether total expenses are strictly below the required advance balance.
  *
  * @param {number|string|null|undefined} expenseAmount

@@ -36,7 +36,7 @@ import { formatPeso, formatDate, formatAmount } from "@/utils/formatters";
 import {
   resolvePersistedPenalties,
   resolveUnpaidPenalty,
-  resolvePrincipalBalance,
+  resolveLiquidationPrincipalBalance,
   isExpenseBelowBalance,
 } from "@/utils/liquidationPenalties";
 import { canForwardLiquidationOverpayment } from "@/utils/reimbursementForwarding";
@@ -475,8 +475,14 @@ const penaltyDaysCount = computed(() => {
 });
 
 // Principal-only target receipts must cover; the penalty is excluded.
+// For an already-liquidated liquidation, use the submission-time principal —
+// the live balance is already settled to the penalty residue.
 const totalAdvanceBalance = computed(() =>
-  resolvePrincipalBalance(props.selectedAdvance),
+  resolveLiquidationPrincipalBalance(
+    props.selectedAdvance,
+    props.existingLiquidation,
+    liqStore.settlements,
+  ),
 );
 
 const isBelowBalance = computed(
