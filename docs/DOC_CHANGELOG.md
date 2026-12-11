@@ -24,6 +24,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased] - Dec 9, 2026
 
+### Fixed
+- **Zero-Net Grant Payout Step 2 OK Banner (`apps/web`, `docs/SERMS.md`, `docs/CHANGELOG.md`):**
+  - `GrantPayoutModal.vue` Step 2 (Verify Proof) now hides the select-file picker and reference input behind an OK-to-proceed banner (`zero-net-ok-banner`) with **Next: Sign & Grant** enabled whenever the reimbursement net is PHP 0.00 — preview full penalty offset (`is_full_offset`), locked persisted `net_payout_amount <= 0`, or zero amount — since no cash is handed over and Admin/Finance does not need to send or add any proof of payment. The wizard always renders all 3 steps (the former Step 2 skip for preview full offsets is removed); the grant payload sends no `payout_proof_id`/reference and the backend still records the `disbursed` Penalty Offset payout. Covered by `GrantPayoutModal` Vitest suites.
+
 ### Changed
 - **Overdue Left in Reimbursement Penalty Deduction (`apps/api`, `apps/web`, `docs/SERMS.md`, `docs/CHANGELOG.md`):**
   - `PenaltyDeductionSummaryCard.vue` now shows an **Overdue left** ledger row (`max(0, unpaid − deduction)`, `PHP 0.00` when fully covered) in the submission form, grant modal, and reimbursement/payout details modals, replacing the small preview-only carry-forward note. Granted payloads carry live `remaining_penalty_after` from `ReimbursementService::attachPenaltyDetails()` (detail fetch: single aggregate query; list fetch: the existing bulk unpaid map, now widened to granted users) via `PenaltyPaymentService::getUnpaidPenaltyTotalsByUser()`. Covered by `PenaltyDeductionSummaryCard` Vitest and `ReimbursementPenaltyDeductionTest` PHPUnit suites.

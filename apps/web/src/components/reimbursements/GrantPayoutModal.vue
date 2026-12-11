@@ -200,9 +200,23 @@ const estimatedNetPayout = computed(() => {
 const isFullPenaltyOffset = computed(
   () => estimatedDeduction.value > 0 && estimatedNetPayout.value <= 0,
 );
+const persistedNetPayout = computed(() => {
+  const raw = props.record?.net_payout_amount;
+  if (raw === null || raw === undefined || raw === "") return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+});
+// PHP 0.00 net (preview, locked persisted net, or zero amount): no cash moves, so Step 2 needs no proof/reference.
+const isZeroNetPayout = computed(
+  () =>
+    !isCashAdvanceContext.value &&
+    (estimatedNetPayout.value <= 0 ||
+      penaltyPreview.value?.is_full_offset === true ||
+      (persistedNetPayout.value !== null && persistedNetPayout.value <= 0)),
+);
 
 const requiresProofForSelectedMethod = computed(() => {
-  if (isFullPenaltyOffset.value || estimatedNetPayout.value <= 0) {
+  if (isFullPenaltyOffset.value || isZeroNetPayout.value || estimatedNetPayout.value <= 0) {
     return false;
   }
   const raw =
@@ -213,31 +227,22 @@ const requiresProofForSelectedMethod = computed(() => {
 });
 
 const requiresReferenceInput = computed(() => {
-  if (isFullPenaltyOffset.value) return false;
+  if (isFullPenaltyOffset.value || isZeroNetPayout.value) return false;
   return ["card", "visa", "other"].includes(
     String(payoutMethod.value || "").trim().toLowerCase(),
   );
 });
 
-const hasMiddleStep = computed(() => !isFullPenaltyOffset.value);
-
-const wizardSteps = computed(() => {
-  if (!hasMiddleStep.value) {
-    return [
-      { id: 1, number: 1, label: "Summary" },
-      { id: 3, number: 2, label: "Sign & Grant" },
-    ];
-  }
-  return [
-    { id: 1, number: 1, label: "Summary" },
-    {
-      id: 2,
-      number: 2,
-      label: requiresProofForSelectedMethod.value ? "Verify Proof" : "Reference",
-    },
-    { id: 3, number: 3, label: "Sign & Grant" },
-  ];
-});
+const wizardSteps = computed(() => [
+  { id: 1, number: 1, label: "Summary" },
+  {
+    id: 2,
+    number: 2,
+    label:
+      requiresProofForSelectedMethod.value || isZeroNetPayout.value ? "Verify Proof" : "Reference",
+  },
+  { id: 3, number: 3, label: "Sign & Grant" },
+]);
 
 const isConfirmStep = computed(() => currentStep.value === 3);
 
@@ -364,7 +369,7 @@ watch(
 const isStep1Valid = computed(() => Boolean(payoutMethod.value));
 
 const isStep2Valid = computed(() => {
-  if (!hasMiddleStep.value) return true;
+  if (isZeroNetPayout.value) return true;
   if (requiresProofForSelectedMethod.value) {
     return isPreGrantVerified.value;
   }
@@ -495,7 +500,7 @@ async function handleSubmitOverride() {
 
 function goFromStep1() {
   if (!isStep1Valid.value) return;
-  currentStep.value = hasMiddleStep.value ? 2 : 3;
+  currentStep.value = 2;
 }
 
 function goFromStep2() {
@@ -510,7 +515,7 @@ function goFromStep2() {
 
 function goBack() {
   if (currentStep.value === 3) {
-    currentStep.value = hasMiddleStep.value ? 2 : 1;
+    currentStep.value = 2;
     return;
   }
   if (currentStep.value === 2) {
@@ -855,15 +860,33 @@ function handleConfirm() {
                   :disabled="!isStep1Valid || isSubmitting"
                   @click="goFromStep1"
                 >
-                  {{ hasMiddleStep ? (requiresProofForSelectedMethod ? "Next: Upload & Verify Proof" : "Next: Reference Number") : "Next: Sign & Grant" }}
+                  {{ isZeroNetPayout ? "Next: Verify Proof" : requiresProofForSelectedMethod ? "Next: Upload & Verify Proof" : "Next: Reference Number" }}
                 </BaseButton>
               </div>
             </div>
 
             <!-- Step 2: Proof Upload & Strict Verification OR Reference Number -->
             <div v-else-if="currentStep === 2" key="step-2" class="space-y-4">
+              <!-- Branch Z: PHP 0.00 net — no cash moves, so no proof or reference is needed -->
+              <div
+                v-if="isZeroNetPayout"
+                data-testid="zero-net-ok-banner"
+                role="status"
+                class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 flex items-start gap-3"
+              >
+                <CheckCircle2 class="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
+                <div class="space-y-0.5">
+                  <p class="text-sm font-semibold text-emerald-900">
+                    OK to proceed — no proof of payment needed
+                  </p>
+                  <p class="text-xs text-emerald-700">
+                    Net payout is PHP 0.00 because this reimbursement is fully offset by overdue penalty charges. No money is handed over, so you can sign and grant directly.
+                  </p>
+                </div>
+              </div>
+
               <!-- Branch A: Pre-Grant Proof Upload & Verification (Bank Transfer / E-wallet) -->
-              <template v-if="requiresProofForSelectedMethod">
+              <template v-else-if="requiresProofForSelectedMethod">
                 <!-- Pending / Async OCR Verifying -->
                 <div
                   v-if="isPreGrantVerifying"

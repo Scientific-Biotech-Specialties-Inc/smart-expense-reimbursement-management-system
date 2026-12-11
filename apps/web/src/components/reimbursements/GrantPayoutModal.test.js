@@ -180,7 +180,7 @@ describe("GrantPayoutModal — 3-Step Payout Flow (G2-043 to G2-046)", () => {
     expect(wrapper.text()).not.toContain("4532-0011-2233-8899");
   });
 
-  it("skips Step 2 for PHP 0.00 Penalty Offset and jumps straight from Summary to Sign & Grant", async () => {
+  it("shows OK-to-proceed banner instead of proof upload in Step 2 for PHP 0.00 Penalty Offset", async () => {
     const wrapper = mount(GrantPayoutModal, {
       props: {
         isOpen: true,
@@ -199,12 +199,65 @@ describe("GrantPayoutModal — 3-Step Payout Flow (G2-043 to G2-046)", () => {
     });
 
     expect(wrapper.find('[data-testid="penalty-offset-notice"]').text()).toContain("Penalty Offset");
-    expect(wrapper.findAll('[data-testid^="grant-step-pill-"]')).toHaveLength(2);
+    expect(wrapper.findAll('[data-testid^="grant-step-pill-"]')).toHaveLength(3);
 
     await wrapper.find('[data-testid="grant-step1-next-btn"]').trigger("click");
     await nextTick();
 
+    const banner = wrapper.find('[data-testid="zero-net-ok-banner"]');
+    expect(banner.exists()).toBe(true);
+    expect(banner.text()).toContain("OK to proceed");
+    expect(wrapper.find('[data-testid="payout-proof-file-input"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="payout-reference-input"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="grant-step2-next-btn"]').attributes("disabled")).toBeUndefined();
+
+    await wrapper.find('[data-testid="grant-step2-next-btn"]').trigger("click");
+    await nextTick();
+
     expect(wrapper.findComponent({ name: "BaseSignaturePad" }).exists()).toBe(true);
     expect(wrapper.find('[data-testid="grant-confirm-password-input"]').exists()).toBe(true);
+  });
+
+  it("shows OK-to-proceed banner in Step 2 when persisted net payout is PHP 0.00 without a preview", async () => {
+    const wrapper = mount(GrantPayoutModal, {
+      props: {
+        isOpen: true,
+        record: {
+          ...sampleApprovedRecord,
+          payout_method: "Bank Transfer",
+          net_payout_amount: "0.00",
+          penalty_deduction_amount: "4500.00",
+        },
+        defaultGrantedBy: "Finance Admin",
+      },
+    });
+
+    await wrapper.find('[data-testid="grant-step1-next-btn"]').trigger("click");
+    await nextTick();
+
+    const banner = wrapper.find('[data-testid="zero-net-ok-banner"]');
+    expect(banner.exists()).toBe(true);
+    expect(banner.text()).toContain("OK to proceed");
+    expect(wrapper.find('[data-testid="payout-proof-file-input"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="payout-reference-input"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="grant-step2-next-btn"]').attributes("disabled")).toBeUndefined();
+
+    await wrapper.find('[data-testid="grant-step2-next-btn"]').trigger("click");
+    await nextTick();
+
+    await wrapper.findComponent({ name: "BaseSignaturePad" }).vm.$emit("update:modelValue", "data:image/png;base64,granterSig");
+    await wrapper.find('[data-testid="grant-confirm-password-input"]').setValue("secret123");
+    await nextTick();
+    await wrapper.find('[data-testid="final-grant-proceed-btn"]').trigger("click");
+
+    const emitted = wrapper.emitted("confirm");
+    expect(emitted).toBeTruthy();
+    expect(emitted[0][0]).toMatchObject({
+      payout_method: "Bank Transfer",
+      granter_signature: "data:image/png;base64,granterSig",
+      password: "secret123",
+    });
+    expect(emitted[0][0].payout_proof_id).toBeUndefined();
+    expect(emitted[0][0].reference_number).toBeUndefined();
   });
 });
