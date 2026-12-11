@@ -126,7 +126,7 @@ const routes = [
         path: "admin/audit",
         name: "Audit",
         component: () => import("@/views/admin/AuditView.vue"),
-        meta: { title: "Audit Log", requiresAdmin: true },
+        meta: { title: "Audit Log", requiresAuditAccess: true },
       },
       {
         path: "admin/reports",
@@ -204,6 +204,10 @@ router.beforeEach(async (to) => {
   }
 
   if (to.meta.requiresAdmin && !auth.isAdmin) {
+    return { name: "Dashboard" };
+  }
+
+  if (to.meta.requiresAuditAccess && !auth.canViewAudit) {
     return { name: "Dashboard" };
   }
 });
