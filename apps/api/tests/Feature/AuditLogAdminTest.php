@@ -109,7 +109,7 @@ class AuditLogAdminTest extends TestCase
         $this->assertSame('cash_advance', $response->json('data.0.domain'));
     }
 
-    public function test_finance_role_can_list_but_employee_role_is_forbidden(): void
+    public function test_finance_role_can_list_all_logs(): void
     {
         // Finance access path in SERMS: auth-module Redis permissions grant serms.*.manage.
         \Illuminate\Support\Facades\Cache::put('user_permissions:auth-finance-1', ['serms.reimbursements.manage']);
@@ -121,8 +121,74 @@ class AuditLogAdminTest extends TestCase
         ]);
         $this->withHeaders(['Authorization' => 'Bearer ' . $financeToken, 'Accept' => 'application/json'])
             ->getJson('/api/audit-logs')->assertOk();
+    }
 
-        $this->withHeaders($this->headersFor($this->employee))->getJson('/api/audit-logs')->assertForbidden();
+    public function test_employee_lists_only_own_or_actor_logs_with_ip_masked(): void
+    {
+        // Employee acted on the other employee's cash advance (actor branch).
+        AuditLogService::log($this->employee->id, 'employee', 'CASH_ADVANCE_REVISED', 'cash_advance', $this->cashAdvance->id, ['amount' => 5000], ['amount' => 6000]);
+
+        $response = $this->withHeaders($this->headersFor($this->employee))
+            ->getJson('/api/audit-logs?per_page=100');
+
+        $response->assertOk();
+        $rows = collect($response->json('data'));
+        $actions = $rows->pluck('action_type')->all();
+
+        // Own records (incl. admin's revision on own reimbursement) + own actions on others' records.
+        $this->assertContains('CLAIM_SUBMITTED', $actions);
+        $this->assertContains('CLAIM_REVISED', $actions);
+        $this->assertContains('CASH_ADVANCE_REVISED', $actions);
+        // Other employee's submission: employee is neither owner nor actor.
+        $this->assertNotContains('CASH_ADVANCE_SUBMITTED', $actions);
+
+        foreach ($rows as $row) {
+            $this->assertNull($row['ip_address']);
+        }
+    }
+
+    public function test_employee_id_param_cannot_widen_employee_scope(): void
+    {
+        $response = $this->withHeaders($this->headersFor($this->employee))
+            ->getJson('/api/audit-logs?employee_id=' . $this->otherEmployee->id . '&per_page=100');
+
+        $response->assertOk();
+        foreach ($response->json('data') as $row) {
+            $this->assertTrue(
+                $row['owner_id'] === $this->employee->id || $row['actor_id'] === $this->employee->id,
+                'Employee scope leaked a row they neither own nor acted on.'
+            );
+        }
+        $this->assertNotContains('CASH_ADVANCE_SUBMITTED', collect($response->json('data'))->pluck('action_type')->all());
+    }
+
+    public function test_employee_employees_endpoint_returns_only_self(): void
+    {
+        $response = $this->withHeaders($this->headersFor($this->employee))->getJson('/api/audit-logs/employees');
+
+        $response->assertOk();
+        $this->assertEquals([['id' => $this->employee->id, 'name' => 'Juan Dela Cruz']], $response->json('data'));
+    }
+
+    public function test_employee_csv_export_contains_only_own_or_actor_rows_and_writes_audit_log(): void
+    {
+        // Employee acted on the other employee's cash advance (actor branch).
+        AuditLogService::log($this->employee->id, 'employee', 'CASH_ADVANCE_REVISED', 'cash_advance', $this->cashAdvance->id, ['amount' => 5000], ['amount' => 6000]);
+
+        $response = $this->withHeaders($this->headersFor($this->employee))
+            ->get('/api/audit-logs/export');
+
+        $response->assertOk();
+        $this->assertStringContainsString('text/csv', $response->headers->get('Content-Type'));
+        $content = method_exists($response, 'streamedContent') ? $response->streamedContent() : $response->getContent();
+        $this->assertStringContainsString('CLAIM_REVISED', $content);
+        $this->assertStringContainsString('CASH_ADVANCE_REVISED', $content);
+        $this->assertStringNotContainsString('CASH_ADVANCE_SUBMITTED', $content);
+
+        $this->assertTrue(AuditLog::where('action_type', 'REPORT_EXPORTED')
+            ->where('entity_type', 'audit_log')
+            ->where('actor_id', $this->employee->id)
+            ->exists());
     }
 
     public function test_employees_endpoint_lists_distinct_request_owners(): void

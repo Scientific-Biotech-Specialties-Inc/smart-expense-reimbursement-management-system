@@ -18,7 +18,19 @@ describe("buildNavLinks", () => {
       "Liquidations",
       "My Expense",
       "Penalties",
+      "Audit Log",
     ]);
+  });
+
+  it("links plain employees to their own audit log page", () => {
+    const links = buildNavLinks(false, false);
+    expect(links.some((l) => l.name === "Audit Log" && l.to === "/my-audit-log")).toBe(true);
+  });
+
+  it("keeps privileged non-admins on the admin audit page only", () => {
+    const links = buildNavLinks(false, true);
+    expect(links.some((l) => l.name === "Audit Log" && l.to === "/admin/audit")).toBe(true);
+    expect(links.some((l) => l.to === "/my-audit-log")).toBe(false);
   });
 
   it("includes Penalty Management and Employee Overview under Administration when isAdmin is true", () => {
