@@ -24,6 +24,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased] - Dec 9, 2026
 
+### Added
+- **Admin Audit Log Page (`/admin/audit`) (Dec 11, 2026):** Replaced the mock-data `AuditView.vue` with a real, owner-based audit log browser. New `AuditLogController` (AuditLogs module) exposes `GET /api/audit-logs` (SQL owner resolution via `UNION ALL` over reimbursements/cash_advances/liquidations, filters for employee/type/action/date-range/search, server-side pagination), `GET /api/audit-logs/employees` (picker source + distinct action types), and `GET /api/audit-logs/export` (filtered CSV download that writes a `REPORT_EXPORTED` audit row with the filters used). Access restricted to admins + Finance/Accounting (`is_admin` / `serms.*.manage`, otherwise `403`), enforced server-side and mirrored by the `canViewAudit` frontend flag driving the route guard and sidebar link. Row-click detail reuses `<BaseAuditTrail />` (sanitized diff, comment, IP). Covered by `AuditLogAdminTest` (PHPUnit) and `AuditView.test.js` (Vitest).
+
 ### Fixed
 - **Zero-Net Grant Payout Step 2 OK Banner (`apps/web`, `docs/SERMS.md`, `docs/CHANGELOG.md`):**
   - `GrantPayoutModal.vue` Step 2 (Verify Proof) now hides the select-file picker and reference input behind an OK-to-proceed banner (`zero-net-ok-banner`) with **Next: Sign & Grant** enabled whenever the reimbursement net is PHP 0.00 — preview full penalty offset (`is_full_offset`), locked persisted `net_payout_amount <= 0`, or zero amount — since no cash is handed over and Admin/Finance does not need to send or add any proof of payment. The wizard always renders all 3 steps (the former Step 2 skip for preview full offsets is removed); the grant payload sends no `payout_proof_id`/reference and the backend still records the `disbursed` Penalty Offset payout. Covered by `GrantPayoutModal` Vitest suites.

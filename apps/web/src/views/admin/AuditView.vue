@@ -1,80 +1,199 @@
 <script setup>
+import { ref, reactive, watch, onMounted } from 'vue'
 import BaseTable from '@/components/base/BaseTable.vue'
 import BaseButton from '@/components/base/BaseButton.vue'
-import { Download, Search, Filter } from 'lucide-vue-next'
+import BaseAuditTrail from '@/components/base/BaseAuditTrail.vue'
+import { apiFetch } from '@/utils/apiFetch'
+import { formatDateTime } from '@/utils/formatters'
+import { Download } from 'lucide-vue-next'
 
-const MOCK_LOGS = [
-  { id: 10, timestamp: '2026-04-06 15:00:00', user: 'System',       action: 'CREATE_PENALTY', entity: 'POL-PENALTY', ip: 'internal',     role: 'system' },
-  { id: 11, timestamp: '2026-04-06 14:45:12', user: 'Alex Reyes',   action: 'UPDATE_LIMIT', entity: 'POL-LAB-SUPP', ip: '192.168.1.10', role: 'admin' },
-  { id: 1,  timestamp: '2026-04-06 14:32:11', user: 'Alex Reyes',   action: 'LIQUIDATED', entity: 'CA-2024-003', ip: '192.168.1.10', role: 'admin' },
-  { id: 2,  timestamp: '2026-04-06 13:15:02', user: 'Maria Cruz',   action: 'SUBMITTED',  entity: 'CA-2024-001', ip: '192.168.1.22', role: 'manager' },
-  { id: 3,  timestamp: '2026-04-05 11:00:40', user: 'John Santos',  action: 'OVERDUE',    entity: 'CA-2024-002', ip: 'internal',     role: 'system' },
-  { id: 4,  timestamp: '2026-04-04 10:20:18', user: 'Alex Reyes',   action: 'REJECTED',   entity: 'CA-2024-004', ip: '192.168.1.10', role: 'admin' },
-  { id: 5,  timestamp: '2026-04-03 17:45:55', user: 'System',       action: 'AUTO_FLAG',  entity: 'RM-2024-005', ip: 'internal',     role: 'system' },
+const actionTypes = ref([])
+
+const filters = reactive({ employeeId: '', entityType: '', actionType: '', from: '', to: '' })
+const employees = ref([])
+const logs = ref([])
+const loading = ref(false)
+const selected = ref(null)
+const page = ref(1)
+const lastPage = ref(1)
+const total = ref(0)
+const perPage = 25
+
+const columns = [
+  { key: 'created_at', label: 'DATE', sortable: true, cellClass: 'text-slate-400 font-mono whitespace-nowrap' },
+  { key: 'owner_name', label: 'EMPLOYEE', sortable: true, cellClass: 'font-bold text-slate-700' },
+  { key: 'actor_name', label: 'ACTED BY', sortable: true },
+  { key: 'label', label: 'ACTION', sortable: true },
+  { key: 'entity_ref', label: 'REFERENCE', sortable: false, cellClass: 'font-mono' },
+  { key: 'ip_address', label: 'IP ADDRESS', sortable: false, cellClass: 'text-slate-400 font-mono' },
 ]
 
-const auditColumns = [
-  { key: 'timestamp', label: 'DATE',         sortable: true, cellClass: 'text-slate-400 font-mono' },
-  { key: 'user',      label: 'USER',         sortable: true, cellClass: 'font-bold text-slate-700' },
-  { key: 'action',    label: 'ACTION',       sortable: true },
-  { key: 'entity',    label: 'REFERENCE',    sortable: true, cellClass: 'font-mono' },
-  { key: 'ip',        label: 'IP ADDRESS',   sortable: true, cellClass: 'text-slate-400 font-mono' },
-]
-
-const ACTION_MAP = {
-  LIQUIDATED:     'text-success border-success/30 bg-success/5',
-  REJECTED:       'text-danger border-danger/30 bg-danger/5',
-  SUBMITTED:      'text-primary border-primary/30 bg-primary/5',
-  OVERDUE:        'text-red-800 border-red-200 bg-red-50',
-  AUTO_FLAG:      'text-amber-800 border-amber-200 bg-amber-50',
-  CREATE_LIMIT:   'text-indigo-600 border-indigo-200 bg-indigo-50',
-  UPDATE_LIMIT:   'text-indigo-600 border-indigo-200 bg-indigo-50',
-  DELETE_LIMIT:   'text-indigo-600 border-indigo-200 bg-indigo-50',
-  CREATE_PENALTY: 'text-purple-600 border-purple-200 bg-purple-50',
-  TOGGLE_PENALTY: 'text-purple-600 border-purple-200 bg-purple-50',
+function toneClasses(tone) {
+  switch (tone) {
+    case 'success': return 'border-emerald-500/70 text-emerald-700 bg-emerald-50/60'
+    case 'warning': return 'border-amber-500/70 text-amber-700 bg-amber-50/60'
+    case 'danger': return 'border-rose-500/70 text-rose-700 bg-rose-50/60'
+    default: return 'border-slate-300 text-slate-700 bg-slate-50'
+  }
 }
+
+function buildQuery(includePage = true) {
+  const params = new URLSearchParams()
+  if (filters.employeeId) params.set('employee_id', filters.employeeId)
+  if (filters.entityType) params.set('entity_type', filters.entityType)
+  if (filters.actionType) params.set('action_type', filters.actionType)
+  if (filters.from) params.set('from', filters.from)
+  if (filters.to) params.set('to', filters.to)
+  if (includePage) {
+    params.set('page', page.value)
+    params.set('per_page', perPage)
+  }
+  return params.toString()
+}
+
+async function fetchLogs() {
+  loading.value = true
+  try {
+    const response = await apiFetch(`/api/serms/audit-logs?${buildQuery()}`)
+    const body = await response.json()
+    logs.value = (body.data || []).map((row) => ({
+      ...row,
+      owner_name: row.owner_name || '—',
+      entity_ref: `${row.domain_label || row.entity_type} #${row.entity_id}`,
+    }))
+    total.value = body.total ?? logs.value.length
+    lastPage.value = body.last_page ?? 1
+    page.value = body.current_page ?? page.value
+  } finally {
+    loading.value = false
+  }
+}
+
+async function fetchEmployees() {
+  const response = await apiFetch('/api/serms/audit-logs/employees')
+  const body = await response.json()
+  employees.value = body.data || []
+  actionTypes.value = body.action_types || []
+}
+
+async function exportCsv() {
+  const response = await apiFetch(`/api/serms/audit-logs/export?${buildQuery(false)}`)
+  const blob = await response.blob()
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'audit-log.csv'
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+function changePage(next) {
+  page.value = next
+  fetchLogs()
+}
+
+watch(filters, () => {
+  page.value = 1
+  selected.value = null
+  fetchLogs()
+})
+
+onMounted(() => {
+  fetchEmployees()
+  fetchLogs()
+})
 </script>
 
 <template>
   <div class="flex flex-col gap-6 font-sans">
-    <!-- Page Header -->
     <div class="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
       <div class="min-w-0">
-
         <h1 class="font-heading text-2xl font-bold leading-tight text-slate-800">
           Audit & Compliance
         </h1>
         <p class="mt-1 text-sm text-slate-400">
-          Immutable system activity logs and compliance reports
+          Immutable system activity logs per employee (request owner)
         </p>
       </div>
-    </div>
-
-    <!-- Audit Log -->
-    <div class="flex items-center justify-between mb-2 mt-4">
-      <div class="flex items-center gap-4">
-        <div class="flex items-center gap-2 border-b border-slate-200 pb-1">
-          <Search class="w-3 h-3 text-slate-700" />
-          <input placeholder="Filter by user or ref..." class="bg-transparent border-none focus:ring-0 text-[11px] p-0 w-48 text-slate-900" />
-        </div>
-        <button class="flex items-center gap-1.5 text-[10px] font-bold text-slate-700 uppercase tracking-widest hover:text-primary">
-          <Filter class="w-3 h-3" /> Filter Labels
-        </button>
-      </div>
-      <BaseButton variant="secondary" class="!py-1 !text-[10px]">
+      <BaseButton variant="secondary" class="!py-1 !text-[10px]" @click="exportCsv">
         <Download class="w-3 h-3 mr-1.5" /> EXPORT_CSV
       </BaseButton>
     </div>
 
-    <BaseTable :columns="auditColumns" :rows="MOCK_LOGS" :page-size="12">
-      <template #cell-action="{ value }">
-        <div :class="['text-[9px] font-bold uppercase py-0.5 px-1.5 border tracking-widest text-center', ACTION_MAP[value] || 'text-slate-400 border-slate-200 bg-slate-50']">
-          {{ value }}
-        </div>
+    <!-- Filters -->
+    <div class="flex flex-wrap items-end gap-3">
+      <label class="flex flex-col gap-1">
+        <span class="text-[9px] font-bold uppercase tracking-widest text-slate-400">Employee</span>
+        <select
+          v-model="filters.employeeId"
+          data-testid="audit-employee-filter"
+          class="input !py-1.5 text-[11px] font-bold bg-slate-50 border-slate-200 min-w-[180px]"
+        >
+          <option value="">All employees</option>
+          <option v-for="emp in employees" :key="emp.id" :value="emp.id">{{ emp.name }}</option>
+        </select>
+      </label>
+      <label class="flex flex-col gap-1">
+        <span class="text-[9px] font-bold uppercase tracking-widest text-slate-400">Type</span>
+        <select v-model="filters.entityType" class="input !py-1.5 text-[11px] font-bold bg-slate-50 border-slate-200 min-w-[140px]">
+          <option value="">All types</option>
+          <option value="reimbursement">Reimbursement</option>
+          <option value="cash_advance">Cash Advance</option>
+          <option value="liquidation">Liquidation</option>
+        </select>
+      </label>
+      <label class="flex flex-col gap-1">
+        <span class="text-[9px] font-bold uppercase tracking-widest text-slate-400">Action</span>
+        <select v-model="filters.actionType" class="input !py-1.5 text-[11px] font-bold bg-slate-50 border-slate-200 min-w-[200px]">
+          <option value="">All actions</option>
+          <option v-for="action in actionTypes" :key="action" :value="action">
+            {{ action.replaceAll('_', ' ') }}
+          </option>
+        </select>
+      </label>
+      <label class="flex flex-col gap-1">
+        <span class="text-[9px] font-bold uppercase tracking-widest text-slate-400">From</span>
+        <input v-model="filters.from" type="date" class="input !py-1.5 text-[11px] font-bold bg-slate-50 border-slate-200" />
+      </label>
+      <label class="flex flex-col gap-1">
+        <span class="text-[9px] font-bold uppercase tracking-widest text-slate-400">To</span>
+        <input v-model="filters.to" type="date" class="input !py-1.5 text-[11px] font-bold bg-slate-50 border-slate-200" />
+      </label>
+    </div>
+
+    <BaseTable :columns="columns" :rows="logs" :loading="loading" :page-size="perPage" @row-click="selected = $event">
+      <template #cell-created_at="{ value }">
+        <span class="whitespace-nowrap">{{ formatDateTime(value) }}</span>
       </template>
-      <template #cell-entity="{ value }">
-        <span class="text-[11px] font-bold text-primary tracking-tighter">{{ value }}</span>
+      <template #cell-actor_name="{ row }">
+        <span>{{ row.actor_name }} <span class="text-slate-400 text-[10px]">({{ row.actor_role }})</span></span>
+      </template>
+      <template #cell-label="{ row }">
+        <span :class="['text-[9px] font-bold uppercase py-0.5 px-1.5 border tracking-widest text-center whitespace-nowrap', toneClasses(row.tone)]">
+          {{ row.label }}
+        </span>
+      </template>
+      <template #cell-ip_address="{ value }">
+        <span>{{ value || '—' }}</span>
       </template>
     </BaseTable>
+
+    <!-- Server-side pager (BaseTable paginates only the fetched page) -->
+    <div class="flex items-center justify-between">
+      <span class="text-xs font-semibold text-slate-500">{{ total }} records</span>
+      <div class="flex items-center gap-1.5">
+        <BaseButton variant="secondary" size="sm" :disabled="page <= 1 || loading" @click="changePage(page - 1)">Previous</BaseButton>
+        <span class="px-2 text-xs font-medium text-slate-600">Page {{ page }} of {{ lastPage }}</span>
+        <BaseButton variant="secondary" size="sm" :disabled="page >= lastPage || loading" @click="changePage(page + 1)">Next</BaseButton>
+      </div>
+    </div>
+
+    <!-- Row detail -->
+    <div v-if="selected" data-testid="audit-log-detail" class="flex flex-col gap-2">
+      <p class="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+        {{ selected.owner_name }} — {{ selected.entity_ref }} — {{ selected.action_type }}
+      </p>
+      <BaseAuditTrail :trail="[selected]" :show-domain-badge="true" />
+    </div>
   </div>
 </template>
