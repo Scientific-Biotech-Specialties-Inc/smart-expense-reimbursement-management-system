@@ -32,6 +32,7 @@ const admin = [
 ];
 
 const auditLink = { name: "Audit Log", to: "/admin/audit", icon: ScrollText };
+const ownAuditLink = { name: "Audit Log", to: "/my-audit-log", icon: ScrollText };
 
 export function buildNavLinks(isAdmin = false, canViewAudit = false) {
   const links = [...base, ...employee];
@@ -42,6 +43,8 @@ export function buildNavLinks(isAdmin = false, canViewAudit = false) {
     links.push({ divider: true });
     links.push({ header: "Compliance" });
     links.push(auditLink);
+  } else {
+    links.push(ownAuditLink);
   }
   return links;
 }

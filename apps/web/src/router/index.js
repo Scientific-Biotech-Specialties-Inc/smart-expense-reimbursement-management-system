@@ -129,6 +129,12 @@ const routes = [
         meta: { title: "Audit Log", requiresAuditAccess: true },
       },
       {
+        path: "my-audit-log",
+        name: "MyAuditLog",
+        component: () => import("@/views/admin/AuditView.vue"),
+        meta: { title: "Audit Log" },
+      },
+      {
         path: "admin/reports",
         name: "Reports",
         component: () => import("@/views/admin/ReportsView.vue"),

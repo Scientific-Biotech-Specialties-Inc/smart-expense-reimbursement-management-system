@@ -13,14 +13,17 @@ use Illuminate\Support\Facades\Log;
 class AuditLogController extends Controller
 {
     /**
-     * Admin + Finance/Accounting access.
+     * Full-access audit viewers: every employee's logs, IPs visible.
      *
      * SERMS middleware syncs Accounting-department users to local role "admin"
      * (is_admin) with fallback serms.*.manage gates; other finance users gain
      * access via auth-module Redis permissions. Role-string check mirrors
      * ReportController's precedent.
+     *
+     * All other authenticated users may view the same page self-scoped:
+     * rows where they are the record owner OR the actor, with IPs masked.
      */
-    private function canViewAudit(User $user): bool
+    private function canViewAllAudit(User $user): bool
     {
         if ($user->is_admin) {
             return true;
@@ -35,12 +38,10 @@ class AuditLogController extends Controller
             || $user->can('serms.liquidations.manage');
     }
 
-    private function forbidUnlessCanViewAudit(Request $request): ?\Illuminate\Http\JsonResponse
+    private function forbidUnlessAuthenticated(Request $request): ?\Illuminate\Http\JsonResponse
     {
-        $user = $request->user();
-
-        if (!$user || !$this->canViewAudit($user)) {
-            return response()->json(['message' => 'Forbidden. Audit logs are restricted to administrators and finance/accounting.'], 403);
+        if (!$request->user()) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 
         return null;
@@ -64,7 +65,7 @@ class AuditLogController extends Controller
             );
     }
 
-    private function filteredQuery(Request $request)
+    private function filteredQuery(Request $request, User $user, bool $canViewAll)
     {
         $query = AuditLog::query()
             ->with('actor')
@@ -79,7 +80,14 @@ class AuditLogController extends Controller
         $query->orderBy('audit_logs.created_at', $direction)
             ->orderBy('audit_logs.id', $direction);
 
-        if ($employeeId = $request->query('employee_id')) {
+        // Self-scoped viewers: only rows they own or acted on. The
+        // employee_id param is ignored so it cannot widen this scope.
+        if (!$canViewAll) {
+            $query->where(function ($q) use ($user) {
+                $q->where('owners.owner_id', (int) $user->id)
+                    ->orWhere('audit_logs.actor_id', (int) $user->id);
+            });
+        } elseif ($employeeId = $request->query('employee_id')) {
             $query->where('owners.owner_id', (int) $employeeId);
         }
 
@@ -111,10 +119,10 @@ class AuditLogController extends Controller
         return $query;
     }
 
-    private function formatRow(AuditLog $log): array
+    private function formatRow(AuditLog $log, bool $canManage): array
     {
-        // Viewers are admins/finance, so IP exposure matches canManage=true.
-        $entry = AuditLogService::formatLogEntry($log, true);
+        // IPs are exposed only to full-access viewers (canManage=true).
+        $entry = AuditLogService::formatLogEntry($log, $canManage);
 
         return array_merge($entry, [
             'owner_id' => $log->getAttribute('owner_id') !== null ? (int) $log->getAttribute('owner_id') : null,
@@ -127,21 +135,36 @@ class AuditLogController extends Controller
 
     public function index(Request $request)
     {
-        if ($forbidden = $this->forbidUnlessCanViewAudit($request)) {
+        if ($forbidden = $this->forbidUnlessAuthenticated($request)) {
             return $forbidden;
         }
 
+        $user = $request->user();
+        $canViewAll = $this->canViewAllAudit($user);
+
         $perPage = min(max((int) $request->query('per_page', 25), 1), 100);
-        $paginator = $this->filteredQuery($request)->paginate($perPage);
-        $paginator->setCollection($paginator->getCollection()->map(fn (AuditLog $log) => $this->formatRow($log)));
+        $paginator = $this->filteredQuery($request, $user, $canViewAll)->paginate($perPage);
+        $paginator->setCollection($paginator->getCollection()->map(fn (AuditLog $log) => $this->formatRow($log, $canViewAll)));
 
         return response()->json($paginator);
     }
 
     public function employees(Request $request)
     {
-        if ($forbidden = $this->forbidUnlessCanViewAudit($request)) {
+        if ($forbidden = $this->forbidUnlessAuthenticated($request)) {
             return $forbidden;
+        }
+
+        $user = $request->user();
+        $canViewAll = $this->canViewAllAudit($user);
+
+        $actionTypes = AuditLog::query()->distinct()->orderBy('action_type')->pluck('action_type');
+
+        if (!$canViewAll) {
+            return response()->json([
+                'data' => [['id' => (int) $user->id, 'name' => $user->name]],
+                'action_types' => $actionTypes,
+            ]);
         }
 
         $employees = DB::query()
@@ -155,21 +178,22 @@ class AuditLogController extends Controller
 
         return response()->json([
             'data' => $employees,
-            'action_types' => AuditLog::query()->distinct()->orderBy('action_type')->pluck('action_type'),
+            'action_types' => $actionTypes,
         ]);
     }
 
     public function export(Request $request)
     {
-        if ($forbidden = $this->forbidUnlessCanViewAudit($request)) {
+        if ($forbidden = $this->forbidUnlessAuthenticated($request)) {
             return $forbidden;
         }
 
         $user = $request->user();
+        $canViewAll = $this->canViewAllAudit($user);
 
         try {
-            $rows = $this->filteredQuery($request)->get()
-                ->map(fn (AuditLog $log) => $this->formatRow($log));
+            $rows = $this->filteredQuery($request, $user, $canViewAll)->get()
+                ->map(fn (AuditLog $log) => $this->formatRow($log, $canViewAll));
 
             AuditLogService::log(
                 actorId: $user->id,
