@@ -296,9 +296,7 @@ class CashAdvanceService
             // reference; Card/Visa/Other (and legacy channel-only payloads) keep
             // the reference-number path.
             $normalizedMethod = strtolower(trim((string) $payoutMethod));
-            $proofSkipped = !empty($data['proof_skipped']);
-            $requiresProof = !$proofSkipped
-                && isset($data['payout_method'])
+            $requiresProof = isset($data['payout_method'])
                 && in_array($normalizedMethod, ['bank transfer', 'e-wallet', 'bank', 'ewallet'], true);
             $verifiedProof = null;
             if ($requiresProof) {
@@ -315,8 +313,6 @@ class CashAdvanceService
                         'payout_proof_id' => ['Verified proof is missing its reference number. Please upload an updated proof.'],
                     ]);
                 }
-            } elseif ($proofSkipped) {
-                $reference = '';
             } else {
                 $reference = trim((string) ($data['reference'] ?? $data['reference_number'] ?? ''));
                 if ($reference === '') {

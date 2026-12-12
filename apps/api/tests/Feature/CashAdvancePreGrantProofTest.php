@@ -175,7 +175,7 @@ class CashAdvancePreGrantProofTest extends TestCase
         ]);
     }
 
-    public function test_disburse_with_proof_skipped_succeeds_without_proof_or_reference(): void
+    public function test_disburse_cannot_skip_step2_proof_or_reference(): void
     {
         $bank = $this->makeApprovedBankAdvance();
         $this->withHeaders(['Authorization' => 'Bearer ' . $this->approverToken()])
@@ -185,16 +185,16 @@ class CashAdvancePreGrantProofTest extends TestCase
                 'granter_signature' => 'data:image/png;base64,sig',
                 'password' => 'password',
             ])
-            ->assertOk()
-            ->assertJsonPath('data.status', 'disbursed');
-        $this->assertDatabaseHas('cash_advance_disbursements', [
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('payout_proof_id');
+        $this->assertDatabaseMissing('cash_advance_disbursements', [
             'cash_advance_id' => $bank->id,
-            'payout_proof_id' => null,
         ]);
+        $this->assertSame('approved', $bank->fresh()->status);
 
         $card = CashAdvance::create([
             'user_id' => $this->employee->id,
-            'purpose' => 'Card skipped advance',
+            'purpose' => 'Card no-reference advance',
             'amount' => 2500.00,
             'status' => 'approved',
             'revision_count' => 0,
@@ -209,8 +209,9 @@ class CashAdvancePreGrantProofTest extends TestCase
                 'granter_signature' => 'data:image/png;base64,sig',
                 'password' => 'password',
             ])
-            ->assertOk()
-            ->assertJsonPath('data.status', 'disbursed');
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('reference');
+        $this->assertSame('approved', $card->fresh()->status);
     }
 
     public function test_soft_flagged_proof_is_strictly_rejected_and_blocks_disburse(): void
