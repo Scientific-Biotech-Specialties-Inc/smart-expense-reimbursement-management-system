@@ -598,16 +598,14 @@ class ReimbursementService
             $granterSignature = $payoutData['granter_signature'] ?? null;
 
             $normalizedMethod = strtolower(trim((string) $payoutMethod));
-            $proofSkipped = !empty($payoutData['proof_skipped']);
             $requiresProof = !$isFullPenaltyOffset
-                && !$proofSkipped
                 && $netPayoutAmount > 0.0
                 && in_array($normalizedMethod, ['bank transfer', 'e-wallet', 'bank', 'ewallet'], true);
 
-            $referenceNumber = (!$isFullPenaltyOffset && !$requiresProof && !$proofSkipped)
+            $referenceNumber = (!$isFullPenaltyOffset && !$requiresProof)
                 ? (trim((string) ($payoutData['reference_number'] ?? '')) ?: null)
                 : null;
-            if (!$isFullPenaltyOffset && !$requiresProof && !$proofSkipped && $referenceNumber === null) {
+            if (!$isFullPenaltyOffset && !$requiresProof && $referenceNumber === null) {
                 throw ValidationException::withMessages([
                     'reference_number' => ['Reference number is required for this payout method.'],
                 ]);

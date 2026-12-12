@@ -26,7 +26,6 @@ class DisburseCashAdvanceRequest extends FormRequest
             'reference' => 'nullable|string|max:100',
             'reference_number' => 'nullable|string|max:100',
             'payout_proof_id' => 'nullable|integer|exists:payout_proofs,id',
-            'proof_skipped' => 'nullable|boolean',
             'granted_by' => 'nullable|string|max:255',
             'payout_method' => 'required_without:channel|nullable|string|in:Bank Transfer,E-wallet,Card,Visa,Other',
             'payout_method_other' => 'required_if:payout_method,Other|nullable|string|max:255',
