@@ -4,6 +4,7 @@ namespace App\Modules\Reimbursements\Services;
 
 use App\Modules\Users\Models\User;
 use App\Modules\Users\Models\UserPayoutAccount;
+use App\Modules\Liquidations\Models\Liquidation;
 use App\Modules\Reimbursements\Models\Payout;
 use App\Modules\Reimbursements\Models\PayoutProof;
 use App\Modules\Reimbursements\Models\Receipt;
@@ -42,6 +43,59 @@ class ReimbursementService
         }
 
         Receipt::whereIn('id', $receiptIds)->update($data);
+    }
+
+    /**
+     * Validate liquidation overpayment eligibility and compute net reimbursable PHP amount
+     * (gross receipts PHP total minus linked cash advance principal).
+     */
+    private function resolveLiquidationOverpaymentAmount(
+        User $user,
+        int $liquidationId,
+        float $grossPhpTotal,
+        ?int $excludeReimbursementId = null
+    ): array {
+        $liquidation = Liquidation::with('cashAdvance')
+            ->where('id', $liquidationId)
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        if ((int) $liquidation->user_id !== (int) $user->id) {
+            throw new AuthorizationException('Forbidden. You do not own this liquidation.');
+        }
+
+        $normalizedStatus = str_replace([' ', '/', '_'], '-', strtolower(trim((string) $liquidation->status)));
+        $eligibleStatuses = ['pending', 'under-review', 'pending-under-review', 'approved', 'liquidated'];
+        if (!in_array($normalizedStatus, $eligibleStatuses, true)) {
+            throw ValidationException::withMessages([
+                'liquidation_id' => ['Only submitted or liquidated settlements can forward overpayment to reimbursement.'],
+            ]);
+        }
+
+        $duplicateQuery = Reimbursement::where('liquidation_id', $liquidation->id)
+            ->where('status', '!=', 'rejected');
+        if ($excludeReimbursementId !== null) {
+            $duplicateQuery->where('id', '!=', $excludeReimbursementId);
+        }
+        if ($duplicateQuery->exists()) {
+            throw ValidationException::withMessages([
+                'liquidation_id' => ['An overpayment reimbursement for this liquidation has already been submitted.'],
+            ]);
+        }
+
+        $cashAdvancePrincipal = round((float) ($liquidation->cashAdvance?->amount ?? 0), 2);
+        $netAmount = round($grossPhpTotal - $cashAdvancePrincipal, 2);
+
+        if ($netAmount <= 0.0) {
+            throw ValidationException::withMessages([
+                'amount' => ['Liquidation receipts total must exceed the cash advance amount to file an overpayment reimbursement.'],
+            ]);
+        }
+
+        return [
+            'liquidation' => $liquidation,
+            'net_amount' => $netAmount,
+        ];
     }
 
     /**
@@ -250,6 +304,17 @@ class ReimbursementService
                 backfillMissing: true
             );
 
+            $linkedLiquidation = null;
+            if (!empty($validated['liquidation_id'])) {
+                $resolvedOverpayment = $this->resolveLiquidationOverpaymentAmount(
+                    $user,
+                    (int) $validated['liquidation_id'],
+                    (float) $authoritativeAmount
+                );
+                $linkedLiquidation = $resolvedOverpayment['liquidation'];
+                $authoritativeAmount = $resolvedOverpayment['net_amount'];
+            }
+
             $expenseCategoryId = $validated['expense_category_id']
                 ?? Receipt::whereIn('id', $receiptIds)->whereNotNull('expense_category_id')->value('expense_category_id');
 
@@ -260,6 +325,7 @@ class ReimbursementService
 
             $reimbursement = Reimbursement::create(array_merge([
                 'user_id' => $user->id,
+                'liquidation_id' => $linkedLiquidation?->id,
                 'description' => $validated['description'],
                 'user_comment' => $validated['user_comment'] ?? null,
                 'expense_category_id' => $expenseCategoryId,
@@ -275,7 +341,11 @@ class ReimbursementService
             ], $payoutSnapshot));
 
             $reimbursement->receipts()->attach($receiptIds);
-            $this->updateReceiptStatuses($receiptIds, 'pending', false);
+            if ($linkedLiquidation === null) {
+                $this->updateReceiptStatuses($receiptIds, 'pending', false);
+            } else {
+                Receipt::whereIn('id', $receiptIds)->update(['is_draft' => false]);
+            }
 
             $formattedAmount = NotificationService::formatPeso($reimbursement->amount);
             $link = "/reimbursements?view={$reimbursement->id}";
@@ -338,6 +408,7 @@ class ReimbursementService
         $with = [
             'receipts.items',
             'receipts.category',
+            'liquidation.cashAdvance:id,amount,status',
             'user',
             'expenseCategory',
             'payout.activeDispute',
@@ -1248,6 +1319,14 @@ class ReimbursementService
                     backfillMissing: true
                 );
                 if ($authoritativeAmount !== null) {
+                    if ($reimbursement->liquidation_id) {
+                        $authoritativeAmount = $this->resolveLiquidationOverpaymentAmount(
+                            $user,
+                            (int) $reimbursement->liquidation_id,
+                            (float) $authoritativeAmount,
+                            (int) $reimbursement->id
+                        )['net_amount'];
+                    }
                     $updatePayload['amount'] = $authoritativeAmount;
                 }
             }
@@ -1276,7 +1355,9 @@ class ReimbursementService
             if ($reimbursement->status === 'revise') {
                 $updatePayload['status'] = 'pending';
                 $updatePayload['rejection_comment'] = null;
-                $this->updateReceiptStatuses($reimbursement->receipts()->pluck('receipts.id')->all(), 'pending');
+                if (!$reimbursement->liquidation_id) {
+                    $this->updateReceiptStatuses($reimbursement->receipts()->pluck('receipts.id')->all(), 'pending');
+                }
             }
 
             $reimbursement->update($updatePayload);

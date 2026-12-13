@@ -35,6 +35,7 @@ class StoreReimbursementRequest extends FormRequest
             'user_comment' => 'nullable|string|max:1000',
             'expense_category_id' => 'required|integer|exists:expense_categories,id',
             'contract_id' => 'nullable|integer|min:1',
+            'liquidation_id' => 'nullable|integer|exists:liquidations,id',
             'client_name' => 'nullable|string|max:255',
             'ticket_id' => 'prohibited',
             'ticket_number' => 'prohibited',
