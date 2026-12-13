@@ -27,6 +27,7 @@ class Reimbursement extends Model
         'report_template_data',
         'user_id',
         'receipt_id',
+        'liquidation_id',
         'description',
         'user_comment',
         'expense_category_id',
@@ -71,6 +72,7 @@ class Reimbursement extends Model
 
     protected $casts = [
         'contract_id' => 'integer',
+        'liquidation_id' => 'integer',
         'ticket_id' => 'integer',
         'prs_activity_id' => 'integer',
         'payout_account_id' => 'integer',
@@ -161,6 +163,11 @@ class Reimbursement extends Model
     public function receipt()
     {
         return $this->belongsTo(Receipt::class);
+    }
+
+    public function liquidation()
+    {
+        return $this->belongsTo(\App\Modules\Liquidations\Models\Liquidation::class);
     }
 
     public function receipts()

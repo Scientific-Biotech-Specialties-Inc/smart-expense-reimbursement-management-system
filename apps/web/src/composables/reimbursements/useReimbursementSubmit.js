@@ -109,6 +109,7 @@ export function useReimbursementSubmit(emit, router) {
     userComment,
     contractId = null,
     clientName = "",
+    liquidationId = null,
     payoutAccountId = undefined,
     payoutChannelType = undefined,
     payoutMethod = undefined,
@@ -201,6 +202,9 @@ export function useReimbursementSubmit(emit, router) {
         if (clientName) {
           formData.append("client_name", clientName);
         }
+      }
+      if (liquidationId) {
+        formData.append("liquidation_id", String(liquidationId));
       }
       if (receipts[0]?.eventType) {
         formData.append("event_type", receipts[0].eventType);
