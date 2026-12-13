@@ -111,9 +111,11 @@ const adminNotes = ref("");
 const revisionCount = ref(0);
 const isReviseMode = computed(() => isRevisionStatus(existingStatus.value));
 const storedForwardedReceipts = ref([]);
+const liquidationContext = ref(null);
 const forwardedSource = ref("My Expense");
 const FORWARDED_RECEIPTS_KEY = "serms_forwarded_reimbursement_receipts";
 const LEGACY_LIQUIDATION_RECEIPTS_KEY = "serms_forwarded_liquidation_receipts";
+const LIQUIDATION_CONTEXT_KEY = "serms_forwarded_liquidation_context";
 const summaryCurrency = ref("PHP");
 const { fetchRates, sumReceiptsPhpAmount } = useCurrencyRates();
 
@@ -207,7 +209,16 @@ const receipts = computed(() => [
 useReceiptCurrencyWatcher(receipts);
 
 // Financials (reimbursement totals are always consolidated in PHP)
-const totalAmount = computed(() => sumReceiptsPhpAmount(receipts.value));
+const grossAmount = computed(() => sumReceiptsPhpAmount(receipts.value));
+const cashAdvanceDeduction = computed(() =>
+  Math.max(0, Number(liquidationContext.value?.cashAdvanceAmount || 0)),
+);
+const totalAmount = computed(() =>
+  Math.max(
+    0,
+    Math.round((grossAmount.value - cashAdvanceDeduction.value) * 100) / 100,
+  ),
+);
 
 const penaltyDeductionPreview = computed(() => {
   const unpaidTotal = Math.max(
@@ -422,6 +433,7 @@ async function handleSubmit() {
         userComment: userComment.value,
         contractId: contractId.value,
         clientName: clientName.value,
+        liquidationId: liquidationContext.value?.liquidationId ?? null,
         payoutAccountId: selectedPayoutAccountId.value,
         payoutChannelType: selectedPayoutChannelType.value,
         payoutMethod: payoutMethod.value,
@@ -519,6 +531,18 @@ onMounted(async () => {
       clientName.value = data.client_name || "";
       linkedTicketId.value = data.ticket_id ?? null;
       linkedTicketNumber.value = data.ticket_number || "";
+      if (data.liquidation?.id && data.liquidation?.cash_advance) {
+        liquidationContext.value = {
+          liquidationId: data.liquidation.id,
+          cashAdvanceId: data.liquidation.cash_advance.id,
+          cashAdvanceReferenceNo:
+            data.liquidation.cash_advance.reference_no ||
+            `CA-${data.liquidation.cash_advance.id}`,
+          cashAdvanceAmount: Number(data.liquidation.cash_advance.amount || 0),
+        };
+      } else {
+        liquidationContext.value = null;
+      }
       const isLegacyCash =
         String(data.payout_channel_type || "").toLowerCase() === "cash" ||
         String(data.payout_method || "").toLowerCase() === "cash";
@@ -655,15 +679,26 @@ onMounted(async () => {
   const forwarded =
     sessionStorage.getItem(FORWARDED_RECEIPTS_KEY) ||
     sessionStorage.getItem(LEGACY_LIQUIDATION_RECEIPTS_KEY);
+  const rawLiquidationContext = sessionStorage.getItem(LIQUIDATION_CONTEXT_KEY);
 
   if (!isEditMode.value && forwarded) {
     try {
       const parsed = JSON.parse(forwarded);
-      storedForwardedReceipts.value = parsed;
+      const filtered = Array.isArray(parsed)
+        ? parsed.filter((r) => r?.source !== "liquidation-deduction")
+        : [];
+      if (rawLiquidationContext) {
+        try {
+          liquidationContext.value = JSON.parse(rawLiquidationContext);
+        } catch {
+          liquidationContext.value = null;
+        }
+      }
+      storedForwardedReceipts.value = filtered;
       forwardedSource.value = sessionStorage.getItem(FORWARDED_RECEIPTS_KEY)
         ? "My Expense"
         : "Liquidation";
-      localReceipts.value = parsed.map((r) => ({
+      localReceipts.value = filtered.map((r) => ({
         ...r,
         ...extractReceiptFxSnapshot(r, r.currency || ""),
         ...(() => {
@@ -687,20 +722,22 @@ onMounted(async () => {
         merchantName: r.merchantName || cleanName(r.fileName),
         location: r.location || "",
         items:
-          r.items ||
-          (/transport/i.test(r.category || "")
-            ? []
-            : getItems(r.category || "Expense").map((name) => ({
-                name,
-                qty: 1,
-                price: 0,
-              }))),
+          Array.isArray(r.items) && r.items.length > 0
+            ? r.items
+            : /transport/i.test(r.category || "")
+              ? []
+              : getItems(r.category || "Expense").map((name) => ({
+                  name,
+                  qty: 1,
+                  price: 0,
+                })),
       }));
     } catch {
       localReceipts.value = [];
     } finally {
       sessionStorage.removeItem(FORWARDED_RECEIPTS_KEY);
       sessionStorage.removeItem(LEGACY_LIQUIDATION_RECEIPTS_KEY);
+      sessionStorage.removeItem(LIQUIDATION_CONTEXT_KEY);
     }
   }
 });
@@ -882,6 +919,9 @@ function dismiss() {
           :receipt-count="receipts.length"
           :report-file="reportFile"
           :total-amount="totalAmount"
+          :gross-amount="grossAmount"
+          :cash-advance-deduction="cashAdvanceDeduction"
+          :cash-advance-reference-no="liquidationContext?.cashAdvanceReferenceNo || ''"
           :currency="summaryCurrency"
         />
 
