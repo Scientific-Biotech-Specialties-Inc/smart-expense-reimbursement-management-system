@@ -52,7 +52,7 @@ class PrsReimbursementImportService
      */
     public function import(array $payload, array $reimbursementExtra = []): Reimbursement
     {
-        app(PenaltyStrikeService::class)->assertEmailNotPenalized($payload['source_user']['email'] ?? null);
+        app(PenaltyStrikeService::class)->assertExternalAccountEligible($payload['source_user']['email'] ?? null);
 
         try {
             return DB::transaction(function () use ($payload, $reimbursementExtra) {

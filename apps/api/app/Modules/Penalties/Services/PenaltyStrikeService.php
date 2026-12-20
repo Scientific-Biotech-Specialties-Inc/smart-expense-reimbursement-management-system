@@ -501,6 +501,29 @@ class PenaltyStrikeService
     }
 
     /**
+     * Assert that an external system's submitting account is eligible to create a request.
+     * Rejects missing/blank emails, active unsigned payout strikes, and unpaid overdue penalties;
+     * allows unknown emails so external auto-provisioning continues to work.
+     */
+    public function assertExternalAccountEligible(?string $email): void
+    {
+        $normalized = strtolower(trim((string) $email));
+        if ($normalized === '') {
+            throw new PenaltyHoldException(
+                message: 'An account email is required for external requests so penalty and overdue standing can be verified.',
+                activeStrikesCount: 0,
+                errorCode: 'MISSING_ACCOUNT_EMAIL',
+                unpaidPenaltyTotal: 0.0,
+            );
+        }
+
+        $userId = User::whereRaw('LOWER(email) = ?', [$normalized])->value('id');
+        if ($userId !== null) {
+            $this->assertUserCanRequestCashAdvance((int) $userId);
+        }
+    }
+
+    /**
      * Build the audit trail for one of the authenticated user's own strikes.
      * Reuses the admin trail builder (real audit_logs + synthesized fallback
      * for seeded strikes) filtered to this strike's events.
