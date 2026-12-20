@@ -43,7 +43,7 @@ class TsReimbursementImportService
             ];
         }
 
-        app(PenaltyStrikeService::class)->assertEmailNotPenalized($normalized['employee_email'] ?? null);
+        app(PenaltyStrikeService::class)->assertExternalAccountEligible($normalized['employee_email'] ?? null);
 
         $uploadedPaths = [];
         $createdReceipts = [];
